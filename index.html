@@ -855,6 +855,25 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
    arrastado sobre um ponto livre (soltar fixa ali). */
 .gramado.alvo-valido{outline:3px solid #57b53a;outline-offset:-3px}
 
+/* v6.0 agência: linha de cliente com comissão reservada (nunca trunca),
+   extrato pessoal e nav com 6 seções legível em 320px. */
+.agencia-linha{display:flex;align-items:center;gap:8px;width:100%;text-align:left}
+.agencia-linha .info{flex:1;min-width:0}
+.agencia-linha .comissao{flex:0 0 auto;text-align:right;white-space:nowrap;
+  font-variant-numeric:tabular-nums}
+.agencia-linha .comissao b{display:block}
+.agencia-saldo{font-size:1.35rem;font-variant-numeric:tabular-nums}
+.extrato-linha{display:flex;align-items:center;gap:8px;padding:7px 0;
+  border-bottom:1px solid #1e3d2a}
+.extrato-linha .info{flex:1;min-width:0}
+.extrato-valor{flex:0 0 auto;white-space:nowrap;font-weight:700;
+  font-variant-numeric:tabular-nums}
+.extrato-valor.pos{color:#57d977}
+.extrato-valor.neg{color:#ff7b72}
+.bottom-nav button span{font-size:10px}
+@media (max-width:360px){.bottom-nav button span{font-size:9px}
+.bottom-nav button{font-size:21px}}
+
 </style>
 </head>
 <body>
@@ -3004,6 +3023,7 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
       propostas: [], propostasJogadores: [], mensagens: [],
       mercado: mercadoVazio(), leilaoAtivo: null, seqLeilao: 1,
       funcionariosMercado: null, noticias: [], noticiasExcluidasChaves: [],
+      agencia: null, /* v6.0 modo Agente (garantirAgencia) */
       seqFuncionario: 1, seqNoticia: 1, avisoV52: true,
       preferencias: { velocidade: 1 }, elencosReais: true, avisoV41: true,
       seed: opts.seed == null ? 'tb3-' + Date.now() : opts.seed,
@@ -3027,17 +3047,27 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
       estado.mundo = { versao: 5, paises: (M.PAISES || []).map(function (x) { return x.codigo; }),
         clubesEstrangeiros: M.CLUBES.length };
     }
-    if (!estado.tecnico.clubeId || !estado.clubes[estado.tecnico.clubeId]) {
+    /* v6.0: novo jogo também pode começar SÓ como agente, sem clube —
+       o mundo simula e avança por datas (avancarAte já não espera jogo
+       do usuário quando clubeId é null). */
+    var soAgente = !!(opts.soAgente || opts.somenteAgente);
+    if (soAgente) estado.tecnico.clubeId = null;
+    else if (!estado.tecnico.clubeId || !estado.clubes[estado.tecnico.clubeId]) {
       var primeiro = D.CLUBES.filter(function (c) { return c.divisao === 1; })[0] || D.CLUBES[0];
       estado.tecnico.clubeId = primeiro.id;
     }
-    var meu = estado.clubes[estado.tecnico.clubeId];
-    meu.tecnico = estado.tecnico.nome;
-    meu.confiancaDir = 100; meu.confiancaTor = 80;
+    estado.agencia = agenciaVazia();
+    estado.agencia.soAgente = soAgente;
+    estado.agencia.criadaEmISO = estado.dataISO;
+    var meu = estado.tecnico.clubeId ? estado.clubes[estado.tecnico.clubeId] : null;
+    if (meu) {
+      meu.tecnico = estado.tecnico.nome;
+      meu.confiancaDir = 100; meu.confiancaTor = 80;
+    }
     // v4.3: comissão técnica + mercado de funcionários + notícias.
     garantirFuncionarios(estado);
     // Juniores do usuário já na largada (demais clubes: sob demanda).
-    meu.juniores = gerarJunioresSeguro(estado, meu);
+    if (meu) meu.juniores = gerarJunioresSeguro(estado, meu);
     Object.values(estado.clubes).forEach(function (clube) {
       clube.elenco.forEach(function (j) {
         if (!j.contratoAte) j.contratoAte = iso(ano + Math.max(1, num(j.contratoAnos, 2)) - 1, 12, 31);
@@ -3050,14 +3080,27 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     avaliarMercado(estado, { inicial: true, completar: true, dataISO: estado.dataISO });
     var prox = proximoJogoDoUsuario(estado);
     if (prox) estado.dataISO = prox.dataISO < estado.dataISO ? estado.dataISO : estado.dataISO;
-    adicionarMensagem(estado, 'Bem-vindo ao ' + meu.nome + ', ' + estado.tecnico.nome + '!');
-    adicionarNoticia(estado, {
-      tipo: 'clube',
-      titulo: estado.tecnico.nome + ' assume o ' + meu.nome,
-      texto: 'Nova comissão técnica no ' + meu.nome + ': confira os funcionários do clube e o mercado de profissionais livres.',
-      chave: 'boas-vindas|' + meu.id + '|' + ano,
-      acao: { tela: 'funcionarios', clubeId: meu.id }
-    });
+    if (meu) {
+      adicionarMensagem(estado, 'Bem-vindo ao ' + meu.nome + ', ' + estado.tecnico.nome + '!');
+      adicionarNoticia(estado, {
+        tipo: 'clube',
+        titulo: estado.tecnico.nome + ' assume o ' + meu.nome,
+        texto: 'Nova comissão técnica no ' + meu.nome + ': confira os funcionários do clube e o mercado de profissionais livres. ' +
+          'Novidade v6.0: você também é agente — abra a aba Agência e assine seu primeiro cliente.',
+        chave: 'boas-vindas|' + meu.id + '|' + ano,
+        acao: { tela: 'funcionarios', clubeId: meu.id }
+      });
+    } else {
+      adicionarMensagem(estado, 'Bem-vindo à vida de agente, ' + estado.tecnico.nome + '!');
+      adicionarNoticia(estado, {
+        tipo: 'agencia_cliente',
+        titulo: estado.tecnico.nome + ' abre a própria agência',
+        texto: 'Você começa só como agente, sem clube: escritório nível 1, reputação baixa e zero clientes. ' +
+          'Assine jovens de clube pequeno na Procura e avance o calendário por semanas/meses.',
+        chave: 'boas-vindas-agente|' + ano,
+        acao: { tela: 'agencia' }
+      });
+    }
     return estado;
   }
   function gerarJunioresSeguro(estado, clube) {
@@ -6217,6 +6260,7 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
       // evita rodada dupla quando o avanço cruza meses em chamadas seguidas.
       rodadaMercadoIA(estado, { dataISO: proximoMes, motivo: 'mensal' });
       verificarContratosVencendo(estado, proximoMes);
+      processarAgenciaMensal(estado, proximoMes); /* v6.0 comissões/manutenção */
       cursor = proximoMes;
     }
   }
@@ -6274,6 +6318,7 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     verificarContratosVencendo(estado, limite);
     estado.competicoes.forEach(function (comp) { preencherFasesSeguintes(estado, comp); });
     propostasIA(estado);
+    processarEventosAgencia(estado, limite); /* v6.0, sem travar o avanço */
     var demissao = verificarDemissao(estado);
     return { dataISO: estado.dataISO, parouNoJogoUsuario: parouNoUsuario, proximoJogo: proximoJogoDoUsuario(estado), demitido: !!(demissao && demissao.demitido) };
   }
@@ -8099,6 +8144,9 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
         adicionarMensagem(estado, jogador.nome + (tipo === 'emprestimo' ? ' emprestado ao ' : ' vendido ao ') + para.nome + '.');
       }
     }
+    /* v6.0: cliente transferido (IA×IA, leilão, oferta) rende comissão
+       ao agente — com anti-exploit/conflito em registrarTransferenciaCliente. */
+    registrarTransferenciaCliente(estado, deClubeId, paraClubeId, jogador, valor, tipo, dataISO);
     return { ok: true, jogador: jogador, valor: valor, tipo: tipo };
   }
   function colocarAVenda(estado, jogadorId, preco) {
@@ -9150,6 +9198,7 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
   }
   function encerrarTemporada(estado) {
     simularRestanteDaTemporada(estado);
+    processarAgenciaMensal(estado, iso(estado.ano + 1, 1, 1)); /* dezembro v6.0 */
     var rng = rngDe(estado);
     var campeoes = [];
     estado.competicoes.forEach(function (comp) {
@@ -9267,6 +9316,7 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
       return t ? { jogadorId: t.jogador.id, nome: t.jogador.nome, clubeId: t.clube.id,
         clubeNome: t.clube.nome, gols: t.jogador.golsTemporada, notaMedia: t.jogador.notaMedia, ano: estado.ano } : null;
     }
+    agenciaViradaTemporada(estado, acesso, queda); /* v6.0 cliente promovido/rebaixado */
     var premios = { artilheiro: premioInfo(artilheiro), bolaDeOuro: premioInfo(bolaDeOuro), timeDoAno: timeDoAno };
     estado.historico.campeoes = estado.historico.campeoes.concat(campeoes);
     if (premios.artilheiro) estado.historico.artilheirosPorAno.push(premios.artilheiro);
@@ -10579,7 +10629,1274 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     } else {
       devolverEmprestadosVencidos(estado, estado.dataISO);
     }
+    /* v6.0: save antigo (v5.6 ou anterior) ganha agência zerada —
+       escritório 1, zero clientes, dinheiro pessoal inicial — sem
+       perder carreira, caixa, elenco nem login/saves da nuvem. */
+    var tinhaAgencia = !!estado.agencia;
+    garantirAgencia(estado);
+    if (!tinhaAgencia) {
+      estado.agencia.criadaEmISO = estado.dataISO;
+      estado.avisoV60Pendente = true;
+      adicionarMensagem(estado, 'Novidade da v6.0: modo Agente! Você ganhou uma ' +
+        'agência (escritório nível 1, zero clientes) sem perder nada da carreira. ' +
+        'Abra a aba Agência e assine seu primeiro cliente.');
+      adicionarNoticia(estado, {
+        tipo: 'agencia_cliente',
+        titulo: 'v6.0: você também é agente de jogadores',
+        texto: 'Sua agência abriu: assine clientes na ficha de qualquer jogador, ' +
+          'ganhe comissão mensal e em transferências no seu dinheiro pessoal ' +
+          '(separado do caixa do clube) e suba o escritório. Sua carreira de ' +
+          'técnico continua exatamente como estava.',
+        chave: 'v60-agencia',
+        acao: { tela: 'agencia' }
+      });
+    }
     return estado;
+  }
+
+  /*
+   * ------------------------------------------------- Modo Agente (v6.0)
+   * Mesma pessoa, mesmo save, dois chapéus: técnico (opcional) e agente
+   * de jogadores. Dinheiro pessoal separado do caixa do clube (base do
+   * futuro modo Dono; dono+técnico no mesmo clube segue proibido quando
+   * ele existir — nada aqui impede isso depois).
+   * Reputação de agente só destrava, NUNCA é consumida: subir de
+   * escritório custa dinheiro pessoal, não reputação.
+   * Calibração (provada em teste-agente-v60.js):
+   *  - reputação inicial ~16/100 (base 10 + 25% da reputação de técnico,
+   *    que ajuda pouco) + bônus ganho negociando (teto +55);
+   *  - requisito do jogador cresce com força/estrela/clube e cai p/
+   *    jovem: jovem f18 de clube pequeno exige ~5 (fecha no início);
+   *    craque f50 estrela da Série A exige ~73 + escritório 4 (iniciante
+   *    com estima 100 e comissão mínima alcança ~30: recusa sempre);
+   *  - estima 0-100 via Falar/presente compensa no máximo +10 do
+   *    requisito (mesmo padrão dos funcionários v5.1), com cooldown.
+   */
+  var ESCRITORIOS_AGENCIA = [
+    null,
+    { nivel: 1, nome: 'Escritório inicial', capacidade: 3, custoSubir: 40000, manutencao: 0 },
+    { nivel: 2, nome: 'Escritório pequeno', capacidade: 6, custoSubir: 180000, manutencao: 800 },
+    { nivel: 3, nome: 'Escritório médio', capacidade: 10, custoSubir: 650000, manutencao: 2500 },
+    { nivel: 4, nome: 'Escritório grande', capacidade: 16, custoSubir: 1800000, manutencao: 7000 },
+    { nivel: 5, nome: 'Agência de elite', capacidade: 25, custoSubir: 0, manutencao: 18000 }
+  ];
+  function agenciaVazia() {
+    return {
+      versao: 6, escritorio: 1, dinheiroPessoal: 20000,
+      reputacaoBonus: 0, clientes: [], relacoes: {}, extrato: [],
+      seqExtrato: 1, ultimoMesFechado: null, ultimoEventoISO: null,
+      ultimaTentativaEventoISO: null, criadaEmISO: null,
+      ofertasRecusadas: {}, soAgente: false, avisoV60: true
+    };
+  }
+  function garantirAgencia(estado) {
+    if (!estado || typeof estado !== 'object') return null;
+    if (!estado.agencia || typeof estado.agencia !== 'object') {
+      estado.agencia = agenciaVazia();
+      return estado.agencia;
+    }
+    var a = estado.agencia, base = agenciaVazia();
+    a.versao = 6;
+    a.escritorio = clamp(Math.round(num(a.escritorio, 1)), 1, 5);
+    a.dinheiroPessoal = Math.round(num(a.dinheiroPessoal, base.dinheiroPessoal));
+    a.reputacaoBonus = clamp(num(a.reputacaoBonus), -25, 55);
+    if (!Array.isArray(a.clientes)) a.clientes = [];
+    if (!a.relacoes || typeof a.relacoes !== 'object') a.relacoes = {};
+    if (!Array.isArray(a.extrato)) a.extrato = [];
+    a.seqExtrato = Math.max(1, Math.round(num(a.seqExtrato, 1)));
+    if (!a.ofertasRecusadas || typeof a.ofertasRecusadas !== 'object') a.ofertasRecusadas = {};
+    a.soAgente = !!a.soAgente;
+    if (!a.criadaEmISO) a.criadaEmISO = estado.dataISO || null;
+    a.avisoV60 = true;
+    a.clientes = a.clientes.filter(function (c) { return c && c.jogadorId; }).map(function (c) {
+      c.comissaoPct = clamp(num(c.comissaoPct, 8), 3, 15);
+      c.estima = clamp(Math.round(num(c.estima, 55)), 0, 100);
+      c.anos = clamp(Math.round(num(c.anos, 2)), 1, 4);
+      c.mesesSemJogar = Math.max(0, Math.round(num(c.mesesSemJogar)));
+      c.ultimosJogos = Math.max(0, Math.round(num(c.ultimosJogos)));
+      return c;
+    });
+    return a;
+  }
+  function escritorioAgencia(estado) {
+    var a = garantirAgencia(estado);
+    return ESCRITORIOS_AGENCIA[a.escritorio];
+  }
+  function reputacaoAgente(estado) {
+    var a = garantirAgencia(estado);
+    var repTec = 0;
+    try { repTec = reputacaoTecnico(estado).valor; } catch (e) { repTec = 0; }
+    var ajudaTecnico = Math.round(repTec * 0.25 * 10) / 10;
+    var valor = Math.round(clamp(10 + ajudaTecnico + num(a.reputacaoBonus), 3, 98));
+    var nivel = valor < 25 ? 'Iniciante' : valor < 40 ? 'Em ascensão'
+      : valor < 55 ? 'Respeitado' : valor < 70 ? 'Renomado'
+      : valor < 85 ? 'Elite' : 'Lenda dos bastidores';
+    return {
+      valor: valor, nivel: nivel, ajudaTecnico: ajudaTecnico,
+      reputacaoTecnico: repTec, bonusNegocios: Math.round(num(a.reputacaoBonus) * 10) / 10,
+      descricao: 'Reputação de agente ' + valor + '/100 (' + nivel + '): base 10 + ' +
+        ajudaTecnico + ' da fama de técnico (ajuda pouco) + ' +
+        Math.round(num(a.reputacaoBonus)) + ' de negócios fechados. ' +
+        'Reputação só destrava clientes melhores — nunca é gasta.'
+    };
+  }
+  function ajustarReputacaoAgente(estado, delta) {
+    var a = garantirAgencia(estado);
+    a.reputacaoBonus = clamp(num(a.reputacaoBonus) + num(delta), -25, 55);
+    return reputacaoAgente(estado);
+  }
+  function relacaoAgente(estado, jogadorId) {
+    var a = garantirAgencia(estado);
+    if (!a.relacoes[jogadorId]) {
+      a.relacoes[jogadorId] = { estima: 50, ultimaConversaISO: null,
+        ultimoPresenteISO: null, conversaRecusadaAteISO: null, naoAssinarAteISO: null };
+    }
+    var r = a.relacoes[jogadorId];
+    r.estima = clamp(Math.round(num(r.estima, 50)), 0, 100);
+    return r;
+  }
+  function clienteAgencia(estado, jogadorId) {
+    var a = garantirAgencia(estado);
+    return a.clientes.find(function (c) { return c.jogadorId === jogadorId; }) || null;
+  }
+  function estimaClienteOuRelacao(estado, jogadorId) {
+    var c = clienteAgencia(estado, jogadorId);
+    if (c) return clamp(Math.round(num(c.estima, 55)), 0, 100);
+    return relacaoAgente(estado, jogadorId).estima;
+  }
+  function definirEstimaAgente(estado, jogadorId, valor) {
+    var v = clamp(Math.round(num(valor)), 0, 100);
+    var c = clienteAgencia(estado, jogadorId);
+    if (c) c.estima = v;
+    relacaoAgente(estado, jogadorId).estima = v;
+    return v;
+  }
+  function lancarExtratoPessoal(estado, tipo, texto, valor, jogadorId, dataISO) {
+    var a = garantirAgencia(estado);
+    valor = Math.round(num(valor));
+    a.dinheiroPessoal = Math.round(num(a.dinheiroPessoal) + valor);
+    var item = { id: a.seqExtrato++, dataISO: dataISO || estado.dataISO, tipo: tipo,
+      texto: texto, valor: valor, saldoApos: a.dinheiroPessoal,
+      jogadorId: jogadorId || null };
+    a.extrato.push(item);
+    if (a.extrato.length > 240) a.extrato = a.extrato.slice(-240);
+    return item;
+  }
+  function requisitoEscritorioJogador(jogador) {
+    if (!jogador) return 1;
+    if (jogador.topMundial || num(jogador.forca) >= 48) return 4;
+    if (num(jogador.forca) >= 42) return 3;
+    if (num(jogador.forca) >= 35) return 2;
+    return 1;
+  }
+  function comissaoEsperadaPct(requisito) {
+    return Math.round(clamp(12 - num(requisito) * 0.08, 4, 12) * 10) / 10;
+  }
+  /* Avaliação pura (não muta): dá p/ assinar este jogador como cliente?
+   * proposta: {anos, comissaoPct}. opcoes.reputacao (número) p/ teste. */
+  function avaliarAssinaturaCliente(estado, jogadorId, proposta, opcoes) {
+    proposta = proposta || {}; opcoes = opcoes || {};
+    var a = garantirAgencia(estado);
+    var achado = encontrarJogador(estado, jogadorId);
+    if (!achado) return { ok: false, aceita: false, erro: 'Jogador não encontrado' };
+    var j = achado.jogador, clube = achado.clube;
+    var anos = proposta.anos == null ? 2 : Math.round(num(proposta.anos));
+    var pct = proposta.comissaoPct == null ? 8 : num(proposta.comissaoPct);
+    var projeto = nivelProjetoClube(estado, clube);
+    var idadeAdj = j.idade <= 19 ? -14 : j.idade <= 22 ? -8
+      : j.idade <= 27 ? 0 : j.idade <= 30 ? 2 : j.idade <= 33 ? -4 : -10;
+    var requisito = Math.round(clamp(
+      num(j.forca) * 1.55 - 18 + (j.estrela ? 10 : 0) + (j.topMundial ? 14 : 0) +
+      idadeAdj + clamp((projeto.nivel - 55) * 0.18, -6, 8), 5, 95) * 10) / 10;
+    var rep = opcoes.reputacao != null
+      ? { valor: clamp(Math.round(num(opcoes.reputacao)), 0, 100), nivel: null }
+      : reputacaoAgente(estado);
+    var estima = clienteAgencia(estado, jogadorId)
+      ? estimaClienteOuRelacao(estado, jogadorId)
+      : clamp(Math.round(num((a.relacoes[jogadorId] || {}).estima, 50)), 0, 100);
+    var ajusteEstima = clamp((estima - 50) * 0.16, -4, 8) + (estima >= 100 ? 2 : 0);
+    var esperadoPct = comissaoEsperadaPct(requisito);
+    var ajusteComissao = clamp((esperadoPct - pct) * 1.2, -8, 6);
+    var ajustePrazo = (j.idade <= 22 && anos >= 3 ? 2 : 0) +
+      (j.idade >= 31 && anos >= 3 ? -3 : 0) + (anos === 1 ? -1 : 0);
+    var alcance = Math.round((rep.valor + ajusteEstima + ajusteComissao + ajustePrazo) * 10) / 10;
+    var reqEscritorio = requisitoEscritorioJogador(j);
+    var escritorio = escritorioAgencia(estado);
+    var jaCliente = !!clienteAgencia(estado, jogadorId);
+    var capacidade = escritorio.capacidade;
+    var lotado = a.clientes.length >= capacidade;
+    var rel = a.relacoes[jogadorId] || {};
+    var cooldown = rel.naoAssinarAteISO && rel.naoAssinarAteISO > estado.dataISO
+      ? rel.naoAssinarAteISO : null;
+    var aceita = !jaCliente && !lotado && !cooldown &&
+      a.escritorio >= reqEscritorio && alcance >= requisito &&
+      anos >= 1 && anos <= 4 && pct >= 3 && pct <= 15;
+    var faltas = [];
+    if (jaCliente) faltas.push(j.nome + ' já é seu cliente');
+    if (lotado) faltas.push('escritório nível ' + a.escritorio + ' comporta ' +
+      pluralN(capacidade, 'cliente', 'clientes') + ' e está lotado — suba o escritório');
+    if (cooldown) faltas.push('ele não quer assinar com você até ' + fmtDataBR(cooldown) +
+      ' (ruptura/liberação recente)');
+    if (a.escritorio < reqEscritorio) faltas.push('exige escritório nível ' +
+      reqEscritorio + ' (o seu é nível ' + a.escritorio + ')');
+    if (alcance < requisito) faltas.push('exige reputação de agente ~' +
+      Math.round(requisito) + ' e seu alcance hoje é ' + Math.round(alcance) +
+      ' (reputação ' + rep.valor + ', estima ' + estima + '/100, comissão ' +
+      pct + '% — ele espera até ~' + esperadoPct + '%)');
+    if (anos < 1 || anos > 4) faltas.push('prazo precisa ser de 1 a 4 anos');
+    if (pct < 3 || pct > 15) faltas.push('comissão precisa ser de 3% a 15%');
+    var requisitoTexto = j.nome + ' (força ' + Math.round(num(j.forca)) + ', ' +
+      num(j.idade) + ' anos, ' + clube.nome + ') exige reputação de agente ~' +
+      Math.round(requisito) + ' e escritório nível ' + reqEscritorio +
+      '; hoje sua reputação é ' + rep.valor + ', escritório nível ' + a.escritorio +
+      ' (' + a.clientes.length + '/' + capacidade + ' clientes), estima ' +
+      estima + '/100 e alcance ' + Math.round(alcance) + '.';
+    return {
+      ok: true, aceita: aceita, jogadorId: j.id, jogadorNome: j.nome,
+      clubeId: clube.id, clubeNome: clube.nome, pos: j.pos,
+      forca: Math.round(num(j.forca)), idade: num(j.idade),
+      valor: Math.round(num(j.valor)), salario: Math.round(num(j.salario)),
+      requisito: requisito, alcance: alcance,
+      diferenca: Math.round((alcance - requisito) * 10) / 10,
+      reputacao: rep, reputacaoValor: rep.valor, estima: estima,
+      faixaEstima: faixaEstima(estima),
+      escritorio: a.escritorio, requisitoEscritorio: reqEscritorio,
+      capacidade: capacidade, clientes: a.clientes.length, lotado: lotado,
+      jaCliente: jaCliente, cooldownAteISO: cooldown,
+      anos: anos, comissaoPct: pct, comissaoEsperadaPct: esperadoPct,
+      comissaoMensalPrevista: Math.round(num(j.salario) * pct / 100),
+      status: aceita ? (alcance - requisito >= 12 ? 'alto' : 'provavel')
+        : (requisito - alcance <= 10 && a.escritorio >= reqEscritorio ? 'dificil' : 'sem_interesse'),
+      requisitoTexto: requisitoTexto,
+      motivo: aceita
+        ? j.nome + ' aceita assinar: ' + pluralN(anos, 'ano', 'anos') + ' de agência, ' +
+          pct + '% de comissão (' + fmtReais(Math.round(num(j.salario) * pct / 100)) +
+          '/mês sobre o salário atual).'
+        : j.nome + ' recusou: ' + faltas.join('; ') + '. ' +
+          'Falar sobe a estima (compensa até +10), comissão menor ajuda um pouco, ' +
+          'mas craque só assina com reputação e escritório de verdade.',
+      faltas: faltas
+    };
+  }
+  function assinarCliente(estado, jogadorId, proposta) {
+    var a = garantirAgencia(estado);
+    var av = avaliarAssinaturaCliente(estado, jogadorId, proposta);
+    if (!av.ok) return { ok: false, aceita: false, erro: av.erro, avaliacao: av };
+    if (!av.aceita) {
+      var rel = relacaoAgente(estado, jogadorId);
+      rel.recusaAteISO = addDias(estado.dataISO, 21);
+      return { ok: false, aceita: false, erro: av.motivo, motivo: av.motivo,
+        requisito: av.requisitoTexto, avaliacao: av };
+    }
+    var achado = encontrarJogador(estado, jogadorId);
+    var estimaInicial = clamp(55 + Math.round(av.diferenca), 45, 78);
+    var cliente = {
+      jogadorId: jogadorId, nome: achado.jogador.nome,
+      clubeId: achado.clube.id, pos: achado.jogador.pos,
+      comissaoPct: av.comissaoPct, anos: av.anos,
+      assinadoEmISO: estado.dataISO,
+      contratoAteISO: addDias(estado.dataISO, av.anos * 365),
+      estima: estimaInicial, mesesSemJogar: 0,
+      ultimosJogos: Math.round(num(achado.jogador.jogosTemporada)),
+      pedeSair: false, pedeAumento: false, ofertaPendente: null,
+      contraproposta: null, dilema: null, avisoVencimento: 0,
+      divisaoAssinatura: achado.clube.divisao
+    };
+    a.clientes.push(cliente);
+    definirEstimaAgente(estado, jogadorId, estimaInicial);
+    adicionarNoticia(estado, {
+      tipo: 'agencia_cliente', dataISO: estado.dataISO,
+      titulo: cliente.nome + ' assinou com a sua agência',
+      texto: cliente.nome + ' (' + cliente.pos + ', ' + achado.clube.nome + ') é seu cliente por ' +
+        pluralN(av.anos, 'ano', 'anos') + ': ' + av.comissaoPct + '% de comissão (' +
+        fmtReais(av.comissaoMensalPrevista) + '/mês sobre o salário atual, mais % em transferência).',
+      chave: 'agencia-assina|' + jogadorId + '|' + estado.dataISO,
+      acao: { tela: 'agencia-cliente', jogadorId: jogadorId, clubeId: achado.clube.id }
+    });
+    return { ok: true, aceita: true, cliente: cliente, avaliacao: av,
+      mensagem: av.motivo };
+  }
+  function liberarCliente(estado, jogadorId, motivo) {
+    var a = garantirAgencia(estado);
+    var idx = a.clientes.findIndex(function (c) { return c.jogadorId === jogadorId; });
+    if (idx < 0) return { ok: false, erro: 'Jogador não é seu cliente' };
+    var cliente = a.clientes.splice(idx, 1)[0];
+    var meses = Math.max(0, Math.round(diffDias(cliente.assinadoEmISO, estado.dataISO) / 30));
+    var cedo = meses < 6;
+    if (cedo) ajustarReputacaoAgente(estado, -1);
+    var rel = relacaoAgente(estado, jogadorId);
+    rel.naoAssinarAteISO = addDias(estado.dataISO, 90);
+    definirEstimaAgente(estado, jogadorId, Math.max(25, num(cliente.estima, 50) - 12));
+    adicionarNoticia(estado, {
+      tipo: 'agencia_cliente', dataISO: estado.dataISO,
+      titulo: cliente.nome + ' deixou a sua agência',
+      texto: (motivo || 'Você liberou ' + cliente.nome + ' do contrato de agência.') +
+        (cedo ? ' Liberar com menos de 6 meses arranha sua reputação de agente (-1).' : ''),
+      chave: 'agencia-libera|' + jogadorId + '|' + estado.dataISO,
+      acao: { tela: 'agencia' }
+    });
+    return { ok: true, cliente: cliente, reputacao: reputacaoAgente(estado) };
+  }
+  function renovarAgenciaCliente(estado, jogadorId, proposta) {
+    var cliente = clienteAgencia(estado, jogadorId);
+    if (!cliente) return { ok: false, aceita: false, erro: 'Jogador não é seu cliente' };
+    proposta = proposta || {};
+    var anos = proposta.anos == null ? 2 : Math.round(num(proposta.anos));
+    var pct = proposta.comissaoPct == null ? cliente.comissaoPct : num(proposta.comissaoPct);
+    if (anos < 1 || anos > 4 || pct < 3 || pct > 15) {
+      return { ok: false, aceita: false, erro: 'Prazo de 1 a 4 anos e comissão de 3% a 15%' };
+    }
+    /* Renovar avalia sem a trava de "já cliente"/capacidade. */
+    var a = garantirAgencia(estado);
+    var idx = a.clientes.indexOf(cliente);
+    a.clientes.splice(idx, 1);
+    var av = avaliarAssinaturaCliente(estado, jogadorId, { anos: anos, comissaoPct: pct });
+    a.clientes.splice(idx, 0, cliente);
+    var estima = num(cliente.estima, 50);
+    if (!av.aceita || estima < 35) {
+      var motivo = estima < 35
+        ? cliente.nome + ' recusou renovar: estima ' + estima + '/100 — ele quer outro agente. ' +
+          'Melhore a relação (Falar, presente, transferência boa) antes do vencimento em ' +
+          fmtDataBR(cliente.contratoAteISO) + '.'
+        : cliente.nome + ' recusou renovar nestes termos: ' + av.faltas.join('; ') + '.';
+      adicionarNoticia(estado, {
+        tipo: 'agencia_contrato', dataISO: estado.dataISO,
+        titulo: cliente.nome + ' recusou renovar com a agência',
+        texto: motivo, chave: 'agencia-renova-recusa|' + jogadorId + '|' + estado.dataISO,
+        acao: { tela: 'agencia-cliente', jogadorId: jogadorId }
+      });
+      return { ok: false, aceita: false, erro: motivo, motivo: motivo, avaliacao: av };
+    }
+    cliente.comissaoPct = pct; cliente.anos = anos;
+    cliente.contratoAteISO = addDias(estado.dataISO, anos * 365);
+    cliente.avisoVencimento = 0; cliente.pedeSair = false;
+    definirEstimaAgente(estado, jogadorId, estima + 4);
+    adicionarNoticia(estado, {
+      tipo: 'agencia_contrato', dataISO: estado.dataISO,
+      titulo: cliente.nome + ' renovou com a sua agência',
+      texto: 'Novo contrato de agência: ' + pluralN(anos, 'ano', 'anos') + ', ' + pct +
+        '% de comissão, até ' + fmtDataBR(cliente.contratoAteISO) + '.',
+      chave: 'agencia-renova|' + jogadorId + '|' + estado.dataISO,
+      acao: { tela: 'agencia-cliente', jogadorId: jogadorId }
+    });
+    return { ok: true, aceita: true, cliente: cliente, avaliacao: av };
+  }
+  function conversarJogadorAgente(estado, jogadorId) {
+    var achado = encontrarJogador(estado, jogadorId);
+    if (!achado) return { ok: false, erro: 'Jogador não encontrado' };
+    var rel = relacaoAgente(estado, jogadorId);
+    var estima = estimaClienteOuRelacao(estado, jogadorId);
+    if (rel.conversaRecusadaAteISO && rel.conversaRecusadaAteISO > estado.dataISO) {
+      return { ok: false, recusou: true, cooldown: true, estima: estima,
+        proximaConversaISO: rel.conversaRecusadaAteISO,
+        erro: achado.jogador.nome + ' não quer conversar agora (estima ' + estima +
+          '/100). Tente após ' + fmtDataBR(rel.conversaRecusadaAteISO) + '.' };
+    }
+    if (rel.ultimaConversaISO && diffDias(rel.ultimaConversaISO, estado.dataISO) < 7) {
+      var proxima = addDias(rel.ultimaConversaISO, 7);
+      return { ok: false, cooldown: true, estima: estima, proximaConversaISO: proxima,
+        erro: 'Você já conversou com ' + achado.jogador.nome + ' nesta semana. ' +
+          'Nova conversa a partir de ' + fmtDataBR(proxima) + ' (estima ' + estima + '/100).' };
+    }
+    var av = avaliarAssinaturaCliente(estado, jogadorId, {});
+    if (!clienteAgencia(estado, jogadorId) && estima < 40 && av.diferenca < -20) {
+      rel.conversaRecusadaAteISO = addDias(estado.dataISO, 14);
+      definirEstimaAgente(estado, jogadorId, estima - 1);
+      return { ok: false, recusou: true, cooldown: true,
+        estima: estimaClienteOuRelacao(estado, jogadorId),
+        proximaConversaISO: rel.conversaRecusadaAteISO, avaliacao: av,
+        erro: achado.jogador.nome + ' recusou a conversa: estima ' +
+          estimaClienteOuRelacao(estado, jogadorId) + '/100 e sua agência está muito ' +
+          'abaixo do nível dele. ' + av.requisitoTexto +
+          ' Tente após ' + fmtDataBR(rel.conversaRecusadaAteISO) + '.' };
+    }
+    var ganho = Math.round(clamp((100 - estima) * 0.09, 1, 6));
+    definirEstimaAgente(estado, jogadorId, estima + ganho);
+    rel.ultimaConversaISO = estado.dataISO;
+    rel.conversaRecusadaAteISO = null;
+    return { ok: true, estimaAntes: estima, ganho: ganho,
+      estima: estimaClienteOuRelacao(estado, jogadorId),
+      faixaEstima: faixaEstima(estimaClienteOuRelacao(estado, jogadorId)),
+      proximaConversaISO: addDias(estado.dataISO, 7),
+      avaliacao: avaliarAssinaturaCliente(estado, jogadorId, {}),
+      mensagem: 'Conversa boa com ' + achado.jogador.nome + ': estima ' + estima +
+        ' -> ' + estimaClienteOuRelacao(estado, jogadorId) + '/100.' };
+  }
+  function custoPresenteAgente(jogador) {
+    return Math.round((1000 + num(jogador && jogador.forca) * 70) / 100) * 100;
+  }
+  function presentearJogadorAgente(estado, jogadorId) {
+    var achado = encontrarJogador(estado, jogadorId);
+    if (!achado) return { ok: false, erro: 'Jogador não encontrado' };
+    var a = garantirAgencia(estado);
+    var rel = relacaoAgente(estado, jogadorId);
+    var custo = custoPresenteAgente(achado.jogador);
+    if (rel.ultimoPresenteISO && diffDias(rel.ultimoPresenteISO, estado.dataISO) < 30) {
+      return { ok: false, cooldown: true, custo: custo,
+        estima: estimaClienteOuRelacao(estado, jogadorId),
+        proximoPresenteISO: addDias(rel.ultimoPresenteISO, 30),
+        erro: achado.jogador.nome + ' já recebeu um presente seu neste mês. ' +
+          'Novo presente a partir de ' + fmtDataBR(addDias(rel.ultimoPresenteISO, 30)) + '.' };
+    }
+    if (num(a.dinheiroPessoal) < custo) {
+      return { ok: false, custo: custo,
+        erro: 'Dinheiro pessoal insuficiente para o presente (' + fmtReais(custo) +
+          '; seu saldo pessoal é ' + fmtReais(a.dinheiroPessoal) +
+          '). O caixa do clube não paga presente de agente.' };
+    }
+    lancarExtratoPessoal(estado, 'presente',
+      'Presente para ' + achado.jogador.nome, -custo, jogadorId);
+    var estima = estimaClienteOuRelacao(estado, jogadorId);
+    var ganho = Math.round(clamp((100 - estima) * 0.06, 1, 4));
+    definirEstimaAgente(estado, jogadorId, estima + ganho);
+    rel.ultimoPresenteISO = estado.dataISO;
+    return { ok: true, custo: custo, estimaAntes: estima, ganho: ganho,
+      estima: estimaClienteOuRelacao(estado, jogadorId),
+      dinheiroPessoal: a.dinheiroPessoal,
+      mensagem: achado.jogador.nome + ' gostou do presente (' + fmtReais(custo) +
+        ' do seu dinheiro pessoal): estima ' + estima + ' -> ' +
+        estimaClienteOuRelacao(estado, jogadorId) + '/100.' };
+  }
+  function orcamentoEscritorioAgencia(estado) {
+    var a = garantirAgencia(estado);
+    var atual = ESCRITORIOS_AGENCIA[a.escritorio];
+    var proximo = a.escritorio < 5 ? ESCRITORIOS_AGENCIA[a.escritorio + 1] : null;
+    var rep = reputacaoAgente(estado);
+    /* Reputação mínima p/ destravar (só destrava, nunca é gasta). */
+    var repMinima = { 2: 20, 3: 35, 4: 50, 5: 65 }[a.escritorio + 1] || 0;
+    return {
+      nivelAtual: a.escritorio, nomeAtual: atual.nome,
+      capacidadeAtual: atual.capacidade, manutencaoAtual: atual.manutencao,
+      clientes: a.clientes.length,
+      proximoNivel: proximo ? proximo.nivel : null,
+      proximoNome: proximo ? proximo.nome : null,
+      proximaCapacidade: proximo ? proximo.capacidade : null,
+      proximaManutencao: proximo ? proximo.manutencao : null,
+      custo: proximo ? atual.custoSubir : 0,
+      reputacaoMinima: proximo ? repMinima : null,
+      reputacao: rep.valor,
+      dinheiroPessoal: a.dinheiroPessoal,
+      podeSubir: !!proximo && a.dinheiroPessoal >= atual.custoSubir && rep.valor >= repMinima,
+      motivo: !proximo ? 'Sua agência já está no nível máximo (5).'
+        : rep.valor < repMinima
+          ? 'Exige reputação de agente ' + repMinima + ' (a sua é ' + rep.valor +
+            '). Reputação só destrava — subir não gasta reputação.'
+          : a.dinheiroPessoal < atual.custoSubir
+            ? 'Custa ' + fmtReais(atual.custoSubir) + ' do seu dinheiro pessoal ' +
+              '(saldo ' + fmtReais(a.dinheiroPessoal) + ').'
+            : 'Pronto para subir: custa ' + fmtReais(atual.custoSubir) +
+              ' do dinheiro pessoal e a manutenção passa a ' +
+              fmtReais(proximo.manutencao) + '/mês.'
+    };
+  }
+  function subirEscritorioAgencia(estado) {
+    var a = garantirAgencia(estado);
+    var orc = orcamentoEscritorioAgencia(estado);
+    var repAntes = reputacaoAgente(estado).valor;
+    if (!orc.proximoNivel) return { ok: false, erro: orc.motivo, orcamento: orc };
+    if (orc.reputacao < orc.reputacaoMinima) {
+      return { ok: false, erro: orc.motivo, orcamento: orc };
+    }
+    if (num(a.dinheiroPessoal) < orc.custo) {
+      return { ok: false, erro: orc.motivo, orcamento: orc };
+    }
+    lancarExtratoPessoal(estado, 'escritorio',
+      'Subiu para ' + orc.proximoNome + ' (nível ' + orc.proximoNivel + ')', -orc.custo, null);
+    a.escritorio = orc.proximoNivel;
+    adicionarNoticia(estado, {
+      tipo: 'agencia_escritorio', dataISO: estado.dataISO,
+      titulo: 'Agência subiu para o nível ' + a.escritorio,
+      texto: orc.proximoNome + ': capacidade de ' +
+        pluralN(orc.proximaCapacidade, 'cliente', 'clientes') + ', manutenção de ' +
+        fmtReais(orc.proximaManutencao) + '/mês do seu dinheiro pessoal. ' +
+        'Sua reputação de agente segue ' + repAntes + '/100 (não foi gasta).',
+      chave: 'agencia-escritorio|' + a.escritorio + '|' + estado.dataISO,
+      acao: { tela: 'agencia' }
+    });
+    return { ok: true, escritorio: a.escritorio, custo: orc.custo,
+      dinheiroPessoal: a.dinheiroPessoal, reputacaoAntes: repAntes,
+      reputacaoDepois: reputacaoAgente(estado).valor, orcamento: orcamentoEscritorioAgencia(estado) };
+  }
+  function resumoAgencia(estado) {
+    var a = garantirAgencia(estado);
+    var escritorio = escritorioAgencia(estado);
+    var clientes = a.clientes.map(function (c) {
+      var achado = encontrarJogador(estado, c.jogadorId);
+      var j = achado ? achado.jogador : null;
+      var clube = achado ? achado.clube : null;
+      return {
+        jogadorId: c.jogadorId, nome: j ? j.nome : c.nome,
+        pos: j ? j.pos : c.pos, forca: j ? Math.round(num(j.forca)) : null,
+        idade: j ? num(j.idade) : null,
+        clubeId: clube ? clube.id : c.clubeId,
+        clubeNome: clube ? clube.nome : 'sem clube',
+        valor: j ? Math.round(num(j.valor)) : 0,
+        salario: j ? Math.round(num(j.salario)) : 0,
+        comissaoPct: c.comissaoPct,
+        comissaoMensal: j ? Math.round(num(j.salario) * c.comissaoPct / 100) : 0,
+        estima: num(c.estima), faixaEstima: faixaEstima(c.estima),
+        contratoAteISO: c.contratoAteISO, assinadoEmISO: c.assinadoEmISO,
+        pedeSair: !!c.pedeSair, pedeAumento: !!c.pedeAumento,
+        mesesSemJogar: num(c.mesesSemJogar),
+        ofertaPendente: c.ofertaPendente || null,
+        contraproposta: c.contraproposta || null, dilema: c.dilema || null,
+        encontrado: !!achado
+      };
+    }).sort(function (x, y) { return y.comissaoMensal - x.comissaoMensal; });
+    var totalMensal = clientes.reduce(function (s, c) { return s + c.comissaoMensal; }, 0);
+    return {
+      escritorio: a.escritorio, escritorioNome: escritorio.nome,
+      capacidade: escritorio.capacidade, manutencao: escritorio.manutencao,
+      dinheiroPessoal: a.dinheiroPessoal, reputacao: reputacaoAgente(estado),
+      clientes: clientes, totalClientes: clientes.length,
+      comissaoMensalTotal: totalMensal,
+      saldoMensalPrevisto: totalMensal - escritorio.manutencao,
+      extrato: a.extrato.slice(-40).reverse(),
+      orcamentoEscritorio: orcamentoEscritorioAgencia(estado),
+      soAgente: !!a.soAgente, semClube: !estado.tecnico || !estado.tecnico.clubeId
+    };
+  }
+  /* Comissão de transferência: chamada por executarTransferencia em
+   * TODA transferência fechada (IA×IA, leilão do próprio clube, oferta).
+   * Anti-exploit: comprador = seu clube => comissão ZERO (a diretoria
+   * não paga o agente do próprio técnico; comprar cliente p/ si mesmo
+   * não vira renda). Cliente que trocou de clube há <180 dias também
+   * não gera comissão de novo (loop compra/venda não farma). Base da
+   * comissão limitada a 130% do valor do jogador. */
+  function registrarTransferenciaCliente(estado, deClubeId, paraClubeId, jogador, valor, tipo, dataISO) {
+    if (!estado || !jogador) return null;
+    var cliente = clienteAgencia(estado, jogador.id);
+    if (!cliente) return null;
+    var a = garantirAgencia(estado);
+    var meuId = estado.tecnico && estado.tecnico.clubeId;
+    var de = estado.clubes[deClubeId], para = estado.clubes[paraClubeId];
+    var data = dataISO || estado.dataISO;
+    cliente.clubeId = paraClubeId;
+    cliente.mesesSemJogar = 0;
+    cliente.pedeSair = false; cliente.ofertaPendente = null; cliente.contraproposta = null;
+    var base = Math.min(Math.round(num(valor)), Math.round(num(jogador.valor) * 1.3));
+    var comissao = Math.round(base * cliente.comissaoPct / 100);
+    var motivoZero = null;
+    if (paraClubeId === meuId) {
+      motivoZero = 'comprador é o seu clube: a diretoria não paga comissão ao agente do próprio técnico';
+      comissao = 0;
+      if (num(valor) > num(jogador.valor) * 1.15 && para) {
+        para.confiancaDir = clamp(num(para.confiancaDir, 70) - 4, 0, 100);
+        adicionarNoticia(estado, {
+          tipo: 'agencia_conflito', dataISO: data,
+          titulo: 'Diretoria estranha preço de ' + jogador.nome,
+          texto: 'Seu clube pagou ' + fmtReais(valor) + ' por ' + jogador.nome +
+            ', seu cliente, acima do valor de mercado (' + fmtReais(jogador.valor) +
+            '). Conflito de interesse: confiança da diretoria -4 e comissão zero para você.',
+          chave: 'agencia-conflito-compra|' + jogador.id + '|' + data + '|' + valor,
+          acao: { tela: 'agencia-cliente', jogadorId: jogador.id }
+        });
+      }
+    } else if (cliente.ultimaTransferenciaISO &&
+        diffDias(cliente.ultimaTransferenciaISO, data) < 180) {
+      motivoZero = 'cliente trocou de clube há menos de 180 dias: sem comissão repetida (anti-loop)';
+      comissao = 0;
+    }
+    cliente.ultimaTransferenciaISO = data;
+    if (comissao > 0) {
+      lancarExtratoPessoal(estado, 'comissao_transferencia',
+        'Comissão de ' + cliente.comissaoPct + '% na ' +
+        (tipo === 'emprestimo' ? 'taxa de empréstimo' : 'transferência') + ' de ' +
+        jogador.nome + ' (' + (de ? de.nome : '?') + ' -> ' + (para ? para.nome : '?') +
+        ', ' + fmtReais(valor) + ')', comissao, jogador.id);
+      adicionarNoticia(estado, {
+        tipo: 'agencia_comissao', dataISO: data,
+        titulo: 'Comissão de ' + fmtReais(comissao) + ' por ' + jogador.nome,
+        texto: jogador.nome + ' foi do ' + (de ? de.nome : '?') + ' para o ' +
+          (para ? para.nome : '?') + ' por ' + fmtReais(valor) + '. Sua comissão de ' +
+          cliente.comissaoPct + '% (' + fmtReais(comissao) +
+          ') entrou no seu dinheiro pessoal (saldo ' + fmtReais(a.dinheiroPessoal) + ').',
+        chave: 'agencia-comissao-transf|' + jogador.id + '|' + data + '|' + valor,
+        acao: { tela: 'agencia-cliente', jogadorId: jogador.id }
+      });
+    }
+    /* Conflito: vender cliente do próprio clube barato demais. */
+    if (deClubeId === meuId && de && tipo !== 'emprestimo') {
+      if (num(valor) < num(jogador.valor) * 0.8) {
+        de.confiancaDir = clamp(num(de.confiancaDir, 70) - 6, 0, 100);
+        adicionarNoticia(estado, {
+          tipo: 'agencia_conflito', dataISO: data,
+          titulo: 'Diretoria questiona venda de ' + jogador.nome,
+          texto: 'Você vendeu seu cliente ' + jogador.nome + ' por ' + fmtReais(valor) +
+            ', abaixo do valor de mercado (' + fmtReais(jogador.valor) +
+            '), e ainda embolsou comissão de agente. Confiança da diretoria -6.',
+          chave: 'agencia-conflito-venda|' + jogador.id + '|' + data + '|' + valor,
+          acao: { tela: 'agencia-cliente', jogadorId: jogador.id }
+        });
+      }
+    }
+    /* Cliente promovido de patamar fica feliz; empurrado p/ baixo, não. */
+    if (de && para) {
+      var nivelDe = nivelProjetoClube(estado, de).nivel;
+      var nivelPara = nivelProjetoClube(estado, para).nivel;
+      var deltaNivel = nivelPara - nivelDe;
+      if (deltaNivel >= 6) {
+        definirEstimaAgente(estado, jogador.id, num(cliente.estima) + 10);
+        ajustarReputacaoAgente(estado, 3);
+      } else if (deltaNivel <= -8) {
+        definirEstimaAgente(estado, jogador.id, num(cliente.estima) - 10);
+        ajustarReputacaoAgente(estado, -2);
+        adicionarNoticia(estado, {
+          tipo: 'agencia_cliente', dataISO: data,
+          titulo: jogador.nome + ' não gostou do destino',
+          texto: 'Seu cliente saiu do ' + de.nome + ' para o ' + para.nome +
+            ', projeto bem menor. Estima -10 e reputação de agente -2.',
+          chave: 'agencia-destino-ruim|' + jogador.id + '|' + data,
+          acao: { tela: 'agencia-cliente', jogadorId: jogador.id }
+        });
+      }
+    }
+    return { comissao: comissao, base: base, motivoZero: motivoZero,
+      dinheiroPessoal: a.dinheiroPessoal };
+  }
+  function avaliarPropostaCliente(estado, jogadorId, destinoClubeId, proposta) {
+    proposta = proposta || {};
+    var cliente = clienteAgencia(estado, jogadorId);
+    if (!cliente) return { ok: false, erro: 'Jogador não é seu cliente' };
+    var achado = encontrarJogador(estado, jogadorId);
+    if (!achado) return { ok: false, erro: 'Jogador não encontrado' };
+    var destino = estado.clubes[destinoClubeId];
+    if (!destino) return { ok: false, erro: 'Clube de destino não encontrado' };
+    var j = achado.jogador, origem = achado.clube;
+    if (destino.id === origem.id) return { ok: false, erro: 'Cliente já está neste clube' };
+    var preco = proposta.preco == null
+      ? precoPedido(estado, origem, j, 'compra') : Math.round(num(proposta.preco));
+    var salarioProposto = proposta.salario == null
+      ? Math.round(num(j.salario) * 1.1 / 100) * 100 : Math.round(num(proposta.salario));
+    var ctx = contextoClube(destino);
+    var necessidade = necessidadePosicao(ctx, j.pos);
+    var melhoria = num(j.forca) - (ctx.melhorPos[j.pos] || 0);
+    var nivelOrigem = nivelProjetoClube(estado, origem).nivel;
+    var nivelDestino = nivelProjetoClube(estado, destino).nivel;
+    var deltaNivel = Math.round((nivelDestino - nivelOrigem) * 10) / 10;
+    var meuId = estado.tecnico && estado.tecnico.clubeId;
+    var destinoMeuClube = destino.id === meuId;
+    var erroLimite = erroLimiteEstrangeiros(destino, j);
+    var score = 30 + necessidade * 7 + melhoria * 2.2;
+    score += preco <= num(j.valor) ? 16 : preco <= num(j.valor) * 1.15 ? 6
+      : preco <= num(j.valor) * 1.35 ? -8 : -22;
+    score += destino.caixa >= preco * 1.6 ? 8 : destino.caixa >= preco ? 2 : -30;
+    score += salarioProposto <= Math.max(12000, ctx.folha * 0.085) ? 6 : -14;
+    score += num(j.forca) >= ctx.media - 12 && num(j.forca) <= ctx.media + 14 ? 4 : -12;
+    if (destinoMeuClube) {
+      /* Diretoria avalia o conflito: necessidade real e preço justo. */
+      score = necessidade >= 1.2 && preco <= num(j.valor) * 1.05 ? 72
+        : preco > num(j.valor) * 1.15 ? 18 : 45;
+    }
+    var chance = Math.round(clamp(score, 3, 95));
+    var clienteAceita = salarioProposto >= num(j.salario) * 0.9 ||
+      (deltaNivel >= 6 && salarioProposto >= num(j.salario) * 0.8);
+    var resultado = !clienteAceita ? 'cliente_recusa'
+      : erroLimite ? 'recusa'
+      : proposta.aceitarTermos && destino.caixa >= preco ? 'aceita'
+      : chance >= 55 ? 'aceita'
+      : chance >= 40 ? 'contraproposta' : 'recusa';
+    var contraPreco = Math.round(Math.min(preco * 0.85, num(j.valor) * 1.05) / 1000) * 1000;
+    var trocaRecente = cliente.ultimaTransferenciaISO &&
+      diffDias(cliente.ultimaTransferenciaISO, estado.dataISO) < 180;
+    var comissaoPrevista = destinoMeuClube || trocaRecente ? 0
+      : Math.round(Math.min(preco, num(j.valor) * 1.3) * cliente.comissaoPct / 100);
+    var efeitoEstima = deltaNivel >= 6 ? 10 : deltaNivel <= -8 ? -10
+      : salarioProposto >= num(j.salario) * 1.25 ? 4 : 0;
+    var efeitoReputacao = deltaNivel >= 6 ? 3 : deltaNivel <= -8 ? -2 : 0;
+    var motivo;
+    if (!clienteAceita) {
+      motivo = j.nome + ' recusa: salário proposto de ' + fmtReais(salarioProposto) +
+        '/mês está abaixo do atual (' + fmtReais(j.salario) + '/mês) sem salto de projeto.';
+    } else if (erroLimite) motivo = destino.nome + ' recusa: ' + erroLimite + '.';
+    else if (destinoMeuClube && preco > num(j.valor) * 1.15) {
+      motivo = 'A diretoria do seu clube recusa pagar ' + fmtReais(preco) +
+        ' pelo seu cliente (valor ' + fmtReais(j.valor) +
+        '): preço caro gera notícia de conflito e pressão sobre você.';
+    } else if (destinoMeuClube && necessidade < 1.2) {
+      motivo = 'A diretoria do seu clube não vê necessidade real de ' + j.pos +
+        ' agora e recusa o seu cliente.';
+    } else if (resultado === 'aceita') {
+      motivo = destino.nome + ' topa: necessidade de ' + j.pos + ' (' +
+        necessidade.toFixed(1) + '), preço e salário cabem.';
+    } else if (resultado === 'contraproposta') {
+      motivo = destino.nome + ' quer, mas contrapropõe ' + fmtReais(contraPreco) +
+        ' (você pediu ' + fmtReais(preco) + ').';
+    } else {
+      motivo = destino.nome + ' recusa: ' +
+        (necessidade < 1.2 ? 'sem necessidade real de ' + j.pos + ' agora'
+          : destino.caixa < preco ? 'caixa insuficiente para ' + fmtReais(preco)
+          : preco > num(j.valor) * 1.35 ? 'preço muito acima do valor (' + fmtReais(j.valor) + ')'
+          : 'salário proposto não cabe na folha') + '.';
+    }
+    return {
+      ok: true, jogadorId: j.id, jogadorNome: j.nome,
+      origemClubeId: origem.id, origemNome: origem.nome,
+      destinoClubeId: destino.id, destinoNome: destino.nome,
+      destinoMeuClube: destinoMeuClube,
+      preco: preco, salarioProposto: salarioProposto,
+      salarioAtual: Math.round(num(j.salario)), valor: Math.round(num(j.valor)),
+      chance: chance, resultado: resultado, motivo: motivo,
+      contrapropostaPreco: resultado === 'contraproposta' ? contraPreco : null,
+      comissaoPrevista: comissaoPrevista, comissaoPct: cliente.comissaoPct,
+      necessidade: Math.round(necessidade * 10) / 10,
+      melhoria: Math.round(melhoria * 10) / 10,
+      deltaNivel: deltaNivel, efeitoEstima: efeitoEstima,
+      efeitoReputacao: efeitoReputacao, estimaAtual: num(cliente.estima),
+      caixaDestino: Math.round(num(destino.caixa)),
+      trocaRecente: !!trocaRecente,
+      avisoConflito: trocaRecente
+        ? 'Cliente trocou de clube há menos de 180 dias: comissão zero nesta troca (anti-loop).'
+        : destinoMeuClube
+        ? 'Destino é o seu clube: comissão zero para você e a diretoria avalia necessidade/preço.'
+        : origem.id === meuId
+          ? 'Cliente do seu elenco: vender rende comissão, mas preço ruim derruba a confiança da diretoria.'
+          : null
+    };
+  }
+  function clubesInteressadosCliente(estado, jogadorId, limite) {
+    var cliente = clienteAgencia(estado, jogadorId);
+    if (!cliente) return [];
+    var achado = encontrarJogador(estado, jogadorId);
+    if (!achado) return [];
+    var j = achado.jogador;
+    var lista = [];
+    Object.values(estado.clubes).forEach(function (clube) {
+      if (clube.id === achado.clube.id) return;
+      var ctx = contextoClube(clube);
+      var necessidade = necessidadePosicao(ctx, j.pos);
+      var melhoria = num(j.forca) - (ctx.melhorPos[j.pos] || 0);
+      if (necessidade < 1.0 && melhoria < 3) return;
+      if (num(j.forca) < ctx.media - 13 || num(j.forca) > ctx.media + 15) return;
+      if (erroLimiteEstrangeiros(clube, j)) return;
+      var av = avaliarPropostaCliente(estado, jogadorId, clube.id, {});
+      if (!av.ok) return;
+      av.necessidade = Math.round(necessidade * 10) / 10;
+      av.melhoria = Math.round(melhoria * 10) / 10;
+      lista.push(av);
+    });
+    lista.sort(function (x, y) {
+      return (y.chance + y.necessidade * 3) - (x.chance + x.necessidade * 3);
+    });
+    return lista.slice(0, limite || 12);
+  }
+  function oferecerCliente(estado, jogadorId, destinoClubeId, proposta) {
+    var a = garantirAgencia(estado);
+    var cliente = clienteAgencia(estado, jogadorId);
+    var av = avaliarPropostaCliente(estado, jogadorId, destinoClubeId, proposta);
+    if (!av.ok) return { ok: false, aceita: false, erro: av.erro, avaliacao: av };
+    var chaveRecusa = jogadorId + '|' + destinoClubeId;
+    if (a.ofertasRecusadas[chaveRecusa] &&
+        a.ofertasRecusadas[chaveRecusa] > estado.dataISO && !(proposta && proposta.forcar)) {
+      return { ok: false, aceita: false, cooldown: true, avaliacao: av,
+        erro: av.destinoNome + ' já recusou ' + av.jogadorNome +
+          ' recentemente. Nova oferta a partir de ' +
+          fmtDataBR(a.ofertasRecusadas[chaveRecusa]) + '.' };
+    }
+    if (av.resultado === 'cliente_recusa') {
+      definirEstimaAgente(estado, jogadorId, num(cliente.estima) - 3);
+      return { ok: false, aceita: false, resultado: av.resultado,
+        erro: av.motivo, motivo: av.motivo, avaliacao: av };
+    }
+    if (av.resultado === 'recusa') {
+      a.ofertasRecusadas[chaveRecusa] = addDias(estado.dataISO, 30);
+      if (av.destinoMeuClube && av.preco > av.valor * 1.15) {
+        var meu = estado.clubes[estado.tecnico.clubeId];
+        if (meu) meu.confiancaDir = clamp(num(meu.confiancaDir, 70) - 4, 0, 100);
+        adicionarNoticia(estado, {
+          tipo: 'agencia_conflito', dataISO: estado.dataISO,
+          titulo: 'Diretoria barra seu cliente no clube',
+          texto: 'Você ofereceu ' + av.jogadorNome + ' ao próprio clube por ' +
+            fmtReais(av.preco) + ' (valor ' + fmtReais(av.valor) +
+            '). A diretoria recusou e a confiança caiu (-4).',
+          chave: 'agencia-conflito-oferta|' + jogadorId + '|' + estado.dataISO,
+          acao: { tela: 'agencia-cliente', jogadorId: jogadorId }
+        });
+      }
+      return { ok: false, aceita: false, resultado: av.resultado,
+        erro: av.motivo, motivo: av.motivo, avaliacao: av };
+    }
+    if (av.resultado === 'contraproposta') {
+      cliente.contraproposta = { clubeId: destinoClubeId, clubeNome: av.destinoNome,
+        preco: av.contrapropostaPreco, salario: av.salarioProposto,
+        expiraISO: addDias(estado.dataISO, 21) };
+      adicionarNoticia(estado, {
+        tipo: 'agencia_oferta', dataISO: estado.dataISO,
+        titulo: av.destinoNome + ' contrapropõe por ' + av.jogadorNome,
+        texto: av.motivo + ' Salário proposto: ' + fmtReais(av.salarioProposto) +
+          '/mês. Vale até ' + fmtDataBR(cliente.contraproposta.expiraISO) + '.',
+        chave: 'agencia-contra|' + jogadorId + '|' + destinoClubeId + '|' + estado.dataISO,
+        acao: { tela: 'agencia-cliente', jogadorId: jogadorId }
+      });
+      return { ok: true, aceita: false, resultado: 'contraproposta',
+        contraproposta: cliente.contraproposta, motivo: av.motivo, avaliacao: av };
+    }
+    var r = executarTransferencia(estado, av.origemClubeId, destinoClubeId,
+      jogadorId, av.preco, 'compra', {});
+    if (!r.ok) {
+      return { ok: false, aceita: false, resultado: 'recusa',
+        erro: av.destinoNome + ' não fechou: ' + r.erro, motivo: r.erro, avaliacao: av };
+    }
+    r.jogador.salario = av.salarioProposto;
+    cliente.contraproposta = null; cliente.ofertaPendente = null;
+    return { ok: true, aceita: true, resultado: 'aceita', preco: av.preco,
+      salario: av.salarioProposto, comissao: av.comissaoPrevista,
+      dinheiroPessoal: a.dinheiroPessoal, avaliacao: av,
+      mensagem: av.jogadorNome + ' fechou com o ' + av.destinoNome + ' por ' +
+        fmtReais(av.preco) + ', salário de ' + fmtReais(av.salarioProposto) + '/mês' +
+        (av.comissaoPrevista > 0
+          ? '. Sua comissão: ' + fmtReais(av.comissaoPrevista) + '.'
+          : '. Comissão zero (destino é o seu clube ou troca recente).') };
+  }
+  function aceitarContrapropostaCliente(estado, jogadorId) {
+    var cliente = clienteAgencia(estado, jogadorId);
+    if (!cliente || !cliente.contraproposta) {
+      return { ok: false, erro: 'Sem contraproposta pendente para este cliente' };
+    }
+    var contra = cliente.contraproposta;
+    if (contra.expiraISO && contra.expiraISO < estado.dataISO) {
+      cliente.contraproposta = null;
+      return { ok: false, erro: 'Contraproposta expirada em ' + fmtDataBR(contra.expiraISO) };
+    }
+    return oferecerCliente(estado, jogadorId, contra.clubeId,
+      { preco: contra.preco, salario: contra.salario, forcar: true, aceitarTermos: true });
+  }
+  function aceitarOfertaCliente(estado, jogadorId) {
+    var cliente = clienteAgencia(estado, jogadorId);
+    if (!cliente || !cliente.ofertaPendente) {
+      return { ok: false, erro: 'Sem oferta pendente para este cliente' };
+    }
+    var oferta = cliente.ofertaPendente;
+    if (oferta.expiraISO && oferta.expiraISO < estado.dataISO) {
+      cliente.ofertaPendente = null;
+      return { ok: false, erro: 'Oferta expirada em ' + fmtDataBR(oferta.expiraISO) };
+    }
+    return oferecerCliente(estado, jogadorId, oferta.clubeId,
+      { preco: oferta.preco, salario: oferta.salario, forcar: true, aceitarTermos: true });
+  }
+  function recusarOfertaCliente(estado, jogadorId) {
+    var cliente = clienteAgencia(estado, jogadorId);
+    if (!cliente) return { ok: false, erro: 'Jogador não é seu cliente' };
+    var tinha = !!(cliente.ofertaPendente || cliente.contraproposta);
+    cliente.ofertaPendente = null; cliente.contraproposta = null;
+    return { ok: tinha };
+  }
+  /* Aumento/renovação no clube atual negociados por você (agente):
+   * bônus exato — aumento: 6 meses de comissão sobre o aumento;
+   * renovação: 3 meses de comissão sobre o novo salário. */
+  function negociarAumentoCliente(estado, jogadorId, salarioProposto) {
+    var cliente = clienteAgencia(estado, jogadorId);
+    if (!cliente) return { ok: false, aceita: false, erro: 'Jogador não é seu cliente' };
+    var achado = encontrarJogador(estado, jogadorId);
+    if (!achado) return { ok: false, aceita: false, erro: 'Jogador não encontrado' };
+    var j = achado.jogador, clube = achado.clube;
+    salarioProposto = Math.round(num(salarioProposto));
+    if (!(salarioProposto > num(j.salario))) {
+      return { ok: false, aceita: false, erro: 'Proponha um salário maior que o atual (' +
+        fmtReais(j.salario) + '/mês)' };
+    }
+    var ctx = contextoClube(clube);
+    var teto = Math.round(Math.min(num(j.salario) * 1.35,
+      Math.max(12000, ctx.folha * 0.10)) / 100) * 100;
+    var titular = clube.tatica && (clube.tatica.titulares || []).indexOf(j.id) >= 0;
+    var aceita = salarioProposto <= teto && (titular || num(j.forca) >= ctx.media - 2);
+    if (!aceita) {
+      var contraSalario = Math.max(Math.round(num(j.salario) * 1.1 / 100) * 100,
+        Math.min(teto, salarioProposto - 100));
+      return { ok: true, aceita: false,
+        contraproposta: contraSalario > num(j.salario) ? { salario: contraSalario } : null,
+        motivo: clube.nome + ' recusou ' + fmtReais(salarioProposto) + '/mês para ' +
+          j.nome + ': ' + (salarioProposto > teto
+            ? 'acima do teto que o clube aceita agora (' + fmtReais(teto) + '/mês)'
+            : 'ele não é titular nem está acima da média do elenco') + '.' };
+    }
+    var aumento = salarioProposto - Math.round(num(j.salario));
+    j.salario = salarioProposto;
+    cliente.pedeAumento = false;
+    var bonus = Math.round(aumento * 6 * cliente.comissaoPct / 100);
+    if (bonus > 0) {
+      lancarExtratoPessoal(estado, 'bonus_aumento',
+        'Bônus por aumento de ' + j.nome + ' no ' + clube.nome + ' (+' +
+        fmtReais(aumento) + '/mês)', bonus, jogadorId);
+    }
+    definirEstimaAgente(estado, jogadorId, num(cliente.estima) + 6);
+    ajustarReputacaoAgente(estado, 1);
+    adicionarNoticia(estado, {
+      tipo: 'agencia_comissao', dataISO: estado.dataISO,
+      titulo: j.nome + ' ganhou aumento no ' + clube.nome,
+      texto: 'Você negociou: salário de ' + fmtReais(salarioProposto) + '/mês (+' +
+        fmtReais(aumento) + '). Bônus de agente: ' + fmtReais(bonus) +
+        ' no seu dinheiro pessoal.',
+      chave: 'agencia-aumento|' + jogadorId + '|' + estado.dataISO + '|' + salarioProposto,
+      acao: { tela: 'agencia-cliente', jogadorId: jogadorId }
+    });
+    return { ok: true, aceita: true, salario: salarioProposto, aumento: aumento,
+      bonus: bonus, dinheiroPessoal: garantirAgencia(estado).dinheiroPessoal };
+  }
+  function renovarContratoClienteClube(estado, jogadorId, proposta) {
+    var cliente = clienteAgencia(estado, jogadorId);
+    if (!cliente) return { ok: false, aceita: false, erro: 'Jogador não é seu cliente' };
+    var achado = encontrarJogador(estado, jogadorId);
+    if (!achado) return { ok: false, aceita: false, erro: 'Jogador não encontrado' };
+    proposta = proposta || {};
+    var anos = proposta.anos == null ? 3 : Math.round(num(proposta.anos));
+    var salario = proposta.salario == null
+      ? Math.round(num(achado.jogador.salario) * 1.1 / 100) * 100
+      : Math.round(num(proposta.salario));
+    if (anos < 1 || anos > 5 || !(salario > 0)) {
+      return { ok: false, aceita: false, erro: 'Proponha de 1 a 5 anos e salário válido' };
+    }
+    var j = achado.jogador, clube = achado.clube;
+    var ctx = contextoClube(clube);
+    var teto = Math.round(Math.min(num(j.salario) * 1.45,
+      Math.max(15000, ctx.folha * 0.11)) / 100) * 100;
+    if (salario > teto) {
+      return { ok: true, aceita: false, contraproposta: { anos: anos, salario: teto },
+        motivo: clube.nome + ' recusa renovar por ' + fmtReais(salario) +
+          '/mês: teto atual de ' + fmtReais(teto) + '/mês para ' + j.nome + '.' };
+    }
+    var salarioAntes = Math.round(num(j.salario));
+    j.salario = salario; j.contratoAnos = anos;
+    j.contratoAte = addDias(estado.dataISO, anos * 365);
+    j.contratoAvisoNivel = 0; cliente.pedeAumento = false;
+    var bonus = Math.round(salario * 3 * cliente.comissaoPct / 100);
+    lancarExtratoPessoal(estado, 'bonus_renovacao',
+      'Bônus por renovação de ' + j.nome + ' no ' + clube.nome + ' (' +
+      pluralN(anos, 'ano', 'anos') + ', ' + fmtReais(salario) + '/mês)',
+      bonus, jogadorId);
+    definirEstimaAgente(estado, jogadorId, num(cliente.estima) + 5);
+    ajustarReputacaoAgente(estado, 1);
+    var meuId = estado.tecnico && estado.tecnico.clubeId;
+    if (clube.id === meuId && salario > salarioAntes * 1.2) {
+      clube.confiancaDir = clamp(num(clube.confiancaDir, 70) - 3, 0, 100);
+      adicionarNoticia(estado, {
+        tipo: 'agencia_conflito', dataISO: estado.dataISO,
+        titulo: 'Diretoria estranha renovação de ' + j.nome,
+        texto: 'Seu cliente renovou no seu clube com aumento forte (' +
+          fmtReais(salarioAntes) + ' -> ' + fmtReais(salario) +
+          '/mês) e você embolsou bônus de agente. Confiança da diretoria -3.',
+        chave: 'agencia-conflito-renova|' + jogadorId + '|' + estado.dataISO,
+        acao: { tela: 'agencia-cliente', jogadorId: jogadorId }
+      });
+    }
+    adicionarNoticia(estado, {
+      tipo: 'agencia_comissao', dataISO: estado.dataISO,
+      titulo: j.nome + ' renovou no ' + clube.nome,
+      texto: 'Você negociou a renovação: ' + pluralN(anos, 'ano', 'anos') + ', ' +
+        fmtReais(salario) + '/mês. Bônus de agente: ' + fmtReais(bonus) + '.',
+      chave: 'agencia-renova-clube|' + jogadorId + '|' + estado.dataISO + '|' + salario,
+      acao: { tela: 'agencia-cliente', jogadorId: jogadorId }
+    });
+    return { ok: true, aceita: true, salario: salario, anos: anos, bonus: bonus,
+      contratoAteISO: j.contratoAte,
+      dinheiroPessoal: garantirAgencia(estado).dinheiroPessoal };
+  }
+  function resolverDilemaCliente(estado, jogadorId, aceitar) {
+    var a = garantirAgencia(estado);
+    var cliente = clienteAgencia(estado, jogadorId);
+    if (!cliente || !cliente.dilema) return { ok: false, erro: 'Sem dilema pendente para este cliente' };
+    var dilema = cliente.dilema;
+    if (aceitar) {
+      if (num(a.dinheiroPessoal) < dilema.custo) {
+        return { ok: false, custo: dilema.custo,
+          erro: 'Dinheiro pessoal insuficiente (' + fmtReais(a.dinheiroPessoal) +
+            ') para ajudar com ' + fmtReais(dilema.custo) + '.' };
+      }
+      lancarExtratoPessoal(estado, 'dilema',
+        'Ajuda a ' + cliente.nome + ' (' + dilema.texto + ')', -dilema.custo, jogadorId);
+      definirEstimaAgente(estado, jogadorId, num(cliente.estima) + 8);
+    } else {
+      definirEstimaAgente(estado, jogadorId, num(cliente.estima) - 6);
+    }
+    cliente.dilema = null;
+    return { ok: true, aceitou: !!aceitar, custo: aceitar ? dilema.custo : 0,
+      estima: num(cliente.estima), dinheiroPessoal: a.dinheiroPessoal,
+      mensagem: aceitar
+        ? 'Você ajudou ' + cliente.nome + ' com ' + fmtReais(dilema.custo) +
+          ' do dinheiro pessoal. Estima subiu para ' + num(cliente.estima) + '/100.'
+        : 'Você recusou ajudar ' + cliente.nome + '. Estima caiu para ' +
+          num(cliente.estima) + '/100.' };
+  }
+  function romperCliente(estado, cliente, motivo) {
+    var a = garantirAgencia(estado);
+    a.clientes = a.clientes.filter(function (c) { return c.jogadorId !== cliente.jogadorId; });
+    ajustarReputacaoAgente(estado, -4);
+    var rel = relacaoAgente(estado, cliente.jogadorId);
+    rel.naoAssinarAteISO = addDias(estado.dataISO, 180);
+    definirEstimaAgente(estado, cliente.jogadorId, 30);
+    adicionarNoticia(estado, {
+      tipo: 'agencia_ruptura', dataISO: estado.dataISO,
+      titulo: cliente.nome + ' rompeu com a sua agência',
+      texto: motivo + ' Ele assinou com outro agente. Reputação de agente -4; ' +
+        'só volta a ouvir você após ' + fmtDataBR(rel.naoAssinarAteISO) + '.',
+      chave: 'agencia-ruptura|' + cliente.jogadorId + '|' + estado.dataISO,
+      acao: { tela: 'agencia' }
+    });
+  }
+  /* Fechamento mensal da agência: comissão % do salário de cada cliente
+   * + manutenção do escritório, tudo no dinheiro pessoal (nunca no
+   * caixa do clube). dataRefISO = 1º dia do mês novo; fecha o mês
+   * anterior. Guard por mês: chamar 2x não credita 2x. */
+  function processarAgenciaMensal(estado, dataRefISO) {
+    var a = garantirAgencia(estado);
+    var ref = dataRefISO || estado.dataISO;
+    var p = parseISO(ref);
+    var mesFechado = p.mes === 1 ? iso(p.ano - 1, 12, 1) : iso(p.ano, p.mes - 1, 1);
+    var chaveMes = mesFechado.slice(0, 7);
+    if (a.ultimoMesFechado === chaveMes) {
+      return { ok: false, motivo: 'mês já fechado', mes: chaveMes, totalComissoes: 0 };
+    }
+    /* Não fecha mês anterior à criação da agência (save migrado). */
+    if (a.criadaEmISO && chaveMes < String(a.criadaEmISO).slice(0, 7)) {
+      a.ultimoMesFechado = chaveMes;
+      return { ok: false, motivo: 'mês anterior à agência', mes: chaveMes, totalComissoes: 0 };
+    }
+    a.ultimoMesFechado = chaveMes;
+    var escritorio = escritorioAgencia(estado);
+    var total = 0, detalhes = [];
+    var removidos = [];
+    a.clientes.slice().forEach(function (cliente) {
+      var achado = encontrarJogador(estado, cliente.jogadorId);
+      if (!achado) {
+        removidos.push(cliente);
+        a.clientes = a.clientes.filter(function (c) { return c.jogadorId !== cliente.jogadorId; });
+        adicionarNoticia(estado, {
+          tipo: 'agencia_cliente', dataISO: ref,
+          titulo: cliente.nome + ' saiu da sua agência',
+          texto: cliente.nome + ' não está mais em nenhum clube (aposentadoria ou saída) ' +
+            'e deixou de ser seu cliente.',
+          chave: 'agencia-sumiu|' + cliente.jogadorId + '|' + chaveMes,
+          acao: { tela: 'agencia' }
+        });
+        return;
+      }
+      cliente.nome = achado.jogador.nome;
+      cliente.clubeId = achado.clube.id;
+      /* Pro-rata no mês da assinatura (assinar dia 31 não rende mês cheio). */
+      var inicioMes = mesFechado;
+      var fimMes = ref;
+      var desde = cliente.assinadoEmISO > inicioMes ? cliente.assinadoEmISO : inicioMes;
+      var diasCliente = clamp(diffDias(desde, fimMes), 0, 30);
+      var comissao = Math.round(num(achado.jogador.salario) *
+        cliente.comissaoPct / 100 * diasCliente / 30);
+      total += comissao;
+      detalhes.push({ jogadorId: cliente.jogadorId, nome: cliente.nome,
+        salario: Math.round(num(achado.jogador.salario)),
+        comissaoPct: cliente.comissaoPct, comissao: comissao, dias: diasCliente });
+      if (comissao > 0) {
+        lancarExtratoPessoal(estado, 'comissao_mensal',
+          'Comissão mensal de ' + cliente.nome + ' (' + cliente.comissaoPct +
+          '% de ' + fmtReais(achado.jogador.salario) +
+          (diasCliente < 30 ? ', ' + pluralN(diasCliente, 'dia', 'dias') + ' de cliente' : '') +
+          ') — ' + chaveMes,
+          comissao, cliente.jogadorId, ref);
+      }
+      /* Tempo de jogo: quem joga fica feliz; quem esquenta banco pede p/ sair. */
+      var jogos = Math.round(num(achado.jogador.jogosTemporada));
+      var deltaJogos = jogos - num(cliente.ultimosJogos);
+      cliente.ultimosJogos = jogos;
+      var mesNum = parseISO(mesFechado).mes;
+      if (mesNum >= 2 && mesNum <= 11) {
+        if (deltaJogos >= 2) {
+          cliente.mesesSemJogar = 0; cliente.pedeSair = false;
+          definirEstimaAgente(estado, cliente.jogadorId, num(cliente.estima) + 2);
+        } else if (deltaJogos <= 0 && !achado.jogador.lesionadoDias) {
+          cliente.mesesSemJogar = num(cliente.mesesSemJogar) + 1;
+          definirEstimaAgente(estado, cliente.jogadorId, num(cliente.estima) - 4);
+          if (cliente.mesesSemJogar >= 2 && !cliente.pedeSair) {
+            cliente.pedeSair = true;
+            adicionarNoticia(estado, {
+              tipo: 'agencia_cliente', dataISO: ref,
+              titulo: cliente.nome + ' pede para sair do ' + achado.clube.nome,
+              texto: 'Seu cliente está sem jogar há ' +
+                pluralN(cliente.mesesSemJogar, 'mês', 'meses') + ' e pediu uma ' +
+                'transferência. Ofereça ele a clubes com necessidade da posição ' +
+                'antes que a estima desabe (hoje ' + num(cliente.estima) + '/100).',
+              chave: 'agencia-pede-sair|' + cliente.jogadorId + '|' + chaveMes,
+              acao: { tela: 'agencia-cliente', jogadorId: cliente.jogadorId }
+            });
+          }
+        }
+      }
+      /* Contrato de agência vencendo/vencido. */
+      var diasVencer = diffDias(ref, cliente.contratoAteISO);
+      if (diasVencer < 0) {
+        a.clientes = a.clientes.filter(function (c) { return c.jogadorId !== cliente.jogadorId; });
+        removidos.push(cliente);
+        var relV = relacaoAgente(estado, cliente.jogadorId);
+        relV.naoAssinarAteISO = addDias(ref, 60);
+        adicionarNoticia(estado, {
+          tipo: 'agencia_contrato', dataISO: ref,
+          titulo: 'Contrato de agência de ' + cliente.nome + ' venceu',
+          texto: 'O contrato venceu em ' + fmtDataBR(cliente.contratoAteISO) +
+            ' sem renovação (estima ' + num(cliente.estima) +
+            '/100) e ele ficou livre para assinar com outro agente.',
+          chave: 'agencia-venceu|' + cliente.jogadorId + '|' + cliente.contratoAteISO,
+          acao: { tela: 'agencia' }
+        });
+        return;
+      }
+      var nivelAviso = diasVencer <= 30 ? 2 : diasVencer <= 90 ? 1 : 0;
+      if (nivelAviso > num(cliente.avisoVencimento)) {
+        cliente.avisoVencimento = nivelAviso;
+        adicionarNoticia(estado, {
+          tipo: 'agencia_contrato', dataISO: ref,
+          titulo: 'Contrato de agência de ' + cliente.nome + ' vencendo',
+          texto: 'Vence em ' + fmtDataBR(cliente.contratoAteISO) + ' (' +
+            pluralN(Math.max(0, diasVencer), 'dia', 'dias') + '). Renove com ele ' +
+            '(estima ' + num(cliente.estima) + '/100) ou ele fica livre p/ outro agente.',
+          chave: 'agencia-vencendo|' + cliente.jogadorId + '|' + nivelAviso + '|' + cliente.contratoAteISO,
+          acao: { tela: 'agencia-cliente', jogadorId: cliente.jogadorId }
+        });
+      }
+      if (num(cliente.estima) < 25) {
+        romperCliente(estado, cliente,
+          'A estima dele por você caiu para ' + num(cliente.estima) + '/100.');
+        removidos.push(cliente);
+      }
+    });
+    var manutencao = escritorio.manutencao;
+    if (manutencao > 0) {
+      lancarExtratoPessoal(estado, 'manutencao_escritorio',
+        'Manutenção do escritório nível ' + a.escritorio + ' — ' + chaveMes,
+        -manutencao, null, ref);
+    }
+    if (a.clientes.length || total > 0) {
+      adicionarNoticia(estado, {
+        tipo: 'agencia_mes', dataISO: ref,
+        titulo: 'Agência fechou ' + chaveMes.split('-').reverse().join('/') +
+          ': ' + fmtReais(total - manutencao),
+        texto: 'Comissões mensais de ' + pluralN(detalhes.length, 'cliente', 'clientes') +
+          ': ' + fmtReais(total) + (manutencao
+            ? '; manutenção do escritório: -' + fmtReais(manutencao) : '') +
+          '. Saldo pessoal: ' + fmtReais(a.dinheiroPessoal) +
+          ' (separado do caixa do clube).',
+        chave: 'agencia-mes|' + chaveMes,
+        acao: { tela: 'agencia' }
+      });
+    }
+    return { ok: true, mes: chaveMes, totalComissoes: total,
+      manutencao: manutencao, detalhes: detalhes,
+      dinheiroPessoal: a.dinheiroPessoal, removidos: removidos.length };
+  }
+  /* Eventos da agência entre jogos (notícias acionáveis, dedupe por
+   * chave, teto por chamada, cooldown semanal p/ evento aleatório):
+   * oferta por cliente, pedido de aumento, sondagem e dilema com custo. */
+  function processarEventosAgencia(estado, dataRefISO) {
+    var a = garantirAgencia(estado);
+    if (!a.clientes.length) return { ok: true, eventos: 0 };
+    var ref = dataRefISO || estado.dataISO;
+    var gerados = 0;
+    /* Determinísticos primeiro: vencendo já é mensal; aqui oferta/aumento. */
+    for (var i = 0; i < a.clientes.length && gerados < 2; i++) {
+      var cliente = a.clientes[i];
+      var achado = encontrarJogador(estado, cliente.jogadorId);
+      if (!achado) continue;
+      var j = achado.jogador;
+      var justo = salarioPorForca(j.forca);
+      if (!cliente.pedeAumento && num(j.salario) < justo * 0.65 &&
+          num(j.jogosTemporada) >= 5) {
+        cliente.pedeAumento = true;
+        adicionarNoticia(estado, {
+          tipo: 'agencia_cliente', dataISO: ref,
+          titulo: cliente.nome + ' pede aumento no ' + achado.clube.nome,
+          texto: 'Ele ganha ' + fmtReais(j.salario) + '/mês, bem abaixo do justo p/ ' +
+            'a força dele (~' + fmtReais(justo) + '/mês), e está jogando. Negocie um ' +
+            'aumento: você ganha bônus e estima.',
+          chave: 'agencia-pede-aumento|' + cliente.jogadorId + '|' + String(ref).slice(0, 7),
+          acao: { tela: 'agencia-cliente', jogadorId: cliente.jogadorId }
+        });
+        gerados++;
+        continue;
+      }
+      if (cliente.ofertaPendente || cliente.contraproposta || cliente.dilema) continue;
+      if (a.ultimoEventoISO && diffDias(a.ultimoEventoISO, ref) < 7) continue;
+      if (a.ultimaTentativaEventoISO &&
+          diffDias(a.ultimaTentativaEventoISO, ref) < 7) continue;
+      var h = hashSeed(String(estado.seed || 'tb3') + '|agencia|' + cliente.jogadorId +
+        '|' + String(ref).slice(0, 7));
+      var sorte = (h % 1000) / 1000;
+      if (sorte > 0.45) continue;
+      a.ultimaTentativaEventoISO = ref;
+      var interessados = clubesInteressadosCliente(estado, cliente.jogadorId, 3)
+        .filter(function (x) { return x.chance >= 50 && !x.destinoMeuClube; });
+      if (interessados.length && sorte < 0.28) {
+        var oferta = interessados[0];
+        cliente.ofertaPendente = { clubeId: oferta.destinoClubeId,
+          clubeNome: oferta.destinoNome, preco: oferta.preco,
+          salario: oferta.salarioProposto, expiraISO: addDias(ref, 21) };
+        adicionarNoticia(estado, {
+          tipo: 'agencia_oferta', dataISO: ref,
+          titulo: oferta.destinoNome + ' quer o seu cliente ' + cliente.nome,
+          texto: 'Oferta na mesa: ' + fmtReais(oferta.preco) + ' de transferência e ' +
+            fmtReais(oferta.salarioProposto) + '/mês de salário. Sua comissão seria ' +
+            fmtReais(oferta.comissaoPrevista) + '. Vale até ' +
+            fmtDataBR(cliente.ofertaPendente.expiraISO) + ' — aceite ou recuse na ficha do cliente.',
+          chave: 'agencia-oferta|' + cliente.jogadorId + '|' + oferta.destinoClubeId + '|' + String(ref).slice(0, 7),
+          acao: { tela: 'agencia-cliente', jogadorId: cliente.jogadorId }
+        });
+        a.ultimoEventoISO = ref; gerados++;
+      } else if (sorte < 0.38) {
+        var custo = Math.round((2000 + num(j.salario) * 0.4) / 100) * 100;
+        cliente.dilema = { custo: custo, expiraISO: addDias(ref, 30),
+          texto: 'ajuda com mudança/equipamento da família' };
+        adicionarNoticia(estado, {
+          tipo: 'agencia_dilema', dataISO: ref,
+          titulo: cliente.nome + ' pediu sua ajuda',
+          texto: 'Ele precisa de ' + fmtReais(custo) +
+            ' (mudança/equipamento da família). Ajudar sai do seu dinheiro pessoal ' +
+            'e sobe a estima (+8); recusar derruba (-6). Decida na ficha do cliente — ' +
+            'nada é debitado sem sua confirmação.',
+          chave: 'agencia-dilema|' + cliente.jogadorId + '|' + String(ref).slice(0, 7),
+          acao: { tela: 'agencia-cliente', jogadorId: cliente.jogadorId }
+        });
+        a.ultimoEventoISO = ref; gerados++;
+      } else if (interessados.length) {
+        adicionarNoticia(estado, {
+          tipo: 'agencia_sondagem', dataISO: ref,
+          titulo: interessados[0].destinoNome + ' sondou ' + cliente.nome,
+          texto: 'Sondagem pelo seu cliente (' + j.pos + ', força ' +
+            Math.round(num(j.forca)) + '): o clube precisa da posição. Ofereça ele ' +
+            'na ficha do cliente quando quiser negociar.',
+          chave: 'agencia-sondagem|' + cliente.jogadorId + '|' + String(ref).slice(0, 7),
+          acao: { tela: 'agencia-cliente', jogadorId: cliente.jogadorId }
+        });
+        a.ultimoEventoISO = ref; gerados++;
+      }
+    }
+    return { ok: true, eventos: gerados };
+  }
+  function agenciaViradaTemporada(estado, acesso, queda) {
+    var a = garantirAgencia(estado);
+    var subiram = {}; (acesso || []).forEach(function (x) { subiram[x.clubeId] = x; });
+    var cairam = {}; (queda || []).forEach(function (x) { cairam[x.clubeId] = x; });
+    a.clientes.forEach(function (cliente) {
+      var achado = encontrarJogador(estado, cliente.jogadorId);
+      if (!achado) return;
+      cliente.clubeId = achado.clube.id;
+      cliente.ultimosJogos = 0; cliente.mesesSemJogar = 0; cliente.pedeSair = false;
+      if (subiram[achado.clube.id]) {
+        definirEstimaAgente(estado, cliente.jogadorId, num(cliente.estima) + 10);
+        ajustarReputacaoAgente(estado, 3);
+        adicionarNoticia(estado, {
+          tipo: 'agencia_cliente', dataISO: iso(estado.ano, 12, 31),
+          titulo: cliente.nome + ' subiu de divisão com o ' + achado.clube.nome,
+          texto: 'Seu cliente foi promovido: estima +10 e sua reputação de agente +3.',
+          chave: 'agencia-promovido|' + cliente.jogadorId + '|' + estado.ano,
+          acao: { tela: 'agencia-cliente', jogadorId: cliente.jogadorId }
+        });
+      } else if (cairam[achado.clube.id]) {
+        definirEstimaAgente(estado, cliente.jogadorId, num(cliente.estima) - 6);
+        adicionarNoticia(estado, {
+          tipo: 'agencia_cliente', dataISO: iso(estado.ano, 12, 31),
+          titulo: cliente.nome + ' caiu de divisão com o ' + achado.clube.nome,
+          texto: 'Seu cliente foi rebaixado e está insatisfeito (estima -6). ' +
+            'Uma transferência boa pode recuperar a relação.',
+          chave: 'agencia-rebaixado|' + cliente.jogadorId + '|' + estado.ano,
+          acao: { tela: 'agencia-cliente', jogadorId: cliente.jogadorId }
+        });
+      }
+    });
   }
 
   /* ---------------------------------------------------------- Exports */
@@ -10671,6 +11988,32 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     fmtReais: fmtReais,
     fmtDataBR: fmtDataBR,
     processarFuncionariosMensal: processarFuncionariosMensal,
+    // Agência / modo Agente (v6.0) — API p/ telas e testes
+    garantirAgencia: garantirAgencia,
+    reputacaoAgente: reputacaoAgente,
+    resumoAgencia: resumoAgencia,
+    avaliarAssinaturaCliente: avaliarAssinaturaCliente,
+    assinarCliente: assinarCliente,
+    liberarCliente: liberarCliente,
+    renovarAgenciaCliente: renovarAgenciaCliente,
+    conversarJogadorAgente: conversarJogadorAgente,
+    presentearJogadorAgente: presentearJogadorAgente,
+    custoPresenteAgente: custoPresenteAgente,
+    orcamentoEscritorioAgencia: orcamentoEscritorioAgencia,
+    subirEscritorioAgencia: subirEscritorioAgencia,
+    avaliarPropostaCliente: avaliarPropostaCliente,
+    clubesInteressadosCliente: clubesInteressadosCliente,
+    oferecerCliente: oferecerCliente,
+    aceitarContrapropostaCliente: aceitarContrapropostaCliente,
+    aceitarOfertaCliente: aceitarOfertaCliente,
+    recusarOfertaCliente: recusarOfertaCliente,
+    negociarAumentoCliente: negociarAumentoCliente,
+    renovarContratoClienteClube: renovarContratoClienteClube,
+    resolverDilemaCliente: resolverDilemaCliente,
+    processarAgenciaMensal: processarAgenciaMensal,
+    processarEventosAgencia: processarEventosAgencia,
+    agenciaViradaTemporada: agenciaViradaTemporada,
+    ESCRITORIOS_AGENCIA: ESCRITORIOS_AGENCIA,
     _gerarJuniorRevelado: gerarJuniorRevelado,
     LIMITE_JUNIORES_CLUBE: LIMITE_JUNIORES_CLUBE,
     // Save
@@ -10761,7 +12104,10 @@ var UI = {
   ligas: { estaduais: true, internacionais: true, selecoes: false,
     sistema: 'formula-pais', paises: null },
   escolha: { pais: 'BRA', divisao: 1, clubeId: null, tecnicoNome: '',
-    tecnicoNac: 'Brasil', aleatorio: false },
+    tecnicoNac: 'Brasil', aleatorio: false, modo: 'tecnico' },
+  /* v6.0 agência */
+  agenciaAba: 'resumo', agenciaAssinar: { anos: 2, pct: 8 },
+  agenciaProposta: null,
   ordemElenco: 'posicao', selEscalado: null, selDisponivel: null, abaIntervalo: 'meu',
   visaoEscalacao: 'campo', selCampo: null, formacaoAberta: false,
   compSel: null, rodadaSel: null, posCompSel: null, classAba: null,
@@ -10781,8 +12127,8 @@ var UI = {
   savesEspaco: null, /* {usage, quota} do navigator.storage.estimate */
   novoSaveAberto: false, renomeandoId: null, nomeEditado: '',
   /* v5.5 conta + nuvem (login opcional) */
-  conta: { modo: 'entrar', email: '', senha: '', erro: '',
-    carregando: false, sessao: null },
+  conta: { modo: 'entrar', email: '', senha: '', erro: '', aviso: '',
+    carregando: false, sessao: null, tokenRecuperacao: null },
   contaOrigem: 'menu',
   nuvem: { lista: null, carregando: false, erro: '',
     sincronizando: false, ultimoErroRede: false },
@@ -11814,7 +13160,8 @@ function metaDeEstado(estado) {
   var clubeId = estado.tecnico.clubeId || null;
   var c = clubeId && estado.clubes ? estado.clubes[clubeId] : null;
   return {
-    clube: c ? (c.nome || clubeId) : 'Sem clube',
+    clube: c ? (c.nome || clubeId)
+      : (estado.agencia && estado.agencia.soAgente ? 'Só agente' : 'Sem clube'),
     clubeId: clubeId,
     tecnico: estado.tecnico.nome || 'Técnico',
     dataISO: estado.dataISO || null,
@@ -12606,7 +13953,7 @@ function nuvemFetch(caminho, opcoes) {
     var sessao = opcoes.semSessao ? null : sessaoAtual();
     var headers = {
       apikey: NUVEM_CHAVE,
-      Authorization: 'Bearer ' + (sessao ? sessao.access : NUVEM_CHAVE),
+      Authorization: 'Bearer ' + (opcoes.token || (sessao ? sessao.access : NUVEM_CHAVE)),
       'Content-Type': 'application/json'
     };
     if (opcoes.prefer) headers.Prefer = opcoes.prefer;
@@ -12727,6 +14074,82 @@ function criarConta(email, senha) {
     if (r.status >= 200 && r.status < 300)
       return { ok: false, erro: 'Conta criada! Agora toque em "Entrar" com o mesmo e-mail e senha.' };
     return { ok: false, erro: erroNuvemPt(r.status, r.dados, 'cadastro') };
+  }, function (e) { return { ok: false, erro: erroRedePt(e), rede: true }; });
+}
+/* v6.0 recuperar senha (Supabase Auth REST): pede o e-mail de reset e
+   trata o retorno com token na abertura da versão web. No APK
+   (file://) o link do e-mail abre no navegador — limite declarado na
+   tela; a nova senha vale p/ entrar no APK depois. */
+function redirectRecuperacao() {
+  try {
+    var loc = typeof window !== 'undefined' && window.location;
+    if (loc && /^https?:$/.test(loc.protocol)) return loc.origin + loc.pathname;
+  } catch (e) {}
+  return null;
+}
+function pedirRecuperacaoSenha(email) {
+  email = String(email || '').trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))
+    return Promise.resolve({ ok: false, erro: 'Digite um e-mail válido (ex.: voce@email.com).' });
+  var redirect = redirectRecuperacao();
+  var caminho = '/auth/v1/recover' +
+    (redirect ? '?redirect_to=' + encodeURIComponent(redirect) : '');
+  return nuvemFetch(caminho, {
+    metodo: 'POST', semSessao: true, corpo: { email: email }
+  }).then(function (r) {
+    if (r.status >= 200 && r.status < 300) {
+      return { ok: true, mensagem: 'Se esse e-mail tiver conta, o link de ' +
+        'recuperação foi enviado. Abra o link (ele volta para o jogo no ' +
+        'navegador) e defina a nova senha.' };
+    }
+    return { ok: false, erro: erroNuvemPt(r.status, r.dados, 'recuperar') };
+  }, function (e) { return { ok: false, erro: erroRedePt(e), rede: true }; });
+}
+function tratarRetornoRecuperacao() {
+  try {
+    var loc = typeof window !== 'undefined' && window.location;
+    if (!loc || !loc.hash || loc.hash.length < 2) return false;
+    var params = {};
+    loc.hash.slice(1).split('&').forEach(function (par) {
+      var i = par.indexOf('=');
+      if (i > 0) params[par.slice(0, i)] = decodeURIComponent(par.slice(i + 1));
+    });
+    if (params.type === 'recovery' && params.access_token) {
+      UI.conta.tokenRecuperacao = params.access_token;
+      UI.conta.modo = 'nova-senha';
+      UI.conta.erro = ''; UI.conta.aviso = '';
+      UI.tela = 'conta';
+      /* Limpa o token da barra de endereço (não fica no histórico). */
+      try {
+        if (window.history && window.history.replaceState)
+          window.history.replaceState(null, '', loc.pathname + loc.search);
+      } catch (e) {}
+      return true;
+    }
+    if (params.error_description || params.error) {
+      UI.conta.modo = 'recuperar';
+      UI.conta.erro = 'O link de recuperação expirou ou já foi usado. ' +
+        'Peça um novo link abaixo.';
+      UI.tela = 'conta';
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+function definirNovaSenha(senha) {
+  senha = String(senha || '');
+  if (senha.length < 6)
+    return Promise.resolve({ ok: false, erro: 'Senha muito curta: use pelo menos 6 caracteres.' });
+  if (!UI.conta.tokenRecuperacao)
+    return Promise.resolve({ ok: false, erro: 'Link de recuperação inválido ou expirado. Peça um novo.' });
+  return nuvemFetch('/auth/v1/user', {
+    metodo: 'PUT', token: UI.conta.tokenRecuperacao, corpo: { password: senha }
+  }).then(function (r) {
+    if (r.status >= 200 && r.status < 300) {
+      UI.conta.tokenRecuperacao = null;
+      return { ok: true, mensagem: 'Senha alterada! Entre com a nova senha.' };
+    }
+    return { ok: false, erro: erroNuvemPt(r.status, r.dados, 'recuperar') };
   }, function (e) { return { ok: false, erro: erroRedePt(e), rede: true }; });
 }
 function sairConta() {
@@ -13212,7 +14635,7 @@ function mostrarConflitoNuvem(rowNuvem, autoLocal) {
     baixarECarregarNuvem(rowNuvem.id).then(function (r) {
       if (!r.ok) { toast('⚠️ ' + r.erro); renderSeContaVisivel(); return; }
       UI.resumoTemporada = null;
-      ir(meuClubeId() ? 'principal' : 'sem-clube');
+      ir(meuClubeId() ? 'principal' : (soAgente() ? 'agencia' : 'sem-clube'));
       toast('☁️ Jogo da nuvem carregado. Bom jogo, ' +
         (UI.estado.tecnico.nome || 'técnico') + '!');
     });
@@ -13252,7 +14675,7 @@ function verificarNuvem(origem) {
             baixarECarregarNuvem(autoRow.id).then(function (res) {
               if (!res.ok) { toast('⚠️ ' + res.erro); renderSeContaVisivel(); return; }
               UI.resumoTemporada = null;
-              ir(meuClubeId() ? 'principal' : 'sem-clube');
+              ir(meuClubeId() ? 'principal' : (soAgente() ? 'agencia' : 'sem-clube'));
               toast('☁️ Jogo da nuvem carregado. Bom jogo!');
             });
           }, 'Carregar da nuvem');
@@ -13422,7 +14845,7 @@ function confirmarCarregarNuvem(id) {
       if (!r.ok) { toast('⚠️ ' + r.erro); renderSeContaVisivel(); return; }
       UI.resumoTemporada = null;
       UI.novoSaveAberto = false; UI.renomeandoId = null; UI.renomeandoNuvemId = null;
-      ir(meuClubeId() ? 'principal' : 'sem-clube');
+      ir(meuClubeId() ? 'principal' : (soAgente() ? 'agencia' : 'sem-clube'));
       toast('☁️ Jogo da nuvem carregado. Bom jogo, ' +
         (UI.estado.tecnico.nome || 'técnico') + '!');
     });
@@ -13532,8 +14955,14 @@ function voltarHistorico() {
     render();
     return true;
   }
-  ir(UI.estado && meuClubeId() ? 'principal' : 'menu');
+  ir(telaRaiz());
   return true;
+}
+function telaRaiz() {
+  if (!UI.estado) return 'menu';
+  if (meuClubeId()) return 'principal';
+  if (soAgente()) return 'agencia';
+  return 'menu';
 }
 function ir(tela, params) {
   pararTimerPartida();
@@ -13581,8 +15010,8 @@ function voltarAndroid() {
     if (UI.tela === 'partida' && UI.partida && !UI.partidaPausada) comecarTimerPartida();
     return true;
   }
-  if (UI.tela !== 'menu' && UI.tela !== 'principal') {
-    ir(UI.estado && meuClubeId() ? 'principal' : 'menu');
+  if (UI.tela !== 'menu' && UI.tela !== 'principal' && UI.tela !== 'agencia') {
+    ir(telaRaiz());
     return true;
   }
   return false;
@@ -13658,6 +15087,7 @@ var MENUS = {
   bola: { icone: '⚽', rotulo: 'Elenco', itens: [['principal', 'Tela principal / elenco'], ['escalacao', 'Escalação e tática']] },
   calendario: { icone: '📅', rotulo: 'Jogos', itens: [['classificacao', 'Classificação e jogos'], ['meus-jogos', 'Jogos do seu time'], ['amistosos', 'Marcar amistosos']] },
   tecnico: { icone: '👔', rotulo: 'Clube', itens: [['times', 'Times'], ['estadio', 'Estádio'], ['juniores', 'Juniores'], ['funcionarios', 'Funcionários'], ['procura', 'Procura (buscar jogadores)'], ['financas', 'Finanças']] },
+  agencia: { icone: '🤝', rotulo: 'Agência', itens: [['agencia', 'Minha agência'], ['procura', 'Procurar jogadores p/ assinar'], ['noticias', 'Notícias da agência']] },
   trofeu: { icone: '🏆', rotulo: 'Prêmios', itens: [['ranking-times', 'Ranking Times'], ['ranking-tecnicos', 'Ranking Técnicos'], ['campeoes', 'Campeões'], ['artilheiros', 'Artilheiros'], ['time-rodada', 'Time da Rodada'], ['time-ano', 'Time do Ano'], ['bola-ouro', 'Bola de Ouro']] },
   engrenagens: { icone: '⚙️', rotulo: 'Opções', itens: [['noticias', 'Notícias'], ['propostas', 'Propostas recebidas'], ['salvar-jogo', 'Arquivos de save'], ['preferencias', 'Preferências'], ['pedir-demissao', 'Pedir demissão'], ['conta', 'Conta e nuvem'], ['ir-menu', 'Voltar ao Menu Principal'], ['sobre', 'Sobre']] }
 };
@@ -13670,7 +15100,7 @@ function semNav() {
     .indexOf(UI.tela) >= 0 ||
     (UI.tela === 'salvar-jogo' && UI.savesOrigem === 'menu') ||
     (UI.tela === 'conta' && UI.contaOrigem === 'menu') ||
-    !UI.estado || !meuClubeId();
+    !UI.estado || (!meuClubeId() && !soAgente());
 }
 function secaoAtualMenu() {
   var mapa = { principal: 'bola', escalacao: 'bola', 'ficha-jogador': 'bola',
@@ -13678,6 +15108,7 @@ function secaoAtualMenu() {
     amistosos: 'calendario', times: 'tecnico', estadio: 'tecnico',
     juniores: 'tecnico', funcionarios: 'tecnico',
     'ficha-funcionario': 'tecnico', procura: 'tecnico', financas: 'tecnico',
+    agencia: 'agencia', 'agencia-cliente': 'agencia',
     'ranking-times': 'trofeu', 'ranking-tecnicos': 'trofeu',
     campeoes: 'trofeu', artilheiros: 'trofeu', 'time-rodada': 'trofeu',
     'time-ano': 'trofeu', 'bola-ouro': 'trofeu', noticias: 'engrenagens',
@@ -14241,6 +15672,372 @@ function enviarRenovacao(anos, salario) {
   render();
 }
 
+/* ---------------- Agência (v6.0, modo Agente) ----------------
+   Mesma pessoa, dois chapéus: dinheiro pessoal separado do caixa do
+   clube, clientes com comissão mensal/transferência, escritório que
+   destrava capacidade. Só-agente avança por datas sem clube. */
+function agenciaResumo() {
+  try {
+    if (Nucleo.resumoAgencia && UI.estado) return Nucleo.resumoAgencia(UI.estado);
+  } catch (e) {}
+  return null;
+}
+function agenciaAtiva() {
+  return !!(UI.estado && UI.estado.agencia);
+}
+function soAgente() {
+  return !!(UI.estado && !meuClubeId() && UI.estado.agencia &&
+    UI.estado.agencia.soAgente);
+}
+function clienteDaAgencia(jogadorId) {
+  var r = agenciaResumo();
+  if (!r) return null;
+  return r.clientes.filter(function (c) { return c.jogadorId === jogadorId; })[0] || null;
+}
+function linhaClienteHtml(c) {
+  var selos = (c.pedeSair ? ' <span class="selo-pais">quer sair</span>' : '') +
+    (c.pedeAumento ? ' <span class="selo-pais">quer aumento</span>' : '') +
+    (c.ofertaPendente ? ' <span class="selo-pais">oferta na mesa</span>' : '') +
+    (c.dilema ? ' <span class="selo-pais">pediu ajuda</span>' : '');
+  return '<button type="button" class="jogador com-valor agencia-linha" ' +
+    'data-action="agencia-cliente" data-id="' + esc(c.jogadorId) + '">' +
+    '<span class="pos">' + esc(c.pos || '') + '</span>' +
+    '<span class="jogador-info"><span class="jogador-nome">' + esc(c.nome) + selos +
+    '</span><span class="jogador-detalhe">' + esc(c.clubeNome) +
+    ' · estima ' + Math.round(num(c.estima)) + '/100 · contrato até ' +
+    fmtData(c.contratoAteISO) + '</span>' +
+    '<span class="jogador-detalhe2">I:' + num(c.idade) + ' · ' +
+    c.comissaoPct + '% de comissão</span></span>' +
+    '<span class="forca">' + (c.forca == null ? '—' : c.forca) + '</span>' +
+    '<span class="valor-col"><span class="valor-num">' +
+    dinheiro(c.comissaoMensal) + '/mês</span>' +
+    '<span class="salario-num">' + dinheiro(c.salario) + ' sal.</span></span></button>';
+}
+function avancarAgenteHtml() {
+  if (meuClubeId()) return '';
+  var est = UI.estado;
+  return '<div class="card destaque"><h3>⏩ Avançar o calendário</h3>' +
+    '<p class="muted">Você é só agente: o mundo joga sozinho e você resolve ' +
+    'a agência entre as datas. Hoje é ' + fmtData(est.dataISO) + '.</p>' +
+    '<div class="grid-2">' +
+    '<button class="btn" data-action="agente-avancar" data-id="7">+ 1 semana ▶</button>' +
+    '<button class="btn" data-action="agente-avancar" data-id="30">+ 1 mês ▶</button></div>' +
+    '<button class="btn primario bloco" data-action="agente-avancar" data-id="fim">' +
+    'Avançar até o fim da temporada ▶</button></div>';
+}
+TELAS.agencia = function () {
+  var r = agenciaResumo();
+  if (!r) return telaHtml(tituloTela('Agência', 'voltar-historico'),
+    '<div class="card">Agência indisponível neste save.</div>', '');
+  var aba = UI.agenciaAba || 'resumo';
+  var abas = '<div class="abas">' +
+    [['resumo', 'Resumo'], ['clientes', 'Clientes (' + r.totalClientes + ')'],
+     ['extrato', 'Extrato']].map(function (o) {
+      return '<button data-action="agencia-aba" data-id="' + o[0] + '"' +
+        (aba === o[0] ? ' class="sel"' : '') + '>' + o[1] + '</button>';
+    }).join('') + '</div>';
+  var corpo = '';
+  if (aba === 'clientes') {
+    corpo = r.clientes.length
+      ? '<p class="small legenda-linha">Direita: comissão/mês sobre salário · toque no cliente p/ negociar</p>' +
+        r.clientes.map(linhaClienteHtml).join('')
+      : '<div class="card"><b>Nenhum cliente ainda.</b><p class="muted">' +
+        'Comece por jovens de clube pequeno: abra a Procura, toque num jogador ' +
+        'e assine na ficha dele. Craque exige reputação e escritório altos — ' +
+        'a ficha mostra o requisito antes de você tentar.</p></div>';
+    corpo += '<button class="btn primario bloco grande" data-action="menu-ir" ' +
+      'data-id="procura">🔎 Procurar jogadores p/ assinar</button>';
+  } else if (aba === 'extrato') {
+    corpo = r.extrato.length
+      ? r.extrato.map(function (x) {
+          return '<div class="extrato-linha"><span class="grow"><b>' +
+            esc(x.texto) + '</b><span class="small">' + fmtData(x.dataISO) +
+            ' · saldo ' + dinheiro(x.saldoApos) + '</span></span>' +
+            '<span class="extrato-valor ' + (num(x.valor) < 0 ? 'neg' : 'pos') + '">' +
+            (num(x.valor) > 0 ? '+' : '') + dinheiro(x.valor) + '</span></div>';
+        }).join('')
+      : '<div class="card"><b>Extrato vazio.</b><p class="muted">Comissões, ' +
+        'presentes e escritório aparecem aqui, sempre no seu dinheiro pessoal — ' +
+        'nunca misturados com o caixa do clube.</p></div>';
+  } else {
+    var orc = r.orcamentoEscritorio;
+    corpo = avancarAgenteHtml() +
+      '<div class="card destaque"><div class="row"><div class="grow">' +
+      '<div class="small">Seu dinheiro pessoal</div><b class="agencia-saldo">' +
+      dinheiro(r.dinheiroPessoal) + '</b>' +
+      '<div class="small">Separado do caixa do clube · base do futuro modo Dono</div></div>' +
+      '<div class="right"><div class="small">Comissão/mês</div><b>' +
+      dinheiro(r.comissaoMensalTotal) + '</b>' +
+      '<div class="small">saldo do mês ' + dinheiro(r.saldoMensalPrevisto) +
+      '</div></div></div></div>' +
+      '<div class="card"><h3>🤝 Reputação de agente: ' + r.reputacao.valor +
+      '/100 (' + esc(r.reputacao.nivel) + ')</h3>' +
+      '<p class="muted">' + esc(r.reputacao.descricao) + '</p>' +
+      '<p class="muted">🏢 ' + esc(r.escritorioNome) + ' (nível ' + r.escritorio +
+      '/5) · ' + r.totalClientes + '/' + r.capacidade + ' clientes · manutenção ' +
+      dinheiro(r.manutencao) + '/mês</p>' +
+      (orc.proximoNivel
+        ? '<p class="small">Próximo: ' + esc(orc.proximoNome) + ' (nível ' +
+          orc.proximoNivel + ', ' + orc.proximaCapacidade + ' clientes) — custa ' +
+          dinheiro(orc.custo) + ' do dinheiro pessoal, exige reputação ' +
+          orc.reputacaoMinima + ' e manutenção de ' + dinheiro(orc.proximaManutencao) +
+          '/mês. ' + esc(orc.motivo) + '</p>' +
+          '<button class="btn bloco" data-action="agencia-subir-escritorio"' +
+          (orc.podeSubir ? '' : ' disabled') + '>🏢 Subir escritório (' +
+          dinheiro(orc.custo) + ')</button>'
+        : '<p class="small">Escritório no nível máximo.</p>') + '</div>' +
+      (r.clientes.length
+        ? '<h2>Clientes</h2>' + r.clientes.slice(0, 5).map(linhaClienteHtml).join('') +
+          (r.clientes.length > 5
+            ? '<button class="btn fantasma bloco" data-action="agencia-aba" data-id="clientes">' +
+              'Ver todos os ' + plural(r.clientes.length, 'cliente', 'clientes') + '</button>' : '')
+        : '<div class="card"><b>Zero clientes por enquanto.</b><p class="muted">' +
+          'Sua reputação de agente começa baixa (a fama de técnico ajuda pouco). ' +
+          'Assine jovens de clube pequeno, feche transferências boas e a reputação sobe.</p></div>') +
+      '<div class="grid-2">' +
+      '<button class="btn primario" data-action="menu-ir" data-id="procura">🔎 Procurar jogadores</button>' +
+      '<button class="btn" data-action="menu-ir" data-id="noticias">📰 Notícias</button></div>';
+  }
+  return telaHtml(tituloTela('🤝 Minha agência', 'voltar-historico') + abas +
+    '<p class="muted linha-compacta">' + fmtData(UI.estado.dataISO) + ' · ' +
+    esc(UI.estado.tecnico.nome || 'Agente') +
+    (meuClubeId() ? ' · técnico e agente' : ' · só agente') + '</p>', corpo, '');
+};
+function agenciaFichaCardHtml(j) {
+  var cliente = clienteDaAgencia(j.id);
+  var r = agenciaResumo();
+  if (!r) return '';
+  if (cliente) {
+    return '<div class="card"><h3>🤝 Seu cliente</h3>' +
+      '<p class="muted">' + esc(j.nome) + ' é seu cliente: ' + cliente.comissaoPct +
+      '% de comissão (' + dinheiro(cliente.comissaoMensal) + '/mês), estima ' +
+      Math.round(num(cliente.estima)) + '/100, contrato de agência até ' +
+      fmtData(cliente.contratoAteISO) + '.</p>' +
+      '<button class="btn primario bloco" data-action="agencia-cliente" data-id="' +
+      esc(j.id) + '">🤝 Abrir ficha do cliente</button></div>';
+  }
+  var av = null;
+  try {
+    var anosSel = num(UI.agenciaAssinar && UI.agenciaAssinar.anos, 2);
+    var pctSel = num(UI.agenciaAssinar && UI.agenciaAssinar.pct, 8);
+    av = Nucleo.avaliarAssinaturaCliente(UI.estado, j.id,
+      { anos: anosSel, comissaoPct: pctSel });
+  } catch (e) { av = null; }
+  if (!av || !av.ok) return '';
+  return '<div class="card"><h3>🤝 Assinar como cliente</h3>' +
+    '<p class="muted">' + esc(av.requisitoTexto) + '</p>' +
+    '<p class="small">Estima dele por você: <b>' + av.estima + '/100</b> (' +
+    esc(av.faixaEstima.nome) + ') · Falar sobe a estima (compensa até +10 do ' +
+    'requisito), presente também — pago do seu dinheiro pessoal (' +
+    dinheiro(r.dinheiroPessoal) + ').</p>' +
+    '<div class="grid-2">' +
+    '<button class="btn" data-action="agente-falar" data-id="' + esc(j.id) + '">💬 Falar</button>' +
+    '<button class="btn" data-action="agente-presente" data-id="' + esc(j.id) +
+    '" aria-label="Dar presente">🎁 Presente</button></div>' +
+    '<div class="grid-2"><label class="campo campo-compacto">Prazo (anos)' +
+    '<select id="agencia-anos" data-muda="agencia-anos">' +
+    [1, 2, 3, 4].map(function (n) {
+      return '<option value="' + n + '"' + (n === av.anos ? ' selected' : '') + '>' +
+        plural(n, 'ano', 'anos') + '</option>';
+    }).join('') + '</select></label>' +
+    '<label class="campo campo-compacto">Sua comissão (%)' +
+    '<select id="agencia-pct" data-muda="agencia-pct">' +
+    [3, 5, 8, 10, 12, 15].map(function (n) {
+      return '<option value="' + n + '"' + (n === av.comissaoPct ? ' selected' : '') +
+        '>' + n + '%</option>';
+    }).join('') + '</select></label></div>' +
+    '<p class="small">' + (av.aceita
+      ? '✅ Ele aceita: comissão de ' + dinheiro(av.comissaoMensalPrevista) +
+        '/mês sobre o salário atual, mais ' + av.comissaoPct + '% em transferência.'
+      : '❌ ' + esc(av.motivo)) + '</p>' +
+    '<button class="btn primario bloco" data-action="agente-assinar" data-id="' +
+    esc(j.id) + '"' + (av.aceita ? '' : ' disabled') + '>✍️ Assinar ' +
+    esc(j.nome) + ' como cliente</button></div>';
+}
+TELAS['agencia-cliente'] = function (params) {
+  var cliente = clienteDaAgencia(params.id);
+  var achado = acharJogador(params.id);
+  if (!cliente || !achado) {
+    return telaHtml(tituloTela('Cliente', 'voltar-historico'),
+      '<div class="card">Este jogador não é (mais) seu cliente.</div>',
+      '<button class="btn primario bloco" data-action="menu-ir" data-id="agencia">🤝 Minha agência</button>');
+  }
+  var j = achado.jogador, c = clube(achado.clubeId);
+  var modo = params.modo || 'resumo';
+  var corpo = '';
+  if (modo === 'ofertas') {
+    var interessados = [];
+    try { interessados = Nucleo.clubesInteressadosCliente(UI.estado, j.id, 12) || []; }
+    catch (e) { interessados = []; }
+    corpo = '<p class="muted">Clubes com necessidade real de ' + esc(j.pos) +
+      ' (mercado rotativo). Toque num clube p/ ver chance, salário, sua comissão ' +
+      'e efeito na estima/reputação <b>antes</b> de enviar.</p>' +
+      (interessados.length ? interessados.map(function (x) {
+        return '<button type="button" class="jogador com-valor agencia-linha" ' +
+          'data-action="agencia-proposta" data-id="' + esc(j.id) +
+          '" data-clube="' + esc(x.destinoClubeId) + '">' +
+          '<span class="pos">' + x.chance + '%</span>' +
+          '<span class="jogador-info"><span class="jogador-nome">' +
+          esc(x.destinoNome) + (x.destinoMeuClube ? ' (seu clube)' : '') + '</span>' +
+          '<span class="jogador-detalhe">necessidade ' + x.necessidade +
+          ' · salário ' + dinheiro(x.salarioProposto) + '/mês</span>' +
+          '<span class="jogador-detalhe2">' + esc(x.resultado === 'aceita'
+            ? 'topa fechar' : x.resultado === 'contraproposta'
+              ? 'contrapropõe ' + dinheiro(x.contrapropostaPreco) : 'tende a recusar') +
+          '</span></span>' +
+          '<span class="valor-col"><span class="valor-num">' +
+          dinheiro(x.preco) + '</span><span class="salario-num">você: ' +
+          dinheiro(x.comissaoPrevista) + '</span></span></button>';
+      }).join('')
+      : '<div class="card"><b>Nenhum clube com necessidade de ' + esc(j.pos) +
+        ' agora.</b><p class="muted">Avance o calendário: o mercado gira e a ' +
+        'necessidade muda. Forçar clube sem necessidade derruba estima/reputação.</p></div>');
+    return telaHtml(tituloTela('Oferecer ' + j.nome, 'voltar-historico'), corpo, '');
+  }
+  if (modo === 'proposta' && params.clubeId) {
+    var prop = UI.agenciaProposta && UI.agenciaProposta.jogadorId === j.id &&
+      UI.agenciaProposta.clubeId === params.clubeId ? UI.agenciaProposta : null;
+    var av0 = null;
+    try { av0 = Nucleo.avaliarPropostaCliente(UI.estado, j.id, params.clubeId, {}); }
+    catch (e) { av0 = null; }
+    if (!av0 || !av0.ok) {
+      return telaHtml(tituloTela('Proposta', 'voltar-historico'),
+        '<div class="card">' + esc((av0 && av0.erro) || 'Proposta indisponível.') + '</div>', '');
+    }
+    if (!prop) {
+      prop = UI.agenciaProposta = { jogadorId: j.id, clubeId: params.clubeId,
+        precoTexto: fmtMilhar(av0.preco), salarioTexto: fmtMilhar(av0.salarioProposto) };
+    }
+    var precoLido = parseDinheiroTexto(prop.precoTexto);
+    var salarioLido = parseDinheiroTexto(prop.salarioTexto);
+    var av = av0;
+    if (precoLido > 0 && salarioLido > 0) {
+      try {
+        av = Nucleo.avaliarPropostaCliente(UI.estado, j.id, params.clubeId,
+          { preco: precoLido, salario: salarioLido });
+      } catch (e) { av = av0; }
+    }
+    corpo = '<div class="card"><h3>' + esc(j.nome) + ' → ' + esc(av.destinoNome) + '</h3>' +
+      '<p class="muted" id="agencia-previa">Chance de aceitação: <b>' + av.chance + '%</b> · ' +
+      esc(av.motivo) + '</p>' +
+      '<p class="small">Valor de mercado ' + dinheiro(av.valor) + ' · salário atual ' +
+      dinheiro(av.salarioAtual) + '/mês · necessidade de ' + esc(j.pos) + ': ' +
+      av.necessidade + ' · projeto ' + (av.deltaNivel >= 0 ? '+' : '') + av.deltaNivel +
+      ' vs clube atual</p>' +
+      (av.avisoConflito ? '<div class="aviso">⚠️ ' + esc(av.avisoConflito) + '</div>' : '') +
+      '<label class="campo">Preço da transferência ($)<input type="text" ' +
+      'inputmode="numeric" autocomplete="off" id="agencia-preco" ' +
+      'data-entrada="agencia-preco" data-muda="agencia-proposta-campo" value="' + esc(prop.precoTexto) + '">' +
+      '<span class="dinheiro-previa small">= ' + dinheiro(av.preco) + '</span></label>' +
+      '<label class="campo">Salário proposto ($/mês)<input type="text" ' +
+      'inputmode="numeric" autocomplete="off" id="agencia-salario" ' +
+      'data-entrada="agencia-salario" data-muda="agencia-proposta-campo" value="' + esc(prop.salarioTexto) + '">' +
+      '<span class="dinheiro-previa small">= ' + dinheiro(av.salarioProposto) + '/mês</span></label>' +
+      '<p class="small">Se fechar: sua comissão <b>' + dinheiro(av.comissaoPrevista) +
+      '</b> (' + av.comissaoPct + '%) · estima ' +
+      (av.efeitoEstima > 0 ? '+' : '') + av.efeitoEstima + ' · reputação de agente ' +
+      (av.efeitoReputacao > 0 ? '+' : '') + av.efeitoReputacao +
+      '. Nada é enviado sem você tocar em enviar e confirmar.</p></div>';
+    return telaHtml(tituloTela('Proposta ao ' + av.destinoNome, 'voltar-historico'),
+      corpo,
+      '<div class="grid-2"><button class="btn fantasma" data-action="voltar-historico">Voltar</button>' +
+      '<button class="btn primario" data-action="agencia-enviar-proposta" data-id="' +
+      esc(j.id) + '" data-clube="' + esc(params.clubeId) + '">📨 Enviar proposta</button></div>');
+  }
+  var pendentes = '';
+  if (cliente.ofertaPendente) {
+    pendentes += '<div class="card destaque"><h3>📩 Oferta do ' +
+      esc(cliente.ofertaPendente.clubeNome) + '</h3><p class="muted">' +
+      dinheiro(cliente.ofertaPendente.preco) + ' de transferência · salário de ' +
+      dinheiro(cliente.ofertaPendente.salario) + '/mês · vale até ' +
+      fmtData(cliente.ofertaPendente.expiraISO) + '.</p>' +
+      '<div class="grid-2"><button class="btn primario" data-action="agencia-aceitar-oferta" data-id="' +
+      esc(j.id) + '">✅ Aceitar oferta</button>' +
+      '<button class="btn fantasma" data-action="agencia-recusar-oferta" data-id="' +
+      esc(j.id) + '">Recusar</button></div></div>';
+  }
+  if (cliente.contraproposta) {
+    pendentes += '<div class="card destaque"><h3>↩️ Contraproposta do ' +
+      esc(cliente.contraproposta.clubeNome) + '</h3><p class="muted">' +
+      dinheiro(cliente.contraproposta.preco) + ' de transferência · salário de ' +
+      dinheiro(cliente.contraproposta.salario) + '/mês · vale até ' +
+      fmtData(cliente.contraproposta.expiraISO) + '.</p>' +
+      '<div class="grid-2"><button class="btn primario" data-action="agencia-aceitar-contra" data-id="' +
+      esc(j.id) + '">✅ Aceitar contraproposta</button>' +
+      '<button class="btn fantasma" data-action="agencia-recusar-oferta" data-id="' +
+      esc(j.id) + '">Recusar</button></div></div>';
+  }
+  if (cliente.dilema) {
+    pendentes += '<div class="card destaque"><h3>🙏 ' + esc(j.nome) + ' pediu ajuda</h3>' +
+      '<p class="muted">Custo: <b>' + dinheiro(cliente.dilema.custo) +
+      '</b> do seu dinheiro pessoal (' + esc(cliente.dilema.texto) +
+      '). Ajudar: estima +8. Recusar: estima -6.</p>' +
+      '<div class="grid-2"><button class="btn primario" data-action="agencia-dilema-sim" data-id="' +
+      esc(j.id) + '">Ajudar (' + dinheiro(cliente.dilema.custo) + ')</button>' +
+      '<button class="btn fantasma" data-action="agencia-dilema-nao" data-id="' +
+      esc(j.id) + '">Recusar</button></div></div>';
+  }
+  corpo = pendentes +
+    '<div class="card card-compacto"><div class="row">' + escudoHtml(c, 'medio') +
+    '<div class="grow"><b>' + esc(c.nome) + '</b><div class="small">' +
+    esc(nomePosicao(j.pos)) + ' (' + esc(j.pos) + ') · ' + num(j.idade) + ' anos' +
+    (cliente.pedeSair ? ' · <b>quer sair (sem jogar)</b>' : '') +
+    (cliente.pedeAumento ? ' · <b>quer aumento</b>' : '') + '</div></div>' +
+    '<div class="ficha-forca"><span class="ficha-forca-rotulo">força</span>' +
+    Math.round(num(j.forca)) + '</div></div>' +
+    '<div class="ficha-resumo"><span>Valor <b>' + dinheiro(j.valor) +
+    '</b></span><span>Salário <b>' + dinheiro(j.salario) +
+    '/mês</b></span><span>Sua comissão <b>' + dinheiro(cliente.comissaoMensal) +
+    '/mês</b></span></div>' +
+    '<table class="fin ficha">' +
+    '<tr><td>Estima por você</td><td>' + Math.round(num(cliente.estima)) + '/100 (' +
+    esc(cliente.faixaEstima.nome) + ')</td></tr>' +
+    '<tr><td>Comissão</td><td>' + cliente.comissaoPct + '% do salário e da transferência</td></tr>' +
+    '<tr><td>Contrato de agência até</td><td>' + fmtData(cliente.contratoAteISO) + '</td></tr>' +
+    '<tr><td>Contrato com o clube até</td><td>' + esc(contratoAteTexto(j)) + '</td></tr>' +
+    '</table></div>' +
+    '<div class="card"><h3>Negociar pelo cliente</h3>' +
+    '<button class="btn primario bloco" data-action="agencia-ofertas" data-id="' +
+    esc(j.id) + '">📨 Oferecer a clubes com necessidade</button>' +
+    '<div class="grid-2">' +
+    '<button class="btn" data-action="agencia-aumento" data-id="' + esc(j.id) +
+    '">💸 Pedir aumento</button>' +
+    '<button class="btn" data-action="agencia-renovar-clube" data-id="' + esc(j.id) +
+    '">📝 Renovar no clube</button></div>' +
+    '<p class="small">Aumento negociado por você rende bônus (6 meses de comissão ' +
+    'sobre o aumento); renovação rende 3 meses de comissão sobre o novo salário.</p></div>' +
+    '<div class="card"><h3>Relação e contrato de agência</h3>' +
+    '<div class="grid-2">' +
+    '<button class="btn" data-action="agente-falar" data-id="' + esc(j.id) + '">💬 Falar</button>' +
+    '<button class="btn" data-action="agente-presente" data-id="' + esc(j.id) +
+    '" aria-label="Dar presente">🎁 Presente</button></div>' +
+    '<div class="grid-2">' +
+    '<button class="btn" data-action="agencia-renovar" data-id="' + esc(j.id) +
+    '">✍️ Renovar agência</button>' +
+    '<button class="btn fantasma" data-action="agencia-liberar" data-id="' + esc(j.id) +
+    '">Liberar cliente</button></div>' +
+    '<button class="btn fantasma bloco" data-action="ficha-jogador" data-id="' +
+    esc(j.id) + '">Ver ficha completa do jogador</button></div>';
+  return telaHtml(tituloTela('🤝 ' + j.nome, 'voltar-historico'), corpo, '');
+};
+function atualizarPreviaAgencia() {
+  try {
+    var el = document.getElementById('agencia-previa');
+    if (!el || !UI.params || !UI.params.id || !UI.params.clubeId) return;
+    var prop = UI.agenciaProposta || {};
+    var av = Nucleo.avaliarPropostaCliente(UI.estado, UI.params.id,
+      UI.params.clubeId, {
+        preco: parseDinheiroTexto(prop.precoTexto),
+        salario: parseDinheiroTexto(prop.salarioTexto)
+      });
+    el.textContent = 'Chance de aceitação: ' + av.chance + '% · ' +
+      'sua comissão se fechar: ' + dinheiro(av.comissaoPrevista) +
+      ' · estima ' + (av.efeitoEstima > 0 ? '+' : '') + av.efeitoEstima +
+      ' · reputação ' + (av.efeitoReputacao > 0 ? '+' : '') +
+      av.efeitoReputacao + '. ' + av.motivo;
+  } catch (e) {}
+}
+
 /* ---------------- menu / ligas / escolha do time ---------------- */
 TELAS.menu = function () {
   var recente = arquivoMaisRecente();
@@ -14276,12 +16073,22 @@ TELAS.menu = function () {
 TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 5.6</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 6.0</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     'Funciona 100% offline; com uma conta opcional, seus saves sincronizam ' +
     'na nuvem e a mesma carreira continua no navegador e no APK. ' +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v6.0 — modo Agente:</b> você também é agente de ' +
+    'jogadores, no mesmo save. Aba Agência com escritório, reputação que só ' +
+    'destrava (nunca é gasta) e dinheiro pessoal separado do caixa do clube. ' +
+    'Assine clientes na ficha de qualquer jogador (craque recusa iniciante ' +
+    'dizendo o requisito; Falar/presente sobem a estima), ganhe comissão ' +
+    'mensal e em transferência — inclusive venda IA×IA e leilão —, negocie ' +
+    'oferecendo cliente a clubes com necessidade, peça aumento/renovação e ' +
+    'cuidado com o conflito de interesse no seu próprio elenco. Novo jogo ' +
+    'também pode começar só como agente, sem clube. Conta ganhou ' +
+    '"Esqueci minha senha" (link por e-mail; no APK o link abre no navegador).</p>' +
     '<p class="muted"><b>v5.6:</b> formações completas — agora são 13 esquemas ' +
     '(3-4-3, 4-1-4-1, 4-2-2-2 quadrado, 4-3-1-2 losango, 4-4-1-1, 3-4-2-1, ' +
     '5-4-1 e os de sempre), com seletor próprio que cabe na tela. Trocar de ' +
@@ -14338,6 +16145,37 @@ TELAS.conta = function () {
       '<button class="btn primario bloco grande" data-action="conta-saves">☁️ Arquivos de save</button>' +
       '<button class="btn fantasma bloco" data-action="conta-sair">Sair da conta</button>');
   }
+  if (UI.conta.modo === 'recuperar' || UI.conta.modo === 'nova-senha') {
+    var novaSenha = UI.conta.modo === 'nova-senha';
+    var corpoRec = '<div class="card conta-form"><p>' + (novaSenha
+      ? 'Defina a nova senha da sua conta (mínimo de 6 caracteres).'
+      : 'Digite o e-mail da conta e enviamos um link para você criar ' +
+        'uma nova senha.') + '</p>' +
+      (novaSenha ? '' :
+        '<p class="muted">O link abre no navegador e volta para o jogo ' +
+        'na versão web. No APK, abra o link no navegador, defina a senha ' +
+        'lá e depois entre aqui com ela.</p>' +
+        '<label class="campo">E-mail<input type="email" id="conta-email" ' +
+        'data-entrada="conta-email" autocomplete="email" inputmode="email" ' +
+        'autocapitalize="none" autocorrect="off" spellcheck="false" value="' +
+        esc(UI.conta.email) + '"></label>') +
+      (novaSenha
+        ? '<label class="campo">Nova senha<input type="password" id="conta-senha" ' +
+          'data-entrada="conta-senha" autocomplete="new-password" value="' +
+          esc(UI.conta.senha) + '"></label>'
+        : '') +
+      (UI.conta.aviso ? '<p class="small" role="status">✅ ' + esc(UI.conta.aviso) + '</p>' : '') +
+      (UI.conta.erro ? '<p class="erro-campo" role="alert">⚠️ ' + esc(UI.conta.erro) + '</p>' : '') +
+      '</div>';
+    return telaHtml(tituloTela(novaSenha ? 'Nova senha' : 'Recuperar senha', voltar),
+      corpoRec,
+      '<button class="btn primario bloco grande" data-action="' +
+      (novaSenha ? 'conta-nova-senha' : 'conta-recuperar') + '"' +
+      (UI.conta.carregando ? ' disabled' : '') + '>' +
+      (UI.conta.carregando ? 'Aguarde…'
+        : novaSenha ? 'Salvar nova senha' : 'Enviar link de recuperação') + '</button>' +
+      '<button class="btn fantasma bloco" data-action="conta-voltar-entrar">Voltar p/ entrar</button>');
+  }
   var criar = UI.conta.modo === 'criar';
   var corpo = '<div class="card conta-form">' +
     '<p>' + (criar
@@ -14362,7 +16200,9 @@ TELAS.conta = function () {
     '<div class="grid-2">' +
     '<button class="btn fantasma" data-action="conta-trocar-modo">' +
     (criar ? 'Já tenho conta' : 'Criar conta') + '</button>' +
-    '<button class="btn fantasma" data-action="conta-sem-conta">Continuar sem conta</button></div>';
+    '<button class="btn fantasma" data-action="conta-sem-conta">Continuar sem conta</button></div>' +
+    (criar ? '' : '<button class="btn fantasma bloco" data-action="conta-esqueci">' +
+      'Esqueci minha senha</button>');
   return telaHtml(tituloTela(criar ? 'Criar conta' : 'Entrar', voltar), corpo, acoes);
 };
 TELAS.ligas = function () {
@@ -14463,7 +16303,21 @@ TELAS['escolha-time'] = function () {
   var folhaEst = sel.elenco && sel.elenco.length
     ? sel.elenco.reduce(function (s2, j) { return s2 + num(j.salario); }, 0)
     : (Nucleo.salarioPorForca ? Nucleo.salarioPorForca(num(sel.forca)) * 24 : 0);
-  return telaHtml(tituloTela('Escolha seu time', 'novo-jogo'),
+  var soAgenteEscolha = e.modo === 'agente';
+  return telaHtml(tituloTela(soAgenteEscolha ? 'Começar como agente' : 'Escolha seu time', 'novo-jogo'),
+    '<div class="abas" role="group" aria-label="Modo de carreira">' +
+    '<button data-action="esc-modo" data-id="tecnico"' +
+    (!soAgenteEscolha ? ' class="sel"' : '') + '>👔 Técnico + agente</button>' +
+    '<button data-action="esc-modo" data-id="agente"' +
+    (soAgenteEscolha ? ' class="sel"' : '') + '>🤝 Só agente</button></div>' +
+    (soAgenteEscolha
+      ? '<div class="card"><b>Carreira só de agente, sem clube.</b>' +
+        '<p class="muted">Escritório nível 1, reputação baixa, zero clientes e ' +
+        'dinheiro pessoal inicial. O mundo joga sozinho: você avança por ' +
+        'semanas/meses, assina clientes e negocia transferências. Dá para ' +
+        'assumir um clube depois, se quiser virar técnico também.</p></div>'
+      : '<p class="muted linha-compacta">Você treina o clube e, ao mesmo tempo, ' +
+        'abre sua agência de jogadores (aba Agência).</p>') +
     '<label class="campo campo-compacto">País<select id="esc-pais" data-muda="esc-pais">' +
     paisesCatalogo().filter(function (p) { return paisesOk.indexOf(p.codigo) >= 0; })
       .map(function (p) {
@@ -14508,7 +16362,8 @@ TELAS['escolha-time'] = function () {
     '<br>Força <b>' + Math.round(num(sel.forca)) + '</b> · Caixa inicial ≈ <b>' +
     dinheiro(caixaEst) + '</b><br>Folha estimada ≈ <b>' + dinheiro(folhaEst) +
     '</b>/mês</div></div></div></div>',
-    '<button class="btn primario bloco grande" data-action="iniciar-jogo">Iniciar Jogo</button>');
+    '<button class="btn primario bloco grande" data-action="iniciar-jogo">' +
+    (soAgenteEscolha ? 'Começar como agente ▶' : 'Iniciar Jogo') + '</button>');
 };
 function lerEscolha() {
   var nome = $('esc-tecnico'); if (nome) UI.escolha.tecnicoNome = nome.value;
@@ -14537,7 +16392,7 @@ function barraConf(rotulo, valor, classe) {
 }
 TELAS.principal = function () {
   var c = meuClube();
-  if (!c) return TELAS['sem-clube']();
+  if (!c) return soAgente() ? TELAS.agencia() : TELAS['sem-clube']();
   var est = UI.estado, prox = proximoJogo(), info = jogoDe(prox);
   var propostas = propostasPendentes().length;
   var proximoHtml;
@@ -14591,6 +16446,13 @@ TELAS.principal = function () {
     (noticiasNaoLidasQtd() > 0
       ? '<button class="btn bloco" data-action="menu-ir" data-id="noticias">📰 ' +
         plural(noticiasNaoLidasQtd(), 'notícia nova', 'notícias novas') + ' — toque para ler</button>' : '') +
+    (function () {
+      var r = agenciaResumo();
+      return r ? '<button class="btn bloco" data-action="menu-ir" data-id="agencia">🤝 Agência: ' +
+        plural(r.totalClientes, 'cliente', 'clientes') + ' · ' +
+        dinheiro(r.dinheiroPessoal) + ' pessoal · ' +
+        dinheiro(r.comissaoMensalTotal) + '/mês</button>' : '';
+    })() +
     proximoHtml +
     '<div class="card card-compacto">' +
     barraConf('Diretoria', c.confiancaDir) +
@@ -14645,8 +16507,11 @@ function verificarDemissao() {
 }
 TELAS['sem-clube'] = function (params) {
   var propostas = UI.estado ? propostasPendentes() : [];
-  return telaHtml(tituloTela(params && params.demitido ? 'Você foi demitido' : 'Sem clube', 'ir-menu') +
+  return telaHtml(tituloTela(params && params.demitido ? 'Você foi demitido'
+      : soAgente() ? 'Só agente' : 'Sem clube', 'ir-menu') +
     (propostas.length ? '<button class="btn dourado bloco" data-action="menu-ir" data-id="propostas">Ver propostas (' + propostas.length + ')</button>' : ''),
+    avancarAgenteHtml() +
+    '<button class="btn primario bloco" data-action="menu-ir" data-id="agencia">🤝 Minha agência</button>' +
     '<div class="card"><p>' + (params && params.demitido
       ? 'A diretoria perdeu a paciência. Aceite uma proposta ou escolha um novo clube para continuar a carreira.'
       : 'Você está sem clube no momento. Aceite uma proposta ou escolha um novo clube.') + '</p></div>' +
@@ -16916,7 +18781,12 @@ TELAS.procura = function () {
     '<button data-action="procura-aba" data-id="lista"' +
     (UI.procuraAba === 'lista' ? ' class="sel"' : '') + '>Lista</button></div>';
   var mercadoLinha = '<p class="muted linha-compacta">Mercado: 💰 <b>' + fmtMilhar(cont.aVenda) +
-    '</b> à venda · 🔁 <b>' + fmtMilhar(cont.emprestimo) + '</b> empréstimo</p>';
+    '</b> à venda · 🔁 <b>' + fmtMilhar(cont.emprestimo) + '</b> empréstimo' +
+    (function () {
+      var r = agenciaResumo();
+      return r ? ' · 🤝 <b>' + r.totalClientes + '/' + r.capacidade +
+        '</b> clientes (assine na ficha)' : '';
+    })() + '</p>';
   if (UI.procuraAba === 'lista') {
     var achados = buscarJogadores(f);
     var limite = Math.max(100, num(UI.procuraLimite, 100));
@@ -17296,6 +19166,10 @@ TELAS['ficha-jogador'] = function (params) {
       '</b> ao ' + esc(c.nome) +
       (j.emprestimoAteData ? ' até ' + fmtData(j.emprestimoAteData) : '') +
       '. Não dá para comprar nem pegar emprestado agora: o passe é do clube dono.</div></div>';
+  } else if (!meuClubeId()) {
+    acoes = '<div class="card"><h3>Sem clube</h3><p class="muted">Você está ' +
+      'sem clube (só agente): não dá para ofertar compra/empréstimo pelo clube, ' +
+      'mas dá para assinar este jogador como cliente abaixo.</p></div>';
   } else {
     var avisoLimite = '';
     try {
@@ -17335,8 +19209,9 @@ TELAS['ficha-jogador'] = function (params) {
         '<p class="small">Ou ajuste o valor acima e envie uma nova oferta.</p></div>' : '') +
       '</div>';
   }
+  acoes += agenciaFichaCardHtml(j);
   var rodapeFicha = '';
-  if (!meu && !j.emprestadoDe) {
+  if (!meu && meuClubeId() && !j.emprestadoDe) {
     rodapeFicha = '<div class="grid-2">' +
       '<button class="btn primario" data-action="oferta-compra" data-id="' +
       esc(j.id) + '" data-clube="' + esc(achado.clubeId) +
@@ -18006,7 +19881,8 @@ function navegarAcaoNoticia(acao) {
     campeoes: 'campeoes', artilheiros: 'artilheiros',
     'ranking-times': 'ranking-times', 'ranking-tecnicos': 'ranking-tecnicos',
     'time-rodada': 'time-rodada', 'time-ano': 'time-ano', 'bola-ouro': 'bola-ouro',
-    'fim-temporada': 'fim-temporada', sobre: 'sobre'
+    'fim-temporada': 'fim-temporada', sobre: 'sobre',
+    agencia: 'agencia', 'agencia-cliente': 'agencia-cliente'
   };
   var tela = mapa[String(acao.tela)] || String(acao.tela);
   var bloqueadas = ['partida', 'intervalo', 'pos-jogo', 'leilao', 'menu',
@@ -18027,6 +19903,11 @@ function navegarAcaoNoticia(acao) {
       ir('classificacao');
       return true;
     }
+  }
+  if (tela === 'agencia-cliente') {
+    if (!acao.jogadorId || !clienteDaAgencia(acao.jogadorId)) { ir('agencia'); return true; }
+    ir('agencia-cliente', { id: acao.jogadorId });
+    return true;
   }
   if (tela === 'ficha-jogador') {
     if (!acao.jogadorId || !acharJogador(acao.jogadorId)) {
@@ -19982,7 +21863,7 @@ function aposCarregarArquivo(r) {
   UI.resumoTemporada = null;
   UI.novoSaveAberto = false;
   UI.renomeandoId = null;
-  ir(meuClubeId() ? 'principal' : 'sem-clube');
+  ir(meuClubeId() ? 'principal' : (soAgente() ? 'agencia' : 'sem-clube'));
   toast('Jogo carregado. Bom jogo, ' + (UI.estado.tecnico.nome || 'técnico') + '!');
   return true;
 }
@@ -20070,7 +21951,7 @@ var ACOES = {
       return;
     }
     UI.resumoTemporada = null;
-    ir(meuClubeId() ? 'principal' : 'sem-clube');
+    ir(meuClubeId() ? 'principal' : (soAgente() ? 'agencia' : 'sem-clube'));
     toast('Jogo carregado. Bom jogo, ' + (UI.estado.tecnico.nome || 'técnico') + '!');
   },
   'ligas-preset': function (el) {
@@ -20130,17 +22011,24 @@ var ACOES = {
     UI._novoJogoConfirmado = false;
     lerEscolha();
     var nome = String(UI.escolha.tecnicoNome || '').trim() || 'Técnico';
+    var soAgenteInicio = UI.escolha.modo === 'agente';
+    if (!soAgenteInicio && !UI.escolha.clubeId) {
+      toast('Escolha um time primeiro (ou o modo Só agente).'); return;
+    }
     var paisesSel = ['BRA'].concat(paisesEstrangeirosSelecionados());
     try {
       UI.estado = Nucleo.novaCarreira({
-        tecnicoNome: nome, tecnicoNac: UI.escolha.tecnicoNac, clubeId: UI.escolha.clubeId,
+        tecnicoNome: nome, tecnicoNac: UI.escolha.tecnicoNac,
+        clubeId: soAgenteInicio ? null : UI.escolha.clubeId,
+        soAgente: soAgenteInicio,
         opcoes: { estaduais: UI.ligas.estaduais, internacionais: UI.ligas.internacionais,
           selecoes: false, sistema: 'formula_pais',
           paises: paisesSel },
-        seed: nome + '-' + UI.escolha.clubeId + '-' + Date.now()
+        seed: nome + '-' + (soAgenteInicio ? 'agente' : UI.escolha.clubeId) + '-' + Date.now()
       });
     } catch (e) { toast('Erro ao criar a carreira: ' + e.message); return; }
     UI.resumoTemporada = null; UI.compSel = null; UI.rodadaSel = null; UI.classAba = null;
+    UI.agenciaAba = 'resumo'; UI.agenciaProposta = null;
     UI.timesPais = (meuClube() && meuClube().pais) || 'BRA';
     UI.timesClubeId = meuClubeId();
     UI.timesDivisao = num(meuClube() && meuClube().divisao, 1);
@@ -20155,12 +22043,18 @@ var ACOES = {
         gravarMetaNuvem(ctxNovo.meta);
       }
     } catch (e) {}
-    ir('principal');
+    ir(soAgenteInicio ? 'agencia' : 'principal');
     toast(gravouNovo
-      ? 'Bem-vindo ao ' + meuClube().nome + ', ' + nome + '!'
+      ? (soAgenteInicio
+        ? 'Bem-vindo à vida de agente, ' + nome + '! Assine seu primeiro cliente.'
+        : 'Bem-vindo ao ' + meuClube().nome + ', ' + nome + '!')
       : '⚠️ Carreira criada, mas o save automático NÃO gravou neste ' +
         'aparelho (espaço?). Libere espaço ou crie um arquivo manual ' +
         'em Opções → Arquivos de save.');
+  },
+  'esc-modo': function (el) {
+    UI.escolha.modo = el.getAttribute('data-id') === 'agente' ? 'agente' : 'tecnico';
+    render();
   },
   'assumir-clube': function (el) {
     var id = el.getAttribute('data-id');
@@ -21182,7 +23076,266 @@ var ACOES = {
         .then(function () { renderSeContaVisivel(); });
     } catch (e) {}
   },
+  /* ---- agência (v6.0) ---- */
+  'agencia-aba': function (el) { UI.agenciaAba = el.getAttribute('data-id'); UI._rolaZerar = true; render(); },
+  'agencia-cliente': function (el) { ir('agencia-cliente', { id: el.getAttribute('data-id') }); },
+  'agencia-ofertas': function (el) { ir('agencia-cliente', { id: el.getAttribute('data-id'), modo: 'ofertas' }); },
+  'agencia-proposta': function (el) {
+    UI.agenciaProposta = null;
+    ir('agencia-cliente', { id: el.getAttribute('data-id'), modo: 'proposta',
+      clubeId: el.getAttribute('data-clube') });
+  },
+  'agente-falar': function (el) {
+    var r = Nucleo.conversarJogadorAgente(UI.estado, el.getAttribute('data-id'));
+    if (r.ok) salvarAuto();
+    toast(r.ok ? r.mensagem : r.erro);
+    render();
+  },
+  'agente-presente': function (el) {
+    var id = el.getAttribute('data-id');
+    var achado = acharJogador(id); if (!achado) return;
+    var custo = Nucleo.custoPresenteAgente ? Nucleo.custoPresenteAgente(achado.jogador) : 0;
+    var r0 = agenciaResumo();
+    pedirConfirmacao('Dar presente a ' + achado.jogador.nome + '?',
+      'Custa ' + dinheiro(custo) + ' do seu dinheiro pessoal (saldo ' +
+      dinheiro(r0 ? r0.dinheiroPessoal : 0) + '), sobe a estima um pouco e ' +
+      'tem cooldown de 30 dias. O caixa do clube não é tocado.',
+      function () {
+        var r = Nucleo.presentearJogadorAgente(UI.estado, id);
+        if (r.ok) salvarAuto();
+        toast(r.ok ? r.mensagem : r.erro);
+        render();
+      }, 'Dar presente (' + dinheiro(custo) + ')');
+  },
+  'agente-assinar': function (el) {
+    var id = el.getAttribute('data-id');
+    var anos = num(UI.agenciaAssinar && UI.agenciaAssinar.anos, 2);
+    var pct = num(UI.agenciaAssinar && UI.agenciaAssinar.pct, 8);
+    var av = Nucleo.avaliarAssinaturaCliente(UI.estado, id, { anos: anos, comissaoPct: pct });
+    if (!av.aceita) { toast(av.motivo); render(); return; }
+    pedirConfirmacao('Assinar ' + av.jogadorNome + ' como cliente?',
+      plural(anos, 'ano', 'anos') + ' de agência, ' + pct + '% de comissão: ' +
+      dinheiro(av.comissaoMensalPrevista) + '/mês sobre o salário atual, mais ' +
+      pct + '% em transferência. Ocupa 1 vaga do escritório (' +
+      av.clientes + '/' + av.capacidade + ' hoje).',
+      function () {
+        var r = Nucleo.assinarCliente(UI.estado, id, { anos: anos, comissaoPct: pct });
+        if (r.ok) { salvarAuto(); ir('agencia-cliente', { id: id }); }
+        toast(r.ok ? '✍️ ' + r.mensagem : r.erro);
+        if (!r.ok) render();
+      }, 'Assinar cliente');
+  },
+  'agencia-subir-escritorio': function () {
+    var orc = Nucleo.orcamentoEscritorioAgencia(UI.estado);
+    if (!orc.podeSubir) { toast(orc.motivo); return; }
+    pedirConfirmacao('Subir p/ ' + orc.proximoNome + '?',
+      'Custa ' + dinheiro(orc.custo) + ' do seu dinheiro pessoal (saldo ' +
+      dinheiro(orc.dinheiroPessoal) + ' -> ' +
+      dinheiro(orc.dinheiroPessoal - orc.custo) + '), capacidade passa a ' +
+      plural(orc.proximaCapacidade, 'cliente', 'clientes') +
+      ' e a manutenção a ' + dinheiro(orc.proximaManutencao) +
+      '/mês. Sua reputação (' + orc.reputacao + '/100) não é gasta — ela só destrava.',
+      function () {
+        var r = Nucleo.subirEscritorioAgencia(UI.estado);
+        if (r.ok) salvarAuto();
+        toast(r.ok ? '🏢 Escritório nível ' + r.escritorio + '!' : r.erro);
+        render();
+      }, 'Subir escritório (' + dinheiro(orc.custo) + ')');
+  },
+  'agencia-enviar-proposta': function (el) {
+    var id = el.getAttribute('data-id'), clubeId = el.getAttribute('data-clube');
+    var prop = UI.agenciaProposta || {};
+    var preco = parseDinheiroTexto(prop.precoTexto);
+    var salario = parseDinheiroTexto(prop.salarioTexto);
+    if (!(preco > 0) || !(salario > 0)) {
+      toast('Preço e salário precisam ser maiores que zero.'); return;
+    }
+    var av = Nucleo.avaliarPropostaCliente(UI.estado, id, clubeId,
+      { preco: preco, salario: salario });
+    pedirConfirmacao('Enviar proposta ao ' + av.destinoNome + '?',
+      av.jogadorNome + ' por ' + dinheiro(preco) + ', salário de ' +
+      dinheiro(salario) + '/mês. Chance de aceitação: ' + av.chance + '%. ' +
+      'Se fechar, sua comissão é ' + dinheiro(av.comissaoPrevista) +
+      ', estima ' + (av.efeitoEstima > 0 ? '+' : '') + av.efeitoEstima +
+      ' e reputação ' + (av.efeitoReputacao > 0 ? '+' : '') + av.efeitoReputacao + '.' +
+      (av.avisoConflito ? ' ' + av.avisoConflito : ''),
+      function () {
+        var r = Nucleo.oferecerCliente(UI.estado, id, clubeId,
+          { preco: preco, salario: salario });
+        salvarAuto();
+        UI.agenciaProposta = null;
+        toast(r.aceita ? '✅ ' + r.mensagem : (r.motivo || r.erro));
+        ir('agencia-cliente', { id: id });
+      }, 'Enviar proposta');
+  },
+  'agencia-aceitar-oferta': function (el) {
+    var id = el.getAttribute('data-id');
+    var cliente = clienteDaAgencia(id);
+    if (!cliente || !cliente.ofertaPendente) { render(); return; }
+    pedirConfirmacao('Aceitar oferta do ' + cliente.ofertaPendente.clubeNome + '?',
+      cliente.nome + ' sai por ' + dinheiro(cliente.ofertaPendente.preco) +
+      ', salário de ' + dinheiro(cliente.ofertaPendente.salario) + '/mês.',
+      function () {
+        var r = Nucleo.aceitarOfertaCliente(UI.estado, id);
+        salvarAuto();
+        toast(r.aceita ? '✅ ' + r.mensagem : (r.motivo || r.erro));
+        render();
+      }, 'Aceitar oferta');
+  },
+  'agencia-aceitar-contra': function (el) {
+    var id = el.getAttribute('data-id');
+    var cliente = clienteDaAgencia(id);
+    if (!cliente || !cliente.contraproposta) { render(); return; }
+    pedirConfirmacao('Aceitar contraproposta do ' + cliente.contraproposta.clubeNome + '?',
+      cliente.nome + ' sai por ' + dinheiro(cliente.contraproposta.preco) +
+      ', salário de ' + dinheiro(cliente.contraproposta.salario) + '/mês.',
+      function () {
+        var r = Nucleo.aceitarContrapropostaCliente(UI.estado, id);
+        salvarAuto();
+        toast(r.aceita ? '✅ ' + r.mensagem : (r.motivo || r.erro));
+        render();
+      }, 'Aceitar contraproposta');
+  },
+  'agencia-recusar-oferta': function (el) {
+    Nucleo.recusarOfertaCliente(UI.estado, el.getAttribute('data-id'));
+    salvarAuto(); toast('Oferta recusada.'); render();
+  },
+  'agencia-dilema-sim': function (el) {
+    var id = el.getAttribute('data-id');
+    var cliente = clienteDaAgencia(id);
+    if (!cliente || !cliente.dilema) { render(); return; }
+    pedirConfirmacao('Ajudar ' + cliente.nome + '?',
+      'Custa ' + dinheiro(cliente.dilema.custo) +
+      ' do seu dinheiro pessoal e sobe a estima (+8).',
+      function () {
+        var r = Nucleo.resolverDilemaCliente(UI.estado, id, true);
+        if (r.ok) salvarAuto();
+        toast(r.ok ? r.mensagem : r.erro);
+        render();
+      }, 'Ajudar (' + dinheiro(cliente.dilema.custo) + ')');
+  },
+  'agencia-dilema-nao': function (el) {
+    var r = Nucleo.resolverDilemaCliente(UI.estado, el.getAttribute('data-id'), false);
+    if (r.ok) salvarAuto();
+    toast(r.ok ? r.mensagem : r.erro);
+    render();
+  },
+  'agencia-aumento': function (el) {
+    var id = el.getAttribute('data-id');
+    var achado = acharJogador(id); if (!achado) return;
+    var proposto = Math.round(num(achado.jogador.salario) * 1.2 / 100) * 100;
+    pedirConfirmacao('Pedir aumento p/ ' + achado.jogador.nome + '?',
+      'Você propõe ' + dinheiro(proposto) + '/mês (hoje ' +
+      dinheiro(achado.jogador.salario) + '/mês) ao ' + clube(achado.clubeId).nome +
+      '. Se aceitar, seu bônus é 6 meses de comissão sobre o aumento.',
+      function () {
+        var r = Nucleo.negociarAumentoCliente(UI.estado, id, proposto);
+        salvarAuto();
+        toast(r.aceita ? '💸 Aumento fechado: ' + dinheiro(r.salario) +
+          '/mês. Seu bônus: ' + dinheiro(r.bonus) + '.' : r.motivo);
+        render();
+      }, 'Pedir ' + dinheiro(proposto) + '/mês');
+  },
+  'agencia-renovar-clube': function (el) {
+    var id = el.getAttribute('data-id');
+    var achado = acharJogador(id); if (!achado) return;
+    var salario = Math.round(num(achado.jogador.salario) * 1.1 / 100) * 100;
+    pedirConfirmacao('Renovar ' + achado.jogador.nome + ' no clube?',
+      'Você propõe 3 anos a ' + dinheiro(salario) + '/mês ao ' +
+      clube(achado.clubeId).nome + '. Se aceitar, seu bônus é 3 meses de comissão ' +
+      'sobre o novo salário.',
+      function () {
+        var r = Nucleo.renovarContratoClienteClube(UI.estado, id,
+          { anos: 3, salario: salario });
+        salvarAuto();
+        toast(r.aceita ? '📝 Renovado! Seu bônus: ' + dinheiro(r.bonus) + '.' : r.motivo);
+        render();
+      }, 'Propor renovação');
+  },
+  'agencia-renovar': function (el) {
+    var id = el.getAttribute('data-id');
+    var cliente = clienteDaAgencia(id); if (!cliente) return;
+    pedirConfirmacao('Renovar agência de ' + cliente.nome + '?',
+      'Novo contrato de 2 anos a ' + cliente.comissaoPct + '% de comissão ' +
+      '(contrato atual até ' + fmtData(cliente.contratoAteISO) + ').',
+      function () {
+        var r = Nucleo.renovarAgenciaCliente(UI.estado, id,
+          { anos: 2, comissaoPct: cliente.comissaoPct });
+        salvarAuto();
+        toast(r.aceita ? '✍️ Agência renovada até ' +
+          fmtData(r.cliente.contratoAteISO) + '.' : r.motivo);
+        render();
+      }, 'Renovar agência');
+  },
+  'agencia-liberar': function (el) {
+    var id = el.getAttribute('data-id');
+    var cliente = clienteDaAgencia(id); if (!cliente) return;
+    pedirConfirmacao('Liberar ' + cliente.nome + '?',
+      'Ele deixa de ser seu cliente e você perde as comissões futuras. ' +
+      'Liberar com menos de 6 meses de contrato custa -1 de reputação de agente.',
+      function () {
+        var r = Nucleo.liberarCliente(UI.estado, id);
+        if (r.ok) { salvarAuto(); ir('agencia'); }
+        toast(r.ok ? cliente.nome + ' liberado.' : r.erro);
+        if (!r.ok) render();
+      }, 'Liberar cliente', null, { perigo: true });
+  },
+  'agente-avancar': function (el) {
+    var dias = el.getAttribute('data-id');
+    var est = UI.estado;
+    if (dias === 'fim') {
+      pedirConfirmacao('Avançar até o fim da temporada?',
+        'O mundo simula todos os jogos restantes, suas comissões mensais caem ' +
+        'e a temporada fecha com o resumo. Eventos da agência aparecem nas Notícias.',
+        function () {
+          try { Nucleo.avancarAte(est, est.ano + '-12-31'); } catch (e) {}
+          salvarAuto();
+          ir('fim-temporada');
+        }, 'Avançar até o fim');
+      return;
+    }
+    var alvo = addDiasISO(est.dataISO, num(dias, 7));
+    if (alvo > est.ano + '-12-31') alvo = est.ano + '-12-31';
+    try { Nucleo.avancarAte(est, alvo); } catch (e) { toast('Erro ao avançar: ' + e.message); }
+    salvarAuto();
+    render();
+    toast('📅 Agora é ' + fmtData(est.dataISO) + '. Veja as Notícias da agência.');
+  },
   /* ---- conta + nuvem (v5.5) ---- */
+  'conta-esqueci': function () {
+    UI.conta.modo = 'recuperar'; UI.conta.erro = ''; UI.conta.aviso = '';
+    UI.conta.senha = '';
+    render();
+  },
+  'conta-voltar-entrar': function () {
+    UI.conta.modo = 'entrar'; UI.conta.erro = ''; UI.conta.aviso = '';
+    UI.conta.tokenRecuperacao = null;
+    render();
+  },
+  'conta-recuperar': function () {
+    if (UI.conta.carregando) return;
+    UI.conta.carregando = true; UI.conta.erro = ''; UI.conta.aviso = '';
+    render();
+    pedirRecuperacaoSenha(UI.conta.email).then(function (r) {
+      UI.conta.carregando = false;
+      if (r.ok) UI.conta.aviso = r.mensagem; else UI.conta.erro = r.erro;
+      render();
+    });
+  },
+  'conta-nova-senha': function () {
+    if (UI.conta.carregando) return;
+    UI.conta.carregando = true; UI.conta.erro = ''; UI.conta.aviso = '';
+    render();
+    definirNovaSenha(UI.conta.senha).then(function (r) {
+      UI.conta.carregando = false;
+      if (r.ok) {
+        UI.conta.modo = 'entrar'; UI.conta.senha = '';
+        UI.conta.aviso = r.mensagem;
+        toast('🔑 Senha alterada! Entre com a nova senha.');
+      } else UI.conta.erro = r.erro;
+      render();
+    });
+  },
   'conta-abrir': function (el) {
     UI.conta.modo = el.getAttribute('data-id') === 'criar' ? 'criar' : 'entrar';
     UI.conta.erro = '';
@@ -21420,7 +23573,7 @@ var ACOES = {
     }
     UI.estado.propostas = (UI.estado.propostas || []).filter(function (x) { return x !== p; });
     salvarAuto();
-    ir(meuClubeId() ? 'principal' : 'sem-clube');
+    ir(meuClubeId() ? 'principal' : (soAgente() ? 'agencia' : 'sem-clube'));
     toast('Proposta aceita!');
   },
   'recusar-proposta': function (el) {
@@ -21473,7 +23626,7 @@ var ACOES = {
   },
   'nova-temporada': function () {
     UI.resumoTemporada = null;
-    ir(meuClubeId() ? 'principal' : 'sem-clube');
+    ir(meuClubeId() ? 'principal' : (soAgente() ? 'agencia' : 'sem-clube'));
   },
   /* notícias + funcionários (v4.3) */
   'noticia-abrir': function (el) {
@@ -21791,6 +23944,15 @@ var MUDANCAS = {
     UI.ligas.paises = atuais;
     render();
   },
+  'agencia-anos': function (el) {
+    UI.agenciaAssinar = UI.agenciaAssinar || { anos: 2, pct: 8 };
+    UI.agenciaAssinar.anos = num(el.value, 2); render();
+  },
+  'agencia-pct': function (el) {
+    UI.agenciaAssinar = UI.agenciaAssinar || { anos: 2, pct: 8 };
+    UI.agenciaAssinar.pct = num(el.value, 8); render();
+  },
+  'agencia-proposta-campo': function () { render(); },
   'esc-pais': function (el) {
     lerEscolha();
     UI.escolha.pais = el.value; UI.escolha.divisao = 1;
@@ -21985,6 +24147,11 @@ if (typeof document !== 'undefined' && document.addEventListener) {
         formatarCampoMilhar(el);
         UI.funcModal.salarioTexto = el.value; UI.funcModal.erro = '';
         atualizarFuncModalDom();
+      } else if (campo === 'agencia-preco' || campo === 'agencia-salario') {
+        UI.agenciaProposta = UI.agenciaProposta || {};
+        formatarCampoMilhar(el);
+        UI.agenciaProposta[campo === 'agencia-preco' ? 'precoTexto' : 'salarioTexto'] = el.value;
+        atualizarPreviaAgencia();
       }
     } catch (e) {}
   });
@@ -22037,6 +24204,7 @@ if (typeof document !== 'undefined' && document.addEventListener) {
 }
 /* ---------------- abertura ---------------- */
 function abrir() {
+  tratarRetornoRecuperacao(); /* v6.0 link de reset volta p/ o jogo (web) */
   render();
   // v5.2: reconcilia arquivos de save em segundo plano (migra o
   // manual único da v5.1, recupera órfãos do IndexedDB, cacheia
@@ -22137,6 +24305,12 @@ var api = { UI: UI, TELAS: TELAS, ACOES: ACOES, dinheiro: dinheiro, render: rend
   trocarCampo: trocarCampo, decidirGesto: decidirGesto,
   aoPointerDownCampo: aoPointerDownCampo, aoPointerMoveCampo: aoPointerMoveCampo,
   aoPointerUpCampo: aoPointerUpCampo, taticaDoClube: taticaDoClube,
+  /* agência v6.0 + recuperar senha p/ teste */
+  agenciaResumo: agenciaResumo, soAgente: soAgente,
+  clienteDaAgencia: clienteDaAgencia,
+  pedirRecuperacaoSenha: pedirRecuperacaoSenha,
+  definirNovaSenha: definirNovaSenha,
+  tratarRetornoRecuperacao: tratarRetornoRecuperacao,
   MUDANCAS: MUDANCAS };
 if (typeof window !== 'undefined') { window.TB3 = window.TB3 || {}; window.TB3.Telas = api; }
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
