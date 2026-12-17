@@ -13291,7 +13291,31 @@ function salvar(chave) {
     return s != null && storageSet(chave, s);
   } catch (e) { return false; }
 }
+/* v6.1 (travamento por rajada de cliques, relato 17/12): serializar
+   o mundo inteiro custa ~1s; salvar a cada clique enfileirava esse
+   custo e o jogo parecia travado processando toque por toque.
+   salvarAuto agora COALESCe: agenda uma gravação só, 700ms após o
+   último clique da rajada. Flush imediato ao esconder/fechar a
+   página e nos pontos críticos (salvarAutoAgora). */
+var _salvarAutoTimer = null;
 function salvarAuto() {
+  if (!UI.estado) return false;
+  if (_salvarAutoTimer) clearTimeout(_salvarAutoTimer);
+  _salvarAutoTimer = setTimeout(function () {
+    _salvarAutoTimer = null;
+    salvarAutoAgora();
+  }, 700);
+  return true;
+}
+function flushSalvarAuto() {
+  if (!_salvarAutoTimer) return false;
+  clearTimeout(_salvarAutoTimer); _salvarAutoTimer = null;
+  return salvarAutoAgora();
+}
+function cancelarSalvarAutoPendente() {
+  if (_salvarAutoTimer) { clearTimeout(_salvarAutoTimer); _salvarAutoTimer = null; }
+}
+function salvarAutoAgora() {
   if (!UI.estado) return false;
   var payload;
   try { payload = serializarEstadoAtual(); } catch (e) { payload = null; }
@@ -13325,6 +13349,7 @@ function carregarDePayload(bruto, ref) {
     var estado = Nucleo.desserializar ? Nucleo.desserializar(bruto) : JSON.parse(bruto);
     if (!estado || estado.versao !== 3 || !estado.clubes || !estado.tecnico)
       return { ok: false, erro: 'Save incompatível com esta versão do jogo.', incompativel: true };
+    cancelarSalvarAutoPendente();
     UI.estado = estado;
     UI._impressaoSalva = impressaoEstado(estado);
     /* Avisos de migração: só regrava o automático se foi ele que abriu.
@@ -14338,7 +14363,7 @@ function baixarECarregarNuvem(id) {
     if (!carregado.ok)
       return { ok: false, erro: carregado.erro + ' Nada foi alterado neste aparelho.' };
     UI._suprimirSyncAuto = true;
-    var gravou = salvarAuto();
+    var gravou = salvarAutoAgora();
     UI._suprimirSyncAuto = false;
     var ctx = metaAtualNuvem();
     if (ctx && (ctx.u.autoId === id || row.nome === NOME_AUTO_NUVEM)) {
@@ -14378,6 +14403,7 @@ function sincronizarAutoNuvem(opcoes) {
   if (!sessaoAtual()) return Promise.resolve({ ok: false, deslogado: true });
   if (UI._syncTimer) { clearTimeout(UI._syncTimer); UI._syncTimer = null; }
   if (UI._sincronizandoAuto) return UI._sincronizandoAuto;
+  flushSalvarAuto(); /* v6.1: sobe o estado atual, não o de 700ms atrás */
   var payload = storageGet(SAVE_AUTO);
   if (!payload) return Promise.resolve({ ok: false, semSave: true });
   var indice = lerIndice();
@@ -14966,6 +14992,9 @@ function telaRaiz() {
 }
 function ir(tela, params) {
   pararTimerPartida();
+  /* pontos críticos do autosave coalescido: leilão retomável e menu
+     gravam na hora (fechar o app logo depois não perde o estado) */
+  if (tela === 'leilao' || tela === 'menu') flushSalvarAuto();
   UI.confirmar = null; UI.vender = null; UI.renovar = null; UI.funcModal = null;
   UI.formacaoAberta = false;
   if (UI.tela && UI.tela !== tela && tela !== 'menu' && tela !== 'principal')
@@ -15001,6 +15030,14 @@ function voltarAndroid() {
   if (UI.menuAberto) { UI.menuAberto = null; render(); return true; }
   if (UI.tela === 'partida' && UI.partida) {
     pararTimerPartida(); UI.abaIntervalo = 'meu'; ir('intervalo'); return true;
+  }
+  if ((UI.tela === 'intervalo' || UI.tela === 'instrucoes') && UI.partida) {
+    aplicarRascunhoInterv();
+    UI.partidaPausada = false;
+    UI.historico = UI.historico.filter(function (h) {
+      return h.tela !== 'intervalo' && h.tela !== 'instrucoes';
+    });
+    ir('partida'); comecarTimerPartida(); return true;
   }
   var anterior = UI.historico.pop();
   if (anterior) {
@@ -16073,12 +16110,16 @@ TELAS.menu = function () {
 TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 6.0</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 6.1</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     'Funciona 100% offline; com uma conta opcional, seus saves sincronizam ' +
     'na nuvem e a mesma carreira continua no navegador e no APK. ' +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v6.1 — sem travamento:</b> na intervenção você ' +
+    'clica em tudo livremente (substituições, formação, instruções) e o ' +
+    'jogo só aplica ao voltar para a partida; o save automático também ' +
+    'não processa mais a cada toque.</p>' +
     '<p class="muted"><b>v6.0 — modo Agente:</b> você também é agente de ' +
     'jogadores, no mesmo save. Aba Agência com escritório, reputação que só ' +
     'destrava (nunca é gasta) e dinheiro pessoal separado do caixa do clube. ' +
@@ -16696,7 +16737,7 @@ function formacaoSelectHtml(t) {
 function formacaoModalHtml() {
   if (!UI.formacaoAberta) return '';
   var c = meuClube(); if (!c) return '';
-  var t = taticaDoClube(c);
+  var t = taticaIntervOuClube(c);
   var atual = t.livre ? 'Livre (personalizada)' : t.formacao;
   var temDesenho = !!(t.posicoesLivres && Object.keys(t.posicoesLivres).length);
   function opcao(id, nome, desc, sel) {
@@ -16775,12 +16816,19 @@ function ativarLivre(t, elenco, emCampo) {
    Formação → Livre). Sempre exatamente 11 em campo. */
 function aplicarFormacao(nome, confirmado) {
   var c = meuClube(); if (!c) return false;
-  var t = taticaDoClube(c);
-  var emCampo = (UI.partida && UI.partidaCtx)
+  var rasc = (UI.partida && UI.partidaCtx) ? rascunhoInterv() : null;
+  var t = rasc ? rasc.tatica : taticaDoClube(c);
+  var emCampo = rasc ? t.titulares.slice()
+    : (UI.partida && UI.partidaCtx)
     ? idsEscalacaoPartida(UI.partidaCtx.ladoUsuario) : t.titulares;
   if (nome === 'livre') {
     limparSelecoesEscalacao();
     ativarLivre(t, c.elenco || [], emCampo);
+    if (rasc) { /* só rascunho: aplica ao voltar ao jogo */
+      UI.formacaoAberta = false; render();
+      toast('Formação livre: arraste cada jogador para onde quiser.');
+      return true;
+    }
     if (UI.partida && UI.partidaCtx) t.reservas = reservasPartida(UI.partidaCtx.ladoUsuario);
     gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida();
     UI.formacaoAberta = false;
@@ -16801,6 +16849,11 @@ function aplicarFormacao(nome, confirmado) {
   t.titulares = reencaixarFormacao(c.elenco || [], emCampo, nome);
   t.formacao = nome;
   t.livre = false; /* posicoesLivres fica guardado p/ voltar */
+  if (rasc) { /* só rascunho: aplica ao voltar ao jogo */
+    UI.formacaoAberta = false; render();
+    toast('Formação ' + nome + ' — vale ao voltar ao jogo.');
+    return true;
+  }
   gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida();
   if (UI.partida && UI.partidaCtx) {
     var t2 = taticaDoClube(c);
@@ -16822,8 +16875,10 @@ function aplicarFormacao(nome, confirmado) {
    Não adiciona nem tira ninguém: seguem exatamente 11. */
 function moverLivre(id, x, y, contexto) {
   var c = meuClube(); if (!c || !id) return false;
-  var t = taticaDoClube(c);
-  var titulares = contexto === 'intervalo' && UI.partidaCtx
+  var rasc = contexto === 'intervalo' && UI.partidaCtx ? rascunhoInterv() : null;
+  var t = rasc ? rasc.tatica : taticaDoClube(c);
+  var titulares = rasc ? t.titulares.slice()
+    : contexto === 'intervalo' && UI.partidaCtx
     ? idsEscalacaoPartida(UI.partidaCtx.ladoUsuario) : t.titulares;
   if (titulares.indexOf(id) < 0) return false;
   if (contexto === 'intervalo' && UI.partidaCtx &&
@@ -16836,8 +16891,9 @@ function moverLivre(id, x, y, contexto) {
   var nx = ehGoleiro ? clamp(Math.round(x), 28, 72) : clamp(Math.round(x), 10, 90);
   var ny = ehGoleiro ? clamp(Math.round(y), 78, 93) : clamp(Math.round(y), 8, 93);
   t.posicoesLivres[id] = [nx, ny];
-  if (UI.partida && UI.partidaCtx) t.reservas = reservasPartida(UI.partidaCtx.ladoUsuario);
   limparSelecoesEscalacao();
+  if (rasc) { render(); return true; } /* só rascunho */
+  if (UI.partida && UI.partidaCtx) t.reservas = reservasPartida(UI.partidaCtx.ladoUsuario);
   gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida();
   render();
   if (!eraLivre) toast('Formação livre: arraste cada jogador para onde quiser.');
@@ -16850,11 +16906,14 @@ function moverLivre(id, x, y, contexto) {
    saiu não volta); titular→titular troca de posição na tática. */
 function trocarCampo(origemId, destinoId, contexto) {
   var c = meuClube(); if (!c || !origemId || origemId === destinoId) return false;
-  var t = taticaDoClube(c);
+  var rasc = contexto === 'intervalo' && UI.partidaCtx ? rascunhoInterv() : null;
+  var t = rasc ? rasc.tatica : taticaDoClube(c);
   var porId = {}; (c.elenco || []).forEach(function (j) { porId[j.id] = j; });
-  var titulares = contexto === 'intervalo' && UI.partidaCtx
+  var titulares = rasc ? t.titulares.slice()
+    : contexto === 'intervalo' && UI.partidaCtx
     ? idsEscalacaoPartida(UI.partidaCtx.ladoUsuario) : t.titulares;
-  var bancoReal = contexto === 'intervalo' && UI.partidaCtx
+  var bancoReal = rasc ? t.reservas.slice()
+    : contexto === 'intervalo' && UI.partidaCtx
     ? reservasPartida(UI.partidaCtx.ladoUsuario) : t.reservas;
   var ti = titulares.indexOf(origemId), ri = bancoReal.indexOf(origemId);
   /* Regra dos 11 (confirmação do Felipe): sempre exatamente 11 em
@@ -16908,7 +16967,7 @@ function trocarCampo(origemId, destinoId, contexto) {
         var tmp = t.titulares[ti]; t.titulares[ti] = t.titulares[td]; t.titulares[td] = tmp;
       }
       t.reservas = bancoReal.slice();
-      gravarTatica(c.id, t); aplicarTaticaNaPartida();
+      if (!rasc) { gravarTatica(c.id, t); aplicarTaticaNaPartida(); }
       toast('Posições trocadas.'); render(); return true;
     }
     var sai = ti >= 0 && rd >= 0 ? origemId : ri >= 0 && td >= 0 ? destinoId : null;
@@ -16920,6 +16979,20 @@ function trocarCampo(origemId, destinoId, contexto) {
     var novosInt = titulares.slice();
     novosInt[titulares.indexOf(sai)] = entra;
     if (!trocaMantem11(novosInt)) return recusaGoleiro();
+    if (rasc) {
+      var pendentesDepois = novosInt.filter(function (id) {
+        return rasc.titularesOrig.indexOf(id) < 0;
+      }).length;
+      if (pendentesDepois > rasc.restantesOrig) {
+        toast('Sem substituições restantes (' + rasc.restantesOrig +
+          ' nesta partida já usadas/pendentes). Desfaça uma troca p/ liberar.');
+        render(); return false;
+      }
+      herdarCoordenada(sai, entra);
+      t.titulares = novosInt;
+      t.reservas = bancoReal.map(function (id) { return id === entra ? sai : id; });
+      toast('Troca no rascunho — vale ao voltar ao jogo.'); render(); return true;
+    }
     var resultado = { ok: false, erro: 'Substituição não permitida.' };
     try {
       resultado = UI.partida.substituir(UI.partidaCtx.ladoUsuario, sai, entra) || { ok: true };
@@ -17235,7 +17308,7 @@ function grupoOpcoes(rotulo, campo, opcoes, atual) {
 }
 TELAS.instrucoes = function () {
   var c = meuClube(); if (!c) return TELAS['sem-clube']();
-  var t = taticaDoClube(c);
+  var t = taticaIntervOuClube(c);
   var porId = {}; (c.elenco || []).forEach(function (j) { porId[j.id] = j; });
   function selectPapel(rotulo, campo, atual, semGoleiro, desabilitado) {
     return '<label class="campo">' + rotulo + '<select id="papel-' + campo +
@@ -17328,6 +17401,7 @@ function iniciarPartida() {
   UI.partidaCtx = { prox: prox, comp: info.comp, jogo: info.jogo,
     ladoUsuario: info.jogo.casa === meuClubeId() ? 0 : 1, finalizada: false };
   UI.intervaloMostrado = false; UI.partidaPausada = false; UI.abaIntervalo = 'meu';
+  UI.rascunhoInterv = null;
   UI.abaPartida = 'acontecimentos';
   ir('partida');
   comecarTimerPartida();
@@ -17750,9 +17824,9 @@ function finalizarPartida() {
   var info = jogoDe(ctx.prox);
   UI.ultimoDetalhe = detalhe || (info && info.jogo && info.jogo.detalhe) || null;
   UI.posCompSel = ctx.comp.id;
-  salvarAuto();
+  salvarAutoAgora(); /* fim de partida grava na hora */
   var partidaEncerrada = UI.partida;
-  UI.partida = null; UI.partidaRefs = null;
+  UI.partida = null; UI.partidaRefs = null; UI.rascunhoInterv = null;
   if (verificarDemissao()) return;
   ir('pos-jogo', { ctx: ctx, partida: partidaEncerrada });
 }
@@ -17783,6 +17857,83 @@ function expulsosPartida(lado) {
   var ladoObj = p && p.lados && p.lados[lado];
   return ladoObj && Array.isArray(ladoObj.expulsos) ? ladoObj.expulsos : [];
 }
+/* ---- rascunho da intervenção (v6.1, diretriz do Felipe 17/12) ----
+   Na intervenção o usuário clica em tudo livremente e NADA processa
+   por clique: substituições/formação/instruções mexem só neste
+   rascunho leve (visual na tela). Ao voltar ao jogo, aplica tudo de
+   uma vez: subs contam no limite, quem saiu não volta, eventos de
+   substituição nascem no minuto do retorno. Desfazer troca no
+   rascunho não gasta substituição. Antes, cada clique de formação/
+   instrução serializava o mundo inteiro no autosave (~1s/clique) e
+   a rajada de toques travava o jogo. */
+function rascunhoInterv() {
+  if (!UI.partida || !UI.partidaCtx) return null;
+  if (UI.rascunhoInterv) return UI.rascunhoInterv;
+  var lado = UI.partidaCtx.ladoUsuario;
+  var t = JSON.parse(JSON.stringify(taticaDoClube(meuClube())));
+  t.titulares = idsEscalacaoPartida(lado).slice();
+  t.reservas = reservasPartida(lado).slice();
+  var restantes = 5;
+  try {
+    restantes = UI.partida.substituicoesRestantes
+      ? UI.partida.substituicoesRestantes(lado) : 5;
+  } catch (e) {}
+  UI.rascunhoInterv = { tatica: t, titularesOrig: t.titulares.slice(),
+    reservasOrig: t.reservas.slice(), restantesOrig: restantes };
+  return UI.rascunhoInterv;
+}
+function subsPendentesRascunho(r) {
+  if (!r) return 0;
+  return r.tatica.titulares.filter(function (id) {
+    return r.titularesOrig.indexOf(id) < 0;
+  }).length;
+}
+function taticaIntervOuClube(c) {
+  var r = (UI.partida && UI.partidaCtx) ? rascunhoInterv() : null;
+  return r ? r.tatica : taticaDoClube(c);
+}
+function aplicarRascunhoInterv() {
+  var r = UI.rascunhoInterv;
+  UI.rascunhoInterv = null;
+  if (!r || !UI.partida || !UI.partidaCtx) return;
+  var lado = UI.partidaCtx.ladoUsuario, c = meuClube();
+  var porId = {}; (c.elenco || []).forEach(function (j) { porId[j.id] = j; });
+  var saem = r.titularesOrig.filter(function (id) {
+    return r.tatica.titulares.indexOf(id) < 0;
+  });
+  var entram = r.tatica.titulares.filter(function (id) {
+    return r.titularesOrig.indexOf(id) < 0;
+  });
+  /* goleiro com goleiro no pareamento dos eventos */
+  function golPrimeiro(a, b) {
+    return ((porId[b] && porId[b].pos === 'G') ? 1 : 0) -
+      ((porId[a] && porId[a].pos === 'G') ? 1 : 0);
+  }
+  saem.sort(golPrimeiro); entram.sort(golPrimeiro);
+  var falhas = [];
+  saem.forEach(function (sai, i) {
+    var entra = entram[i]; if (!entra) return;
+    var res = { ok: false, erro: 'Substituição não permitida.' };
+    try { res = UI.partida.substituir(lado, sai, entra) || { ok: true }; }
+    catch (e) { res = { ok: false, erro: e.message }; }
+    if (res.ok === false) falhas.push(res.erro || 'Substituição não permitida.');
+  });
+  var t = r.tatica;
+  t.titulares = idsEscalacaoPartida(lado).slice();
+  t.reservas = reservasPartida(lado).slice();
+  gravarTatica(c.id, t);
+  aplicarTaticaNaPartida();
+  var t2 = taticaDoClube(c);
+  t2.titulares = idsEscalacaoPartida(lado).slice();
+  t2.reservas = reservasPartida(lado).slice();
+  t2.formacao = t.formacao; t2.livre = !!t.livre;
+  t2.posicoesLivres = t.posicoesLivres || null;
+  gravarTatica(c.id, t2);
+  salvarAuto();
+  if (falhas.length) toast(falhas[0]);
+  else if (saem.length) toast(saem.length === 1
+    ? 'Substituição aplicada.' : saem.length + ' substituições aplicadas.');
+}
 function energiaEmCampo(j) {
   /* Núcleo expõe [mapaLado0, mapaLado1]; tratar como mapa único fazia
      o intervalo mostrar sempre 100% (auditoria v5.3). */
@@ -17799,13 +17950,15 @@ TELAS.intervalo = function () {
   var meuLado = ctx.ladoUsuario, advLado = 1 - meuLado;
   var meu = clube(meuLado === 0 ? ctx.jogo.casa : ctx.jogo.fora);
   var adv = clube(advLado === 0 ? ctx.jogo.casa : ctx.jogo.fora);
-  var t = taticaDoClube(meu);
+  var rasc = rascunhoInterv();
+  var t = rasc ? rasc.tatica : taticaDoClube(meu);
   var porId = {}; (meu.elenco || []).forEach(function (j) { porId[j.id] = j; });
-  var titulares = idsEscalacaoPartida(meuLado);
-  var banco = reservasPartida(meuLado);
+  var titulares = rasc ? t.titulares.slice() : idsEscalacaoPartida(meuLado);
+  var banco = rasc ? t.reservas.slice() : reservasPartida(meuLado);
   var expulsos = expulsosPartida(meuLado);
   var restantes = 5;
   try { restantes = p.substituicoesRestantes ? p.substituicoesRestantes(meuLado) : 5; } catch (e) {}
+  if (rasc) restantes = Math.max(0, rasc.restantesOrig - subsPendentesRascunho(rasc));
   var placar = p.placar || [0, 0];
   var abas = '<div class="abas abas-intervalo" role="tablist" aria-label="Intervalo e intervenção">' +
     [['meu', meu.nome], ['info', 'Info Partida'], ['adv', adv.nome]].map(function (a) {
@@ -22389,9 +22542,10 @@ var ACOES = {
   },
   'instrucao': function (el) {
     var partes = String(el.getAttribute('data-id')).split(':');
-    var c = meuClube(), t = taticaDoClube(c);
+    var c = meuClube(), t = taticaIntervOuClube(c);
     t[partes[0]] = partes[1];
-    gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida(); render();
+    if (!UI.rascunhoInterv) { gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida(); }
+    render();
   },
   'salvar-tatica': function () {
     var lista = [];
@@ -22474,6 +22628,8 @@ var ACOES = {
   'voltar-intervalo': function () { ir('intervalo'); },
   'voltar-ao-jogo': function () {
     limparSelecoesEscalacao();
+    aplicarRascunhoInterv(); /* v6.1: processa tudo de uma vez aqui */
+    UI.partidaPausada = false; /* pausou p/ intervir: retoma ao voltar */
     ir('partida');
     comecarTimerPartida();
   },
@@ -22489,28 +22645,10 @@ var ACOES = {
   'sel-entra': function (el) {
     UI.selDisponivel = el.getAttribute('data-id');
     if (!UI.selEscalado) { toast('Primeiro toque no titular que vai sair.'); render(); return; }
-    var ctx = UI.partidaCtx, resultado = { ok: false, erro: 'Substituição não permitida.' };
-    try {
-      resultado = UI.partida.substituir(ctx.ladoUsuario, UI.selEscalado, UI.selDisponivel) || { ok: true };
-    } catch (e) { resultado = { ok: false, erro: e.message }; }
-    if (resultado.ok === false) toast(resultado.erro || 'Substituição não permitida.');
-    else {
-      var c = meuClube(), t = taticaDoClube(c);
-      if (UI.partida.lados && UI.partida.lados[ctx.ladoUsuario]) {
-        t.titulares = idsEscalacaoPartida(ctx.ladoUsuario);
-        t.reservas = reservasPartida(ctx.ladoUsuario);
-      } else {
-        var idxSai = t.titulares.indexOf(UI.selEscalado);
-        if (idxSai >= 0) t.titulares[idxSai] = UI.selDisponivel;
-        t.reservas = t.reservas.filter(function (id) {
-          return id !== UI.selDisponivel;
-        });
-      }
-      gravarTatica(c.id, t);
-      toast('Substituição feita.');
-    }
+    /* v6.1: mesmo caminho do arrasto — só rascunho, aplica ao voltar. */
+    var sai = UI.selEscalado, entra = UI.selDisponivel;
     UI.selEscalado = null; UI.selDisponivel = null;
-    render();
+    if (!trocarCampo(sai, entra, 'intervalo')) render();
   },
   'aba-pos': function (el) { UI.params.aba = el.getAttribute('data-id'); render(); },
   'pos-rodada-ant': function () {
@@ -23993,8 +24131,10 @@ var MUDANCAS = {
   'ordem-elenco': function (el) { UI.ordemElenco = el.value; render(); },
   'formacao': function (el) { aplicarFormacao(el.value); },
   'falso9': function (el) {
-    var c = meuClube(), t = taticaDoClube(c);
-    t.falso9 = el.checked; gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida(); render();
+    var c = meuClube(), t = taticaIntervOuClube(c);
+    t.falso9 = el.checked;
+    if (!UI.rascunhoInterv) { gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida(); }
+    render();
   },
   'velocidade': function (el) {
     UI.estado.preferencias = UI.estado.preferencias || {};
@@ -24043,8 +24183,9 @@ var MUDANCAS = {
 };
 ['capitaoId', 'batedorFaltaId', 'batedorPenaltiId', 'batedorEscanteioId', 'falso9Id'].forEach(function (campo) {
   MUDANCAS['papel-' + campo] = function (el) {
-    var c = meuClube(), t = taticaDoClube(c);
-    t[campo] = el.value; gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida();
+    var c = meuClube(), t = taticaIntervOuClube(c);
+    t[campo] = el.value;
+    if (!UI.rascunhoInterv) { gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida(); }
   };
 });
 function elementoAcao(ev, atributo) {
@@ -24060,6 +24201,14 @@ if (typeof document !== 'undefined' && document.addEventListener) {
   document.addEventListener('touchmove', function (ev) {
     if (ev.touches && ev.touches.length > 1) ev.preventDefault();
   }, { passive: false });
+  /* v6.1: autosave coalescido grava na hora ao esconder/fechar. */
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) flushSalvarAuto();
+  });
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('pagehide', flushSalvarAuto);
+    window.addEventListener('beforeunload', flushSalvarAuto);
+  }
   document.addEventListener('pointerdown', aoPointerDownCampo);
   document.addEventListener('pointermove', aoPointerMoveCampo);
   document.addEventListener('pointerup', aoPointerUpCampo);
@@ -24242,6 +24391,9 @@ var api = { UI: UI, TELAS: TELAS, ACOES: ACOES, dinheiro: dinheiro, render: rend
   linhaTempoHtml: linhaTempoHtml, infoPartidaHtml: infoPartidaHtml,
   resultadosRodadaHtml: resultadosRodadaHtml, siglaClube: siglaClube,
   aplicarAbaPartida: aplicarAbaPartida,
+  rascunhoInterv: rascunhoInterv, aplicarRascunhoInterv: aplicarRascunhoInterv,
+  subsPendentesRascunho: subsPendentesRascunho, flushSalvarAuto: flushSalvarAuto,
+  salvarAuto: salvarAuto, trocarCampo: trocarCampo, moverLivre: moverLivre,
   /* leilão/vender/renovar p/ teste (teste-leilao-acoes-ui.js) */
   validarPrecoVender: validarPrecoVender, validarRenovacao: validarRenovacao,
   venderHtml: venderHtml, renovarHtml: renovarHtml, leilaoAtivo: leilaoAtivo,
