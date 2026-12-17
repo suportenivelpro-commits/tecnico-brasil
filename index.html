@@ -147,6 +147,12 @@ input[type=text],input[type=email],input[type=password],input[type=number],input
 .abas{display:flex;gap:6px;margin:6px 0}
 .abas button{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:46px;border-radius:10px;border:1px solid #2c5740;background:#10241a;color:#cfe8d2;font-weight:700;font-size:14px;cursor:pointer;padding:6px 2px}
 .abas button.sel{background:#57b53a;color:#0c1f08}
+/* v6.2: abas de Notícias com contador (total · novas) embaixo */
+.abas-noticias button{line-height:1.15;padding:6px 2px}
+.abas-noticias button small{display:block;font-size:11px;font-weight:600;opacity:.85;white-space:nowrap}
+/* v6.2: banners da principal compactos (proposta/notícias/agência
+   empilhados comiam a tela e empurravam elenco+legenda) */
+.btn.banner-compacto{min-height:44px;padding:6px 10px;font-size:14px;margin-bottom:6px}
 /* escalação em 2 colunas */
 .duas-colunas{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}
 .duas-colunas>div{min-width:0}
@@ -763,6 +769,7 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
 .linha-elenco-topo .muted{flex:1;min-width:0}
 .ordenar-inline{flex:none;display:flex;align-items:center;gap:6px;margin:0}
 .ordenar-inline select{width:auto;min-width:128px;min-height:44px;margin:0;padding:6px 8px;font-size:14px}
+.btn.ordem-dir{min-width:44px;min-height:44px;padding:6px 0;font-size:18px;line-height:1}
 .faixa-clube .faixa-tecnico,.faixa-clube .faixa-detalhe{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .caixa-negativa{color:#ff8a8a;font-weight:800}
 .nome-time-inteiro{display:block;font-size:11px;font-weight:600;color:#a9c4ae;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
@@ -3748,6 +3755,43 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
   }
 
   /* ------------------------------------------------- Notícias */
+  /* v6.2: escopo de cada notícia p/ o filtro da tela (pedido do
+     Felipe: as importantes se perdiam no volume do mundo).
+     'minha' = decisão/agência/confiança do usuário; 'time' = clube
+     que ele treina AGORA; 'mundo' = resto. Classifica pela origem
+     real (tipo + acao.clubeId vs clube atual), então notícia antiga
+     de save anterior classifica igual sem migração, e notícia de
+     clube anterior vira 'mundo' quando ele troca de time. */
+  function escopoNoticia(estado, n) {
+    if (!n) return 'mundo';
+    var tipo = String(n.tipo || '');
+    var meuId = estado && estado.tecnico ? estado.tecnico.clubeId : null;
+    var clubeId = n.acao ? n.acao.clubeId : null;
+    if (tipo.indexOf('agencia_') === 0) return 'minha';
+    if (['proposta_recebida', 'leilao_sem_venda', 'leilao_fechado',
+         'tecnico', 'confianca_risco', 'diretor_alerta', 'mundo_v50']
+        .indexOf(tipo) >= 0) return 'minha';
+    if (tipo === 'acesso_queda')
+      return /Seu clube/.test(n.titulo || '') ? 'time' : 'mundo';
+    /* Só transferências do usuário geram estes tipos (IA×IA vira
+       transferencia_grande); acao.clubeId é o destino, não serve. */
+    if (['transferencia_chegada', 'transferencia_saida',
+         'emprestimo_chegada', 'emprestimo_saida'].indexOf(tipo) >= 0)
+      return meuId ? 'time' : 'mundo';
+    if (tipo === 'clube' && !clubeId) return 'minha'; // aviso do sistema
+    if (clubeId) return clubeId === meuId ? 'time' : 'mundo';
+    if (n.escopo === 'minha') return 'minha';
+    if (n.escopo === 'time') return meuId ? 'time' : 'mundo';
+    var tela = n.acao ? String(n.acao.tela || '') : '';
+    if (tela.indexOf('agencia') === 0 || tela === 'propostas') return 'minha';
+    return 'mundo';
+  }
+  function noticiaNoFiltro(estado, n, filtro) {
+    if (!filtro || filtro === 'todas') return true;
+    var e = escopoNoticia(estado, n);
+    if (filtro === 'importantes') return e !== 'mundo';
+    return e === filtro;
+  }
   function adicionarNoticia(estado, dados) {
     if (!estado || !dados) return null;
     if (!Array.isArray(estado.noticias)) estado.noticias = [];
@@ -3766,8 +3810,10 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
       texto: dados.texto || '',
       lida: false,
       chave: chave,
-      acao: dados.acao || null
+      acao: dados.acao || null,
+      escopo: null
     };
+    noticia.escopo = escopoNoticia(estado, noticia);
     estado.noticias.push(noticia); // cronológica: mais nova no fim
     if (estado.noticias.length > 120) estado.noticias = estado.noticias.slice(-120);
     return noticia;
@@ -3777,9 +3823,12 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     if (n) n.lida = true;
     return { ok: !!n };
   }
-  function marcarTodasNoticiasLidas(estado) {
-    (estado && estado.noticias || []).forEach(function (n) { n.lida = true; });
-    return { ok: true };
+  function marcarTodasNoticiasLidas(estado, filtro) {
+    var qtd = 0;
+    (estado && estado.noticias || []).forEach(function (n) {
+      if (!n.lida && noticiaNoFiltro(estado, n, filtro)) { n.lida = true; qtd++; }
+    });
+    return { ok: true, marcadas: qtd };
   }
   function noticiasNaoLidas(estado) {
     return (estado && estado.noticias || []).filter(function (n) { return !n.lida; }).length;
@@ -3803,17 +3852,25 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     registrarChavesExcluidas(estado, removidas);
     return { ok: true, removidas: removidas.length, noticias: removidas };
   }
-  function excluirNoticiasLidas(estado) {
+  function excluirNoticiasLidas(estado, filtro) {
     if (!estado || !Array.isArray(estado.noticias)) return { ok: false, removidas: 0, noticias: [] };
-    var removidas = estado.noticias.filter(function (n) { return n.lida; });
-    estado.noticias = estado.noticias.filter(function (n) { return !n.lida; });
+    var removidas = estado.noticias.filter(function (n) {
+      return n.lida && noticiaNoFiltro(estado, n, filtro);
+    });
+    estado.noticias = estado.noticias.filter(function (n) {
+      return removidas.indexOf(n) < 0;
+    });
     registrarChavesExcluidas(estado, removidas);
     return { ok: true, removidas: removidas.length, noticias: removidas };
   }
-  function excluirTodasNoticias(estado) {
+  function excluirTodasNoticias(estado, filtro) {
     if (!estado || !Array.isArray(estado.noticias)) return { ok: false, removidas: 0, noticias: [] };
-    var removidas = estado.noticias.slice();
-    estado.noticias = [];
+    var removidas = estado.noticias.filter(function (n) {
+      return noticiaNoFiltro(estado, n, filtro);
+    });
+    estado.noticias = estado.noticias.filter(function (n) {
+      return removidas.indexOf(n) < 0;
+    });
     registrarChavesExcluidas(estado, removidas);
     return { ok: true, removidas: removidas.length, noticias: removidas };
   }
@@ -11974,6 +12031,8 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     presentearFuncionario: presentearFuncionario,
     alternarFavoritoFuncionario: alternarFavoritoFuncionario,
     adicionarNoticia: adicionarNoticia,
+    escopoNoticia: escopoNoticia,
+    noticiaNoFiltro: noticiaNoFiltro,
     marcarNoticiaLida: marcarNoticiaLida,
     marcarTodasNoticiasLidas: marcarTodasNoticiasLidas,
     noticiasNaoLidas: noticiasNaoLidas,
@@ -12108,7 +12167,7 @@ var UI = {
   /* v6.0 agência */
   agenciaAba: 'resumo', agenciaAssinar: { anos: 2, pct: 8 },
   agenciaProposta: null,
-  ordemElenco: 'posicao', selEscalado: null, selDisponivel: null, abaIntervalo: 'meu',
+  ordemElenco: 'posicao', ordemElencoDir: null, selEscalado: null, selDisponivel: null, abaIntervalo: 'meu',
   visaoEscalacao: 'campo', selCampo: null, formacaoAberta: false,
   compSel: null, rodadaSel: null, posCompSel: null, classAba: null,
   timesPais: 'BRA', timesDivisao: 1, timesClubeId: null,
@@ -12119,7 +12178,7 @@ var UI = {
   partidaRefs: null, partidaCtx: null, ultimoDetalhe: null, resumoTemporada: null,
   confirmar: null, contraproposta: null, historico: [],
   vender: null, renovar: null, leilaoFim: null, leilaoRefs: null, leilaoStatus: '',
-  noticiasLimite: 60, funcFiltros: null, funcAba: 'lista', funcLimite: 60,
+  noticiasLimite: 60, noticiasFiltro: 'importantes', funcFiltros: null, funcAba: 'lista', funcLimite: 60,
   funcModal: null, funcConversas: {}, funcCooldowns: {}, funcEstimaDelta: {},
   /* v5.2 arquivos de save */
   savesOrigem: 'menu', savesCarregando: false, savesErro: '',
@@ -12314,9 +12373,13 @@ function rotuloLigaClube(c) {
   var liga = ligaPorId(c.liga) || ligaDoPais(pais);
   return liga ? liga.nome : nomePais(pais);
 }
-function paisLigaTexto(c) {
+function paisLigaTexto(c, curto) {
   if (!c) return '';
   var pais = c.pais || 'BRA';
+  /* v6.2: cabeçalho da principal curto p/ não truncar ("Paraguai ·
+     Campeonato Pa..."): estrangeiro mostra só o país (a liga
+     aparece no card do próximo jogo). Outros lugares: completo. */
+  if (curto && pais !== 'BRA') return bandeiraPais(pais) + ' ' + nomePais(pais);
   return bandeiraPais(pais) + ' ' + nomePais(pais) + ' · ' + rotuloLigaClube(c);
 }
 /* Clube completo: dados fixos + parte mutável do estado (elenco, caixa...) */
@@ -12920,20 +12983,49 @@ function jogadorLinha(j, opcoes) {
     '<span class="forca">' + Math.round(num(j.forca)) + '</span>' +
     (comValor ? valorColunaHtml(j) : '') + '</button>';
 }
-function ordenarElenco(elenco, ordem) {
+/* v6.2: direção da ordenação (↓ maior primeiro / ↑ menor primeiro).
+   Padrão por tipo; desempate estável sempre igual (valor maior,
+   mais novo, nome) p/ a lista não embaralhar entre renders. */
+var ORDEM_DIR_PADRAO = { posicao: 'asc', idade: 'asc', nome: 'asc', preco: 'asc' };
+function ordemDirEfetiva(tipo, dir) {
+  if (dir === 'asc' || dir === 'desc') return dir;
+  return ORDEM_DIR_PADRAO[tipo] || 'desc';
+}
+function botaoOrdemDirHtml(alvo, tipo, dir) {
+  var efetiva = ordemDirEfetiva(tipo, dir);
+  var desc = efetiva === 'desc';
+  return '<button type="button" class="btn ordem-dir" data-action="ordem-dir" ' +
+    'data-id="' + alvo + '" aria-label="Ordenando ' +
+    (desc ? 'do maior para o menor' : 'do menor para o maior') +
+    '. Toque para inverter." title="' +
+    (desc ? 'Maior primeiro' : 'Menor primeiro') + '">' +
+    (desc ? '↓' : '↑') + '</button>';
+}
+function desempateJogador(a, b) {
+  return (num(b.valor) - num(a.valor)) || (num(a.idade) - num(b.idade)) ||
+    String(a.nome).localeCompare(String(b.nome));
+}
+function ordenarElenco(elenco, ordem, dir) {
   var ordemPos = {}; (Dados.POSICOES || ['G','LD','LE','ZE','ZD','VOL','ME','MD','AE','AD','CA'])
     .forEach(function (p, i) { ordemPos[typeof p === 'string' ? p : p.sigla || p.id] = i; });
   var arr = elenco.slice();
   var chave = {
-    posicao: function (a, b) { return (ordemPos[a.pos] - ordemPos[b.pos]) || (b.forca - a.forca); },
-    forca: function (a, b) { return b.forca - a.forca; },
-    idade: function (a, b) { return a.idade - b.idade; },
-    valor: function (a, b) { return b.valor - a.valor; },
-    salario: function (a, b) { return b.salario - a.salario; },
-    energia: function (a, b) { return b.energia - a.energia; },
+    posicao: function (a, b) { return ordemPos[a.pos] - ordemPos[b.pos]; },
+    forca: function (a, b) { return num(a.forca) - num(b.forca); },
+    idade: function (a, b) { return num(a.idade) - num(b.idade); },
+    valor: function (a, b) { return num(a.valor) - num(b.valor); },
+    salario: function (a, b) { return num(a.salario) - num(b.salario); },
+    energia: function (a, b) { return num(a.energia) - num(b.energia); },
     nome: function (a, b) { return String(a.nome).localeCompare(String(b.nome)); }
   }[ordem] || null;
-  if (chave) arr.sort(chave);
+  if (chave) {
+    var sinal = ordemDirEfetiva(ordem, dir) === 'desc' ? -1 : 1;
+    arr.sort(function (a, b) {
+      return sinal * chave(a, b) ||
+        (ordem === 'posicao' ? (num(b.forca) - num(a.forca)) : 0) ||
+        desempateJogador(a, b);
+    });
+  }
   return arr;
 }
 
@@ -15171,7 +15263,7 @@ function renderNav() {
     return '<button type="button" data-action="abrir-menu" data-id="' + k + '"' +
       (ativo ? ' class="ativo" aria-current="page"' : '') +
       ' aria-label="' + MENUS[k].rotulo +
-      (selo ? ' (' + plural(naoLidas, 'notícia não lida', 'notícias não lidas') + ')' : '') + '">' +
+      (selo ? ' (' + plural(naoLidas, 'notícia importante não lida', 'notícias importantes não lidas') + ')' : '') + '">' +
       MENUS[k].icone + '<span>' + MENUS[k].rotulo + '</span>' + selo + '</button>';
   }).join('');
 }
@@ -15182,7 +15274,7 @@ function menuFolhaHtml() {
     m.icone + ' ' + m.rotulo + '</h3>' + m.itens.map(function (item) {
       var rotulo = item[1];
       if (item[0] === 'noticias' && noticiasNaoLidasQtd() > 0)
-        rotulo += ' (' + plural(noticiasNaoLidasQtd(), 'nova', 'novas') + ')';
+        rotulo += ' (' + plural(noticiasNaoLidasQtd(), 'nova importante', 'novas importantes') + ')';
       if (item[0] === 'propostas' && propostasPendentes().length)
         rotulo += ' (' + propostasPendentes().length + ')';
       var atual = UI.tela === item[0];
@@ -16110,12 +16202,16 @@ TELAS.menu = function () {
 TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 6.1</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 6.2</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     'Funciona 100% offline; com uma conta opcional, seus saves sincronizam ' +
     'na nuvem e a mesma carreira continua no navegador e no APK. ' +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v6.2 — notícias sem ruído:</b> a tela de ' +
+    'Notícias abre em <b>Importantes</b> (suas decisões, agência e ' +
+    'seu time), com abas Meu time e Todas; o selo de não lidas ' +
+    'conta só as importantes.</p>' +
     '<p class="muted"><b>v6.1 — sem travamento:</b> na intervenção você ' +
     'clica em tudo livremente (substituições, formação, instruções) e o ' +
     'jogo só aplica ao voltar para a partida; o save automático também ' +
@@ -16466,32 +16562,33 @@ TELAS.principal = function () {
       '<p class="muted">Não há mais jogos. Veja o resumo e comece o ano seguinte.</p>' +
       '<button class="btn primario bloco grande" data-action="menu-ir" data-id="fim-temporada">Resumo da temporada ▶</button></div>';
   }
-  var elenco = ordenarElenco(c.elenco || [], UI.ordemElenco);
+  var elenco = ordenarElenco(c.elenco || [], UI.ordemElenco, UI.ordemElencoDir);
   var faixa = '<div class="faixa-clube" style="background:linear-gradient(120deg,' + esc(c.cor1 || '#1e3d2a') +
     ',' + esc(c.cor2 || '#2c5740') + ')">' + escudoHtml(c, 'medio') +
     '<div class="grow"><div class="nome">' + esc(c.nome) + '</div>' +
     '<div class="faixa-tecnico">' + esc(est.tecnico.nome || 'Técnico') +
     ' · ' + fmtData(est.dataISO) + '</div>' +
-    '<div class="small faixa-liga">' + esc(paisLigaTexto(c)) + '</div></div>' +
+    '<div class="small faixa-liga">' + esc(paisLigaTexto(c, true)) + '</div></div>' +
     '<div class="right"><div class="small" style="color:#fff">Caixa</div>' +
     '<b class="' + (num(c.caixa) < 0 ? 'caixa-negativa' : '') + '">' +
     dinheiro(c.caixa) + '</b></div></div>';
   var leilao = leilaoAtivo();
   return telaHtml(faixa,
-    (leilao ? '<button class="btn dourado bloco" data-action="leilao-continuar">🔨 Leilão em andamento: ' +
+    (leilao ? '<button class="btn dourado bloco banner-compacto" data-action="leilao-continuar">🔨 Leilão em andamento: ' +
       esc(leilao.jogadorNome || 'jogador') +
       (leilao.maiorLance ? ' · maior lance ' + dinheiro(leilao.maiorLance.valor) : ' · sem lances ainda') +
       ' — toque para continuar</button>' : '') +
-    (propostas ? '<button class="btn dourado bloco" data-action="menu-ir" data-id="propostas">📩 ' +
+    (propostas ? '<button class="btn dourado bloco banner-compacto" data-action="menu-ir" data-id="propostas">📩 ' +
       plural(propostas, 'proposta recebida', 'propostas recebidas') + ' — toque para ver</button>' : '') +
     (noticiasNaoLidasQtd() > 0
-      ? '<button class="btn bloco" data-action="menu-ir" data-id="noticias">📰 ' +
-        plural(noticiasNaoLidasQtd(), 'notícia nova', 'notícias novas') + ' — toque para ler</button>' : '') +
+      ? '<button class="btn bloco banner-compacto" data-action="noticias-importantes">📰 ' +
+        plural(noticiasNaoLidasQtd(), 'notícia importante nova', 'notícias importantes novas') +
+        ' — toque para ler</button>' : '') +
     (function () {
       var r = agenciaResumo();
-      return r ? '<button class="btn bloco" data-action="menu-ir" data-id="agencia">🤝 Agência: ' +
+      return r ? '<button class="btn bloco banner-compacto" data-action="menu-ir" data-id="agencia">🤝 Agência: ' +
         plural(r.totalClientes, 'cliente', 'clientes') + ' · ' +
-        dinheiro(r.dinheiroPessoal) + ' pessoal · ' +
+        dinheiro(r.dinheiroPessoal) + ' · ' +
         dinheiro(r.comissaoMensalTotal) + '/mês</button>' : '';
     })() +
     proximoHtml +
@@ -16499,12 +16596,13 @@ TELAS.principal = function () {
     barraConf('Diretoria', c.confiancaDir) +
     barraConf('Torcida', c.confiancaTor, 'amarela') + '</div>' +
     '<div class="row linha-elenco-topo"><h2 class="grow">Elenco (' +
-    elenco.length + ')</h2><label class="ordenar-inline">Ordenar' +
+    elenco.length + ')</h2><div class="ordenar-inline"><span>Ordenar</span>' +
     '<select id="ordem-elenco" data-muda="ordem-elenco" aria-label="Ordenar elenco">' +
     [['posicao', 'Posição'], ['forca', 'Força'], ['idade', 'Idade'], ['valor', 'Valor'],
      ['salario', 'Salário'], ['energia', 'Energia'], ['nome', 'Nome']].map(function (o) {
       return '<option value="' + o[0] + '"' + (UI.ordemElenco === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
-    }).join('') + '</select></label></div>' +
+    }).join('') + '</select>' +
+    botaoOrdemDirHtml('elenco', UI.ordemElenco, UI.ordemElencoDir) + '</div></div>' +
     legendaLinhaHtml(true) +
     elenco.map(function (j) { return jogadorLinha(j, { comValor: true }); }).join(''),
     '<button class="btn primario bloco grande" data-action="continuar-calendario">' +
@@ -18966,13 +19064,15 @@ TELAS.procura = function () {
       (achados.length > mostrando.length
         ? ' · mostrando ' + fmtMilhar(mostrando.length) : '') +
       (ativos.length ? '<br><span class="small">Filtros: ' + esc(ativos.join(' · ')) + '</span>' : '') +
-      '</p><label class="campo campo-compacto ordenar-inline">Ordenar<select id="procura-ordem" data-muda="procura-ordem">' +
-      [['forca', 'Força (maior primeiro)'], ['preco', 'Preço/taxa (menor primeiro)'],
-       ['valor-desc', 'Valor (maior primeiro)'], ['valor-asc', 'Valor (menor primeiro)'],
-       ['idade', 'Idade (mais novo primeiro)']].map(function (o) {
+      '</p><div class="ordenar-inline"><span>Ordenar</span>' +
+      '<select id="procura-ordem" data-muda="procura-ordem" aria-label="Ordenar procura">' +
+      [['forca', 'Força'], ['valor', 'Valor'], ['preco', 'Preço/taxa'],
+       ['salario', 'Salário'], ['idade', 'Idade'], ['nome', 'Nome']].map(function (o) {
         return '<option value="' + o[0] + '"' +
-          ((f.ordenacao || 'forca') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
-      }).join('') + '</select></label></div>',
+          (ordenacaoProcuraTipo(f) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+      }).join('') + '</select>' +
+      botaoOrdemDirHtml('procura', ordenacaoProcuraTipo(f), f.ordenacaoDir) +
+      '</div></div>',
       (mostrando.length ? legendaLinhaHtml(true) + mostrando.map(function (item) {
         var j = item.jogador, mercado = detalheMercado(j, true);
         var clubeItem = clube(item.clubeId);
@@ -19084,13 +19184,19 @@ function lerFiltrosProcuraDom() {
     continente: val('f-continente'), idadeMin: idadeMin, idadeMax: idadeMax,
     estrela: marcado('f-estrela'), topMundial: marcado('f-topMundial'),
     aVenda: marcado('f-aVenda'), emprestimo: marcado('f-emprestimo'),
-    ordenacao: (UI.procura && UI.procura.ordenacao) || 'forca' };
+    ordenacao: (UI.procura && UI.procura.ordenacao) || 'forca',
+    ordenacaoDir: (UI.procura && UI.procura.ordenacaoDir) || null };
   return '';
 }
 function ladoPosicao(pos) {
   if (['LD', 'ZD', 'MD', 'AD'].indexOf(pos) >= 0) return 'D';
   if (['LE', 'ZE', 'ME', 'AE'].indexOf(pos) >= 0) return 'E';
   return 'C';
+}
+function ordenacaoProcuraTipo(f) {
+  var t = (f && f.ordenacao) || 'forca';
+  if (t === 'valor-desc' || t === 'valor-asc') return 'valor';
+  return t;
 }
 function buscarJogadores(f) {
   f = f || filtrosPadrao();
@@ -19139,21 +19245,29 @@ function buscarJogadores(f) {
         continente: mut.continente || continentePais(paisClube) });
     });
   }
-  var ordenadores = {
-    'forca': function (a, b) { return num(b.jogador.forca) - num(a.jogador.forca) || num(b.jogador.valor) - num(a.jogador.valor); },
-    'preco': function (a, b) {
-      function preco(item) {
-        return estaAVenda(item.jogador) ? precoPedidoVenda(item.jogador)
-          : estaParaEmprestimo(item.jogador) ? taxaSugeridaEmprestimo(item.jogador)
-          : num(item.jogador.valor);
-      }
-      return preco(a) - preco(b) || num(b.jogador.forca) - num(a.jogador.forca);
-    },
-    'valor-desc': function (a, b) { return num(b.jogador.valor) - num(a.jogador.valor); },
-    'valor-asc': function (a, b) { return num(a.jogador.valor) - num(b.jogador.valor); },
-    'idade': function (a, b) { return num(a.jogador.idade) - num(b.jogador.idade) || num(b.jogador.forca) - num(a.jogador.forca); }
+  function precoItem(item) {
+    return estaAVenda(item.jogador) ? precoPedidoVenda(item.jogador)
+      : estaParaEmprestimo(item.jogador) ? taxaSugeridaEmprestimo(item.jogador)
+      : num(item.jogador.valor);
+  }
+  var chavesProcura = {
+    'forca': function (a, b) { return num(a.jogador.forca) - num(b.jogador.forca); },
+    'preco': function (a, b) { return precoItem(a) - precoItem(b); },
+    'valor': function (a, b) { return num(a.jogador.valor) - num(b.jogador.valor); },
+    'salario': function (a, b) { return num(a.jogador.salario) - num(b.jogador.salario); },
+    'idade': function (a, b) { return num(a.jogador.idade) - num(b.jogador.idade); },
+    'nome': function (a, b) {
+      return String(a.jogador.nome).localeCompare(String(b.jogador.nome));
+    }
   };
-  achados.sort(ordenadores[f.ordenacao] || ordenadores.forca);
+  var tipoOrd = ordenacaoProcuraTipo(f);
+  var dirOrd = f.ordenacaoDir ||
+    (f.ordenacao === 'valor-asc' ? 'asc' : f.ordenacao === 'valor-desc' ? 'desc' : null);
+  var sinalOrd = ordemDirEfetiva(tipoOrd, dirOrd) === 'desc' ? -1 : 1;
+  var chaveOrd = chavesProcura[tipoOrd] || chavesProcura.forca;
+  achados.sort(function (a, b) {
+    return sinalOrd * chaveOrd(a, b) || desempateJogador(a.jogador, b.jogador);
+  });
   return achados;
 }
 /* transferência com verificação: usa o núcleo; só executa manualmente se
@@ -19912,16 +20026,34 @@ function listaNoticias() {
     return String(ib == null ? '' : ib).localeCompare(String(ia == null ? '' : ia));
   });
 }
-function noticiasNaoLidasQtd() {
-  if (!UI.estado) return 0;
+/* v6.2: filtro de notícias (pedido do Felipe — as importantes se
+   perdiam no volume do mundo). Abas: Importantes (minhas + meu
+   time, abre nela) · Meu time · Todas. O selo do menu e o botão da
+   principal contam só as importantes, não o ruído do mundo. */
+var NOTICIAS_FILTROS = [
+  ['importantes', 'Importantes'], ['time', 'Meu time'], ['todas', 'Todas']
+];
+function noticiasFiltroAtual() {
+  var f = UI.noticiasFiltro;
+  return NOTICIAS_FILTROS.some(function (x) { return x[0] === f; })
+    ? f : 'importantes';
+}
+function noticiaNoFiltroUI(n, filtro) {
   try {
-    if (typeof Nucleo.noticiasNaoLidas === 'function') {
-      var r = Nucleo.noticiasNaoLidas(UI.estado);
-      if (Array.isArray(r)) return r.length;
-      if (r != null && isFinite(Number(r))) return Math.max(0, Math.round(Number(r)));
-    }
+    if (typeof Nucleo.noticiaNoFiltro === 'function')
+      return Nucleo.noticiaNoFiltro(UI.estado, n, filtro);
   } catch (e) {}
-  return listaNoticias().filter(function (n) { return n && !n.lida; }).length;
+  return true; // sem a API, nunca some notícia
+}
+function noticiasDoFiltro(filtro) {
+  return listaNoticias().filter(function (n) {
+    return n && noticiaNoFiltroUI(n, filtro);
+  });
+}
+function noticiasNaoLidasQtd(filtro) {
+  if (!UI.estado) return 0;
+  return noticiasDoFiltro(filtro || 'importantes')
+    .filter(function (n) { return !n.lida; }).length;
 }
 function marcarNoticiaLidaLocal(noticia) {
   if (!noticia) return;
@@ -19967,21 +20099,23 @@ function removerMensagensGemeas(noticiasRemovidas) {
     return !noticiasRemovidas.some(function (n) { return mensagemDuplicaNoticia(m, n); });
   });
 }
-function excluirNoticiasUI(modo, id) {
+function excluirNoticiasUI(modo, id, filtro) {
   var r = null;
   try {
     if (modo === 'uma' && typeof Nucleo.excluirNoticia === 'function')
       r = Nucleo.excluirNoticia(UI.estado, id);
     else if (modo === 'lidas' && typeof Nucleo.excluirNoticiasLidas === 'function')
-      r = Nucleo.excluirNoticiasLidas(UI.estado);
+      r = Nucleo.excluirNoticiasLidas(UI.estado, filtro);
     else if (modo === 'todas' && typeof Nucleo.excluirTodasNoticias === 'function')
-      r = Nucleo.excluirTodasNoticias(UI.estado);
+      r = Nucleo.excluirTodasNoticias(UI.estado, filtro);
   } catch (e) { r = null; }
   if (!r) { // fallback local, registrando chaves p/ não ressuscitar
     var todas = (UI.estado && UI.estado.noticias) || [];
     var removidas = modo === 'uma'
       ? todas.filter(function (n) { return String(n.id) === String(id); })
-      : modo === 'lidas' ? todas.filter(function (n) { return n.lida; }) : todas.slice();
+      : todas.filter(function (n) {
+          return noticiaNoFiltroUI(n, filtro) && (modo !== 'lidas' || n.lida);
+        });
     UI.estado.noticias = todas.filter(function (n) { return removidas.indexOf(n) < 0; });
     if (!Array.isArray(UI.estado.noticiasExcluidasChaves)) UI.estado.noticiasExcluidasChaves = [];
     removidas.forEach(function (n) {
@@ -20102,23 +20236,52 @@ function navegarAcaoNoticia(acao) {
   return true;
 }
 TELAS.noticias = function () {
-  var lista = listaNoticias();
-  var naoLidas = noticiasNaoLidasQtd();
-  var propostas = propostasPendentes().length;
+  var filtro = noticiasFiltroAtual();
+  var lista = noticiasDoFiltro(filtro);
+  var naoLidas = lista.filter(function (n) { return !n.lida; }).length;
+  var lidasQtd = lista.length - naoLidas;
   var limite = Math.max(60, num(UI.noticiasLimite, 60));
   var mostrando = lista.slice(0, limite);
-  var antigas = mensagensSemDuplicarNoticias();
-  var lidasQtd = lista.filter(function (n) { return n && n.lida; }).length;
+  /* Mensagens antigas só na aba Todas (nas outras viraria ruído). */
+  var antigas = filtro === 'todas' ? mensagensSemDuplicarNoticias() : [];
+  var rotuloFiltro = NOTICIAS_FILTROS.filter(function (x) {
+    return x[0] === filtro;
+  })[0][1];
+  var abas = '<div class="abas abas-noticias" role="tablist" ' +
+    'aria-label="Filtrar notícias">' + NOTICIAS_FILTROS.map(function (x) {
+      var doFiltro = noticiasDoFiltro(x[0]);
+      var novas = doFiltro.filter(function (n) { return !n.lida; }).length;
+      return '<button type="button" role="tab" data-action="noticias-filtro" ' +
+        'data-id="' + x[0] + '"' +
+        (x[0] === filtro ? ' class="sel" aria-selected="true"' : ' aria-selected="false"') +
+        ' aria-label="' + x[1] + ': ' + plural(doFiltro.length, 'notícia', 'notícias') +
+        (novas ? ', ' + plural(novas, 'nova', 'novas') : '') + '">' +
+        x[1] + '<small>' + fmtMilhar(doFiltro.length) +
+        (novas ? ' · ' + fmtMilhar(novas) + ' novas' : '') + '</small></button>';
+    }).join('') + '</div>';
+  /* Sem banner de proposta aqui: ela já aparece na tela principal
+     (observação do Felipe); a notícia da proposta fica como registro
+     em Importantes. */
   var corpo = '';
-  if (propostas)
-    corpo += '<button class="btn dourado bloco" data-action="menu-ir" data-id="propostas">📩 ' +
-      plural(propostas, 'proposta esperando', 'propostas esperando') +
-      ' sua decisão — toque para ver</button>';
   if (!lista.length) {
-    corpo += '<div class="card"><b>Nenhuma notícia ainda.</b>' +
-      '<p class="muted">Quando algo acontecer no clube — mercado, diretoria, ' +
-      'contratos, comissão técnica — a notícia aparece aqui e fica salva para ' +
-      'você reler. Toque numa notícia para ir direto à tela do assunto.</p></div>';
+    var vazio = filtro === 'time' && !meuClubeId()
+      ? '<b>Você está sem clube.</b><p class="muted">Como só agente, ' +
+        'suas notícias ficam em <b>Importantes</b> (agência e clientes). ' +
+        'Quando assumir um clube, as notícias dele aparecem aqui.</p>'
+      : filtro === 'importantes'
+        ? '<b>Nenhuma notícia importante ainda.</b><p class="muted">' +
+          'Propostas esperando sua decisão, notícias da sua agência e ' +
+          'do seu time aparecem aqui, sem o ruído do mundo. O resto ' +
+          'está na aba <b>Todas</b>.</p>'
+        : filtro === 'time'
+          ? '<b>Nenhuma notícia do seu time ainda.</b><p class="muted">' +
+            'Lesões, resultados, contratos, finanças e funcionários do ' +
+            'clube que você treina aparecem aqui.</p>'
+          : '<b>Nenhuma notícia ainda.</b><p class="muted">Quando algo ' +
+            'acontecer — mercado, diretoria, contratos, comissão ' +
+            'técnica — a notícia aparece aqui e fica salva para você ' +
+            'reler. Toque numa notícia para ir direto à tela do assunto.</p>';
+    corpo += '<div class="card">' + vazio + '</div>';
   } else {
     corpo += mostrando.map(function (n) {
       if (!n) return '';
@@ -20149,19 +20312,20 @@ TELAS.noticias = function () {
         return '<p class="small">' + (m && m.dataISO ? esc(fmtData(m.dataISO)) + ' · ' : '') +
           esc(textoComDatasBR((m && (m.texto || m.mensagem)) || m)) + '</p>';
       }).join('') + '</div>';
+  var escopo = filtro === 'todas' ? '' : ' em ' + rotuloFiltro;
   return telaHtml(tituloTela('Notícias', 'voltar-historico') +
     '<p class="muted">' + (lista.length
-      ? plural(lista.length, 'notícia', 'notícias') +
+      ? plural(lista.length, 'notícia', 'notícias') + escopo +
         (naoLidas ? ' · <b>' + plural(naoLidas, 'nova', 'novas') + '</b>' : ' · tudo lido')
-      : 'Caixa de entrada do clube') + '</p>',
+      : 'Caixa de entrada' + escopo) + '</p>' + abas,
     corpo,
     '<button class="btn bloco" data-action="noticias-marcar-todas"' +
-    (naoLidas ? '' : ' disabled') + '>Marcar todas como lidas</button>' +
+    (naoLidas ? '' : ' disabled') + '>Marcar como lidas' + escopo + '</button>' +
     '<div class="grid-2">' +
     '<button class="btn fantasma" data-action="noticias-excluir-lidas"' +
-    (lidasQtd ? '' : ' disabled') + '>Excluir lidas</button>' +
+    (lidasQtd ? '' : ' disabled') + '>Excluir lidas' + escopo + '</button>' +
     '<button class="btn perigo" data-action="noticias-excluir-todas"' +
-    (lista.length ? '' : ' disabled') + '>Excluir todas</button></div>');
+    (lista.length ? '' : ' disabled') + '>Excluir todas' + escopo + '</button></div>');
 };
 
 /* ---- funcionários: catálogos com fallback local ---- */
@@ -23777,18 +23941,40 @@ var ACOES = {
     salvarAuto();
     if (!navegarAcaoNoticia(noticia.acao)) render();
   },
+  'ordem-dir': function (el) {
+    var alvo = el.getAttribute('data-id');
+    if (alvo === 'procura') {
+      if (!UI.procura) UI.procura = filtrosPadrao();
+      var atualP = ordemDirEfetiva(ordenacaoProcuraTipo(UI.procura),
+        UI.procura.ordenacaoDir);
+      UI.procura.ordenacaoDir = atualP === 'desc' ? 'asc' : 'desc';
+      UI.procuraLimite = 100;
+    } else {
+      var atualE = ordemDirEfetiva(UI.ordemElenco, UI.ordemElencoDir);
+      UI.ordemElencoDir = atualE === 'desc' ? 'asc' : 'desc';
+    }
+    render();
+  },
+  'noticias-importantes': function () {
+    UI.noticiasFiltro = 'importantes'; UI.noticiasLimite = 60;
+    ir('noticias');
+  },
+  'noticias-filtro': function (el) {
+    UI.noticiasFiltro = el.getAttribute('data-id');
+    UI.noticiasLimite = 60;
+    render(); // só troca a lista: sem salvar/processar pesado (v6.1)
+  },
   'noticias-marcar-todas': function () {
-    var feita = false;
+    var filtro = noticiasFiltroAtual();
     try {
-      if (typeof Nucleo.marcarTodasNoticiasLidas === 'function') {
-        Nucleo.marcarTodasNoticiasLidas(UI.estado);
-        feita = true;
-      }
+      if (typeof Nucleo.marcarTodasNoticiasLidas === 'function')
+        Nucleo.marcarTodasNoticiasLidas(UI.estado, filtro);
     } catch (e) {}
-    if (!feita) listaNoticias().forEach(function (n) { if (n) n.lida = true; });
-    else listaNoticias().forEach(function (n) { if (n) n.lida = true; });
+    noticiasDoFiltro(filtro).forEach(function (n) { n.lida = true; });
     salvarAuto(); render();
-    toast('Todas as notícias marcadas como lidas.');
+    toast(filtro === 'todas'
+      ? 'Todas as notícias marcadas como lidas.'
+      : 'Notícias marcadas como lidas neste filtro.');
   },
   'noticias-mais': function () {
     UI.noticiasLimite = num(UI.noticiasLimite, 60) + 60; render();
@@ -23800,23 +23986,28 @@ var ACOES = {
       function () { excluirNoticiasUI('uma', idNot); }, 'Excluir');
   },
   'noticias-excluir-lidas': function () {
-    var qtd = listaNoticias().filter(function (n) { return n && n.lida; }).length;
-    if (!qtd) { toast('Nenhuma notícia lida para excluir.'); return; }
+    var filtro = noticiasFiltroAtual();
+    var qtd = noticiasDoFiltro(filtro)
+      .filter(function (n) { return n.lida; }).length;
+    if (!qtd) { toast('Nenhuma notícia lida para excluir neste filtro.'); return; }
     pedirConfirmacao('Excluir notícias lidas',
       'Excluir ' + plural(qtd, 'notícia lida', 'notícias lidas') +
-      '? As não lidas ficam. Sem desfazer.',
-      function () { excluirNoticiasUI('lidas'); }, 'Excluir lidas');
+      (filtro === 'todas' ? '' : ' deste filtro') +
+      '? As não lidas e as de outros filtros ficam. Sem desfazer.',
+      function () { excluirNoticiasUI('lidas', null, filtro); }, 'Excluir lidas');
   },
   'noticias-excluir-todas': function () {
-    var qtd = listaNoticias().length;
-    if (!qtd) { toast('Nenhuma notícia para excluir.'); return; }
-    pedirConfirmacao('Excluir todas as notícias',
+    var filtro = noticiasFiltroAtual();
+    var qtd = noticiasDoFiltro(filtro).length;
+    if (!qtd) { toast('Nenhuma notícia para excluir neste filtro.'); return; }
+    pedirConfirmacao('Excluir notícias',
       'Excluir ' + plural(qtd, 'notícia', 'notícias') +
-      ', lidas e novas? As mensagens anteriores do mesmo assunto saem ' +
-      'junto (para não duplicar); mensagens de outros assuntos ficam. ' +
+      (filtro === 'todas' ? '' : ' deste filtro') +
+      ', lidas e novas? As de outros filtros ficam. As mensagens ' +
+      'anteriores do mesmo assunto saem junto (para não duplicar). ' +
       'Sem desfazer.',
-      function () { excluirNoticiasUI('todas'); }, 'Excluir todas', null,
-      { perigo: true });
+      function () { excluirNoticiasUI('todas', null, filtro); },
+      'Excluir', null, { perigo: true });
   },
   'funcionarios': function () { ir('funcionarios'); },
   'encontrar-funcionarios': function (el) {
@@ -24128,7 +24319,9 @@ var MUDANCAS = {
     }
     render();
   },
-  'ordem-elenco': function (el) { UI.ordemElenco = el.value; render(); },
+  'ordem-elenco': function (el) {
+    UI.ordemElenco = el.value; UI.ordemElencoDir = null; render();
+  },
   'formacao': function (el) { aplicarFormacao(el.value); },
   'falso9': function (el) {
     var c = meuClube(), t = taticaIntervOuClube(c);
@@ -24152,7 +24345,8 @@ var MUDANCAS = {
   'rodada-sel': function (el) { UI.rodadaSel = num(el.value); render(); },
   'procura-ordem': function (el) {
     if (!UI.procura) UI.procura = filtrosPadrao();
-    UI.procura.ordenacao = el.value; UI.procuraLimite = 100; render();
+    UI.procura.ordenacao = el.value; UI.procura.ordenacaoDir = null;
+    UI.procuraLimite = 100; render();
   },
   'times-pais': function (el) {
     UI.timesPais = el.value; UI.timesDivisao = 1; UI.timesClubeId = null; render();
