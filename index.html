@@ -699,8 +699,6 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
 .topo-campo h1{font-size:19px;margin:0;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .topo-campo-jogo{margin:0;font-size:11.5px;color:#a9c4ae;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .btn-voltar-compacto{flex:none;width:44px;height:44px;min-height:44px;padding:0;font-size:18px}
-.formacao-compacta{flex:none;display:block;margin:0}
-.formacao-compacta select{width:98px;min-height:44px;height:44px;margin:0;padding:6px 8px;font-size:15px}
 .alternador-visao{margin:4px 0 0}
 .alternador-visao .btn{min-height:44px;height:44px;padding:6px 4px}
 .instrucao-campo{margin:2px 2px 4px;font-size:11.5px;line-height:1.3;color:#a9c4ae;
@@ -825,6 +823,37 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
 .secao-titulo{margin:14px 0 4px;color:#ffd94d}
 .selo-save.nuvem{background:#0f2a3a;border-color:#3a7bd5;color:#bfe0ff}
 .conta-form .campo input{font-size:16px}
+
+/* v5.6 — seletor de formação próprio (13 esquemas): botão compacto
+   com a formação atual no lugar do <select> nativo (que ocupava
+   quase a tela no web) + modal em grade de 2 colunas. A caixa cabe
+   na altura (max-height do .modal .caixa) e só a grade rola por
+   dentro quando a tela é baixa; Cancelar sempre visível no rodapé.
+   Botão na mesma altura dos pares (44px) na escalação/intervenção. */
+.formacao-botao{flex:none;width:104px;min-height:44px;height:44px;margin:0;
+  padding:6px 8px;font-size:15px;font-weight:800;white-space:nowrap}
+.acoes-intervalo .formacao-botao{flex:none;width:104px}
+.caixa-formacao{display:flex;flex-direction:column;overflow:hidden}
+.caixa-formacao h2{margin:0 0 4px}
+.caixa-formacao p{margin:0 0 10px}
+.formacao-lista{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;
+  overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:2px}
+.formacao-opcao{min-height:48px;height:48px;margin:0;padding:6px 8px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+.formacao-nome{font-size:16px;font-weight:800;line-height:1.15;white-space:nowrap}
+.formacao-desc{font-size:10.5px;line-height:1.15;color:#a9c4ae;white-space:nowrap;
+  max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.formacao-opcao.primario .formacao-desc{color:#243d12}
+.formacao-cancelar{flex:none;min-height:48px;margin:10px 0 0}
+@media (max-width:340px){
+  .formacao-botao{width:96px;font-size:14px}
+  .acoes-intervalo .formacao-botao{width:96px}
+  .formacao-desc{font-size:10px}
+}
+/* v5.6 formação livre: gramado destacado enquanto o titular é
+   arrastado sobre um ponto livre (soltar fixa ali). */
+.gramado.alvo-valido{outline:3px solid #57b53a;outline-offset:-3px}
 
 </style>
 </head>
@@ -1201,6 +1230,11 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
 
   /* ---------------------------------------------------------- Formações */
   // Cada slot: {funcao: GOL/LAT/ZAG/VOL/MEI/ATA, posicoesAceitas[], lado: D/E/C}
+  // v5.6 (pedido do Felipe 17/12: "tá faltando formação, 3-4-3 etc"):
+  // 13 esquemas clássicos. A ORDEM das chaves é a ordem do seletor na
+  // tela: linha de 4 primeiro, depois 3 zagueiros, depois linha de 5.
+  // Alas (3-4-3/3-5-2/3-4-2-1) são MEI que aceita lateral do lado;
+  // meias centrais aceitam VOL/MD/ME conforme o desenho de cada esquema.
   function slot(funcao, aceitas, lado) { return { funcao: funcao, posicoesAceitas: aceitas, lado: lado }; }
   var FORMACOES = {
     '4-4-2': [slot('GOL', ['G'], 'C'), slot('LAT', ['LD'], 'D'), slot('ZAG', ['ZD'], 'D'),
@@ -1215,18 +1249,62 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
       slot('ZAG', ['ZE'], 'E'), slot('LAT', ['LE'], 'E'), slot('VOL', ['VOL'], 'D'),
       slot('VOL', ['VOL'], 'E'), slot('MEI', ['MD'], 'D'), slot('MEI', ['MD', 'ME'], 'C'),
       slot('MEI', ['ME'], 'E'), slot('ATA', ['CA'], 'C')],
-    '3-5-2': [slot('GOL', ['G'], 'C'), slot('ZAG', ['ZD'], 'D'), slot('ZAG', ['ZD', 'ZE'], 'C'),
-      slot('ZAG', ['ZE'], 'E'), slot('MEI', ['MD', 'LD'], 'D'), slot('VOL', ['VOL'], 'D'),
-      slot('MEI', ['MD', 'ME'], 'C'), slot('VOL', ['VOL'], 'E'), slot('MEI', ['ME', 'LE'], 'E'),
-      slot('ATA', ['CA', 'AD'], 'D'), slot('ATA', ['CA', 'AE'], 'E')],
+    /* 4-1-4-1: um volante à frente da zaga + linha de 4 meias. */
+    '4-1-4-1': [slot('GOL', ['G'], 'C'), slot('LAT', ['LD'], 'D'), slot('ZAG', ['ZD'], 'D'),
+      slot('ZAG', ['ZE'], 'E'), slot('LAT', ['LE'], 'E'), slot('VOL', ['VOL'], 'C'),
+      slot('MEI', ['MD'], 'D'), slot('MEI', ['MD', 'ME', 'VOL'], 'D'),
+      slot('MEI', ['ME', 'MD', 'VOL'], 'E'), slot('MEI', ['ME'], 'E'),
+      slot('ATA', ['CA'], 'C')],
+    /* 4-2-2-2: o "quadrado" — 2 volantes, 2 meias por dentro, 2 atacantes. */
+    '4-2-2-2': [slot('GOL', ['G'], 'C'), slot('LAT', ['LD'], 'D'), slot('ZAG', ['ZD'], 'D'),
+      slot('ZAG', ['ZE'], 'E'), slot('LAT', ['LE'], 'E'), slot('VOL', ['VOL'], 'D'),
+      slot('VOL', ['VOL'], 'E'), slot('MEI', ['MD', 'ME'], 'D'),
+      slot('MEI', ['ME', 'MD'], 'E'), slot('ATA', ['CA', 'AD'], 'D'),
+      slot('ATA', ['CA', 'AE'], 'E')],
+    /* 4-3-1-2: o "losango" — volante, 2 meias dos lados, meia central
+       atrás da dupla de ataque. */
+    '4-3-1-2': [slot('GOL', ['G'], 'C'), slot('LAT', ['LD'], 'D'), slot('ZAG', ['ZD'], 'D'),
+      slot('ZAG', ['ZE'], 'E'), slot('LAT', ['LE'], 'E'), slot('VOL', ['VOL'], 'C'),
+      slot('MEI', ['MD', 'VOL'], 'D'), slot('MEI', ['ME', 'VOL'], 'E'),
+      slot('MEI', ['MD', 'ME'], 'C'), slot('ATA', ['CA', 'AD'], 'D'),
+      slot('ATA', ['CA', 'AE'], 'E')],
+    /* 4-4-1-1: linha de 4 no meio + segundo atacante (meia que aceita
+       CA) atrás do centroavante. */
+    '4-4-1-1': [slot('GOL', ['G'], 'C'), slot('LAT', ['LD'], 'D'), slot('ZAG', ['ZD'], 'D'),
+      slot('ZAG', ['ZE'], 'E'), slot('LAT', ['LE'], 'E'), slot('MEI', ['MD'], 'D'),
+      slot('VOL', ['VOL'], 'D'), slot('VOL', ['VOL'], 'E'), slot('MEI', ['ME'], 'E'),
+      slot('MEI', ['MD', 'ME', 'CA'], 'C'), slot('ATA', ['CA'], 'C')],
     '4-5-1': [slot('GOL', ['G'], 'C'), slot('LAT', ['LD'], 'D'), slot('ZAG', ['ZD'], 'D'),
       slot('ZAG', ['ZE'], 'E'), slot('LAT', ['LE'], 'E'), slot('MEI', ['MD'], 'D'),
       slot('VOL', ['VOL'], 'D'), slot('MEI', ['MD', 'ME'], 'C'), slot('VOL', ['VOL'], 'E'),
       slot('MEI', ['ME'], 'E'), slot('ATA', ['CA'], 'C')],
+    /* 3-4-3: 3 zagueiros, alas + 2 volantes, trio de ataque. */
+    '3-4-3': [slot('GOL', ['G'], 'C'), slot('ZAG', ['ZD'], 'D'),
+      slot('ZAG', ['ZD', 'ZE'], 'C'), slot('ZAG', ['ZE'], 'E'),
+      slot('MEI', ['MD', 'LD'], 'D'), slot('VOL', ['VOL'], 'D'),
+      slot('VOL', ['VOL'], 'E'), slot('MEI', ['ME', 'LE'], 'E'),
+      slot('ATA', ['AD'], 'D'), slot('ATA', ['CA'], 'C'), slot('ATA', ['AE'], 'E')],
+    '3-5-2': [slot('GOL', ['G'], 'C'), slot('ZAG', ['ZD'], 'D'), slot('ZAG', ['ZD', 'ZE'], 'C'),
+      slot('ZAG', ['ZE'], 'E'), slot('MEI', ['MD', 'LD'], 'D'), slot('VOL', ['VOL'], 'D'),
+      slot('MEI', ['MD', 'ME'], 'C'), slot('VOL', ['VOL'], 'E'), slot('MEI', ['ME', 'LE'], 'E'),
+      slot('ATA', ['CA', 'AD'], 'D'), slot('ATA', ['CA', 'AE'], 'E')],
+    /* 3-4-2-1: 3 zagueiros, alas + 2 volantes, 2 meias-atacantes
+       (aceitam ponta do lado) atrás do centroavante. */
+    '3-4-2-1': [slot('GOL', ['G'], 'C'), slot('ZAG', ['ZD'], 'D'),
+      slot('ZAG', ['ZD', 'ZE'], 'C'), slot('ZAG', ['ZE'], 'E'),
+      slot('MEI', ['MD', 'LD'], 'D'), slot('VOL', ['VOL'], 'D'),
+      slot('VOL', ['VOL'], 'E'), slot('MEI', ['ME', 'LE'], 'E'),
+      slot('MEI', ['MD', 'AD'], 'D'), slot('MEI', ['ME', 'AE'], 'E'),
+      slot('ATA', ['CA'], 'C')],
     '5-3-2': [slot('GOL', ['G'], 'C'), slot('LAT', ['LD'], 'D'), slot('ZAG', ['ZD'], 'D'),
       slot('ZAG', ['ZD', 'ZE'], 'C'), slot('ZAG', ['ZE'], 'E'), slot('LAT', ['LE'], 'E'),
       slot('MEI', ['MD', 'VOL'], 'D'), slot('VOL', ['VOL'], 'C'), slot('MEI', ['ME', 'VOL'], 'E'),
-      slot('ATA', ['CA', 'AD'], 'D'), slot('ATA', ['CA', 'AE'], 'E')]
+      slot('ATA', ['CA', 'AD'], 'D'), slot('ATA', ['CA', 'AE'], 'E')],
+    /* 5-4-1: linha de 5 + 4 no meio, centroavante isolado (retranca). */
+    '5-4-1': [slot('GOL', ['G'], 'C'), slot('LAT', ['LD'], 'D'), slot('ZAG', ['ZD'], 'D'),
+      slot('ZAG', ['ZD', 'ZE'], 'C'), slot('ZAG', ['ZE'], 'E'), slot('LAT', ['LE'], 'E'),
+      slot('MEI', ['MD'], 'D'), slot('VOL', ['VOL'], 'D'), slot('VOL', ['VOL'], 'E'),
+      slot('MEI', ['ME'], 'E'), slot('ATA', ['CA'], 'C')]
   };
 
   /* ---------------------------------------------------------- Estaduais */
@@ -2199,14 +2277,36 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     ZAG: ['mar', 'cab', 'des'], VOL: ['mar', 'des', 'arm'],
     MEI: ['arm', 'dri', 'cru', 'vel'], ATA: ['fin', 'vel', 'cab', 'dri']
   };
+  /* v5.6: 13 formações (mesma ordem/funções de dados.js FORMACOES;
+     este é o fallback quando dados.js não traz o esquema). Alas dos
+     esquemas de 3 zagueiros são MEI, igual ao desenho de dados.js. */
   var FORMACOES_PADRAO = {
     '4-4-2': ['GOL', 'LAT', 'ZAG', 'ZAG', 'LAT', 'MEI', 'VOL', 'VOL', 'MEI', 'ATA', 'ATA'],
     '4-3-3': ['GOL', 'LAT', 'ZAG', 'ZAG', 'LAT', 'VOL', 'MEI', 'MEI', 'ATA', 'ATA', 'ATA'],
     '4-2-3-1': ['GOL', 'LAT', 'ZAG', 'ZAG', 'LAT', 'VOL', 'VOL', 'MEI', 'MEI', 'MEI', 'ATA'],
-    '3-5-2': ['GOL', 'ZAG', 'ZAG', 'ZAG', 'LAT', 'VOL', 'MEI', 'MEI', 'LAT', 'ATA', 'ATA'],
+    '4-1-4-1': ['GOL', 'LAT', 'ZAG', 'ZAG', 'LAT', 'VOL', 'MEI', 'MEI', 'MEI', 'MEI', 'ATA'],
+    '4-2-2-2': ['GOL', 'LAT', 'ZAG', 'ZAG', 'LAT', 'VOL', 'VOL', 'MEI', 'MEI', 'ATA', 'ATA'],
+    '4-3-1-2': ['GOL', 'LAT', 'ZAG', 'ZAG', 'LAT', 'VOL', 'MEI', 'MEI', 'MEI', 'ATA', 'ATA'],
+    '4-4-1-1': ['GOL', 'LAT', 'ZAG', 'ZAG', 'LAT', 'MEI', 'VOL', 'VOL', 'MEI', 'MEI', 'ATA'],
     '4-5-1': ['GOL', 'LAT', 'ZAG', 'ZAG', 'LAT', 'MEI', 'VOL', 'MEI', 'VOL', 'MEI', 'ATA'],
-    '5-3-2': ['GOL', 'LAT', 'ZAG', 'ZAG', 'ZAG', 'LAT', 'VOL', 'MEI', 'MEI', 'ATA', 'ATA']
+    '3-4-3': ['GOL', 'ZAG', 'ZAG', 'ZAG', 'MEI', 'VOL', 'VOL', 'MEI', 'ATA', 'ATA', 'ATA'],
+    '3-5-2': ['GOL', 'ZAG', 'ZAG', 'ZAG', 'MEI', 'VOL', 'MEI', 'VOL', 'MEI', 'ATA', 'ATA'],
+    '3-4-2-1': ['GOL', 'ZAG', 'ZAG', 'ZAG', 'MEI', 'VOL', 'VOL', 'MEI', 'MEI', 'MEI', 'ATA'],
+    '5-3-2': ['GOL', 'LAT', 'ZAG', 'ZAG', 'ZAG', 'LAT', 'VOL', 'MEI', 'MEI', 'ATA', 'ATA'],
+    '5-4-1': ['GOL', 'LAT', 'ZAG', 'ZAG', 'ZAG', 'LAT', 'MEI', 'VOL', 'VOL', 'MEI', 'ATA']
   };
+  /* Desenho do esquema (v5.6): quantos defendem/meio/atacam. É o que
+     faz 3-4-3 atacar mais (e se expor) e 5-4-1 fechar a casinha no
+     lambda, além do encaixe de cada jogador no slot. 4-4-2 é o zero. */
+  function desenhoFormacao(nome) {
+    var slots = slotsFormacao(nome), d = { def: 0, mei: 0, ata: 0 };
+    slots.forEach(function (s) {
+      if (s.funcao === 'LAT' || s.funcao === 'ZAG') d.def++;
+      else if (s.funcao === 'VOL' || s.funcao === 'MEI') d.mei++;
+      else if (s.funcao === 'ATA') d.ata++;
+    });
+    return d;
+  }
   var ACEITAS_FUNCAO = {
     GOL: ['G'], LAT: ['LD', 'LE'], ZAG: ['ZD', 'ZE'], VOL: ['VOL'],
     MEI: ['ME', 'MD', 'VOL'], ATA: ['CA', 'AE', 'AD']
@@ -2233,6 +2333,67 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
         lado: s.lado || (i % 2 ? 'E' : 'D')
       };
     });
+  }
+  /* Formação livre/personalizada (v5.6, pedido do Felipe: "deixa
+     formação solta também pra montar como quiser"): tatica.livre +
+     tatica.posicoesLivres {jogadorId: [x, y]} em % do gramado
+     (x: 0 esquerda da tela → 100 direita; y: 0 ataque → 100 gol).
+     O slot de cada um é DERIVADO do ponto onde ele foi colocado:
+     faixa vertical decide o setor (y>=66 defesa, 36-65 meio, <36
+     ataque) e a horizontal decide o lado (x>=60 D, <=40 E, senão C)
+     — o mesmo encaixe/características/matchups das formações
+     prontas valem, e quem está longe da posição natural rende menos
+     e aparece marcado fora de posição na tela. O goleiro é o
+     titular de índice 0 (convenção de sempre) e fica na área dele.
+     Sempre exatamente 11 em campo: a tela só troca, nunca adiciona. */
+  function coordenadaValida(c) {
+    return Array.isArray(c) && isFinite(+c[0]) && isFinite(+c[1])
+      ? [Math.round(clamp(+c[0], 0, 100)), Math.round(clamp(+c[1], 0, 100))]
+      : null;
+  }
+  function slotDeCoordenada(x, y, ehGoleiro) {
+    if (ehGoleiro) return { funcao: 'GOL', posicoesAceitas: ['G'], lado: 'C' };
+    var lado = x >= 60 ? 'D' : x <= 40 ? 'E' : 'C';
+    if (y >= 66) { // faixa defensiva
+      if (x >= 72) return { funcao: 'LAT', posicoesAceitas: ['LD'], lado: 'D' };
+      if (x <= 28) return { funcao: 'LAT', posicoesAceitas: ['LE'], lado: 'E' };
+      return { funcao: 'ZAG',
+        posicoesAceitas: lado === 'D' ? ['ZD'] : lado === 'E' ? ['ZE'] : ['ZD', 'ZE'],
+        lado: lado };
+    }
+    if (y >= 36) { // meio-campo: fundo e por dentro = volante
+      if (y >= 52 && x >= 34 && x <= 66)
+        return { funcao: 'VOL', posicoesAceitas: ['VOL'], lado: 'C' };
+      return { funcao: 'MEI',
+        posicoesAceitas: lado === 'D' ? ['MD'] : lado === 'E' ? ['ME'] : ['MD', 'ME', 'VOL'],
+        lado: lado };
+    }
+    return { funcao: 'ATA',
+      posicoesAceitas: lado === 'D' ? ['AD', 'CA'] : lado === 'E' ? ['AE', 'CA'] : ['CA'],
+      lado: lado };
+  }
+  /* Slots efetivos de uma tática: livre deriva das coordenadas de
+     cada titular (quem não tem coordenada usa o slot da formação
+     base no mesmo índice); pronta é o desenho da formação. */
+  function slotsTatica(tatica) {
+    tatica = tatica || {};
+    var base = slotsFormacao(tatica.formacao);
+    if (!tatica.livre || !tatica.posicoesLivres ||
+        !Array.isArray(tatica.titulares) || tatica.titulares.length !== 11)
+      return base;
+    return tatica.titulares.map(function (id, i) {
+      var c = coordenadaValida(tatica.posicoesLivres[id]);
+      return c ? slotDeCoordenada(c[0], c[1], i === 0) : base[i];
+    });
+  }
+  function desenhoTatica(tatica) {
+    var slots = slotsTatica(tatica), d = { def: 0, mei: 0, ata: 0 };
+    slots.forEach(function (s) {
+      if (s.funcao === 'LAT' || s.funcao === 'ZAG') d.def++;
+      else if (s.funcao === 'VOL' || s.funcao === 'MEI') d.mei++;
+      else if (s.funcao === 'ATA') d.ata++;
+    });
+    return d;
   }
   function caracAbrev(c) {
     if (!c) return '';
@@ -2322,7 +2483,8 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     return {
       formacao: '4-4-2', estilo: 'equilibrado', marcacao: 'leve', concentrar: 'meio',
       falso9: false, falso9Id: null, capitaoId: null, batedorFaltasId: null,
-      batedorPenaltisId: null, batedorEscanteiosId: null, titulares: [], reservas: []
+      batedorPenaltisId: null, batedorEscanteiosId: null, titulares: [], reservas: [],
+      livre: false, posicoesLivres: null
     };
   }
   function normalizarTatica(t, base) {
@@ -2340,6 +2502,21 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     var tit = out.titulares || out.escalacao || out.xi || out.escalados || [];
     out.titulares = Array.isArray(tit) ? tit.slice(0, 11) : [];
     out.reservas = Array.isArray(out.reservas) ? out.reservas.slice(0, 12) : [];
+    // Formação livre: coordenadas saneadas (save antigo sem os campos
+    // = formação pronta, como sempre). O desenho guardado sobrevive
+    // mesmo com livre=false, p/ voltar a ele pelo seletor.
+    var coords = null;
+    if (out.posicoesLivres && typeof out.posicoesLivres === 'object' &&
+        !Array.isArray(out.posicoesLivres)) {
+      coords = {};
+      Object.keys(out.posicoesLivres).forEach(function (id) {
+        var c = coordenadaValida(out.posicoesLivres[id]);
+        if (c) coords[id] = c;
+      });
+      if (!Object.keys(coords).length) coords = null;
+    }
+    out.posicoesLivres = coords;
+    out.livre = !!out.livre && !!coords;
     return out;
   }
 
@@ -2350,7 +2527,7 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
   }
   // Melhor XI (guloso por slot escasso) + banco. Não altera o clube.
   function escolherXI(clube, tatica) {
-    var slots = slotsFormacao(tatica.formacao);
+    var slots = slotsTatica(tatica);
     var pool = (clube.elenco || []).filter(disponivel).slice();
     if (pool.length < 11) pool = (clube.elenco || []).slice(); // emergência: joga suspenso/lesionado leve
     var ordem = slots.map(function (s, i) { return i; }).sort(function (a, b) {
@@ -2392,7 +2569,7 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     } else if (!valida) {
       // Preserva o XI montado (inclusive o do usuário ao reabrir o save):
       // só repõe os slots de quem está suspenso/lesionado/saiu do clube.
-      var slotsP = slotsFormacao(clube.tatica.formacao);
+      var slotsP = slotsTatica(clube.tatica);
       var emCampo = tit.filter(function (id) { return mapa[id] && disponivel(mapa[id]); });
       clube.tatica.titulares = tit.map(function (id, i) {
         if (mapa[id] && disponivel(mapa[id])) return id;
@@ -2427,7 +2604,7 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     // Capitão/batedores padrão: melhores do XI nas funções.
     var mapa2 = mapaElenco(clube);
     function melhorTitular(funcoes, caracs) {
-      var slots = slotsFormacao(clube.tatica.formacao), melhor = null, nota = -1;
+      var slots = slotsTatica(clube.tatica), melhor = null, nota = -1;
       clube.tatica.titulares.forEach(function (id, i) {
         var j = mapa2[id]; if (!j) return;
         if (funcoes && funcoes.indexOf(slots[i].funcao) < 0) return;
@@ -2472,7 +2649,7 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
   }
   function entradasDoClube(clube, tatica) {
     var mapa = mapaElenco(clube);
-    var slots = slotsFormacao(tatica.formacao);
+    var slots = slotsTatica(tatica);
     return tatica.titulares.map(function (id, i) { return { jogador: mapa[id], slot: slots[i] }; })
       .filter(function (e) { return e.jogador; });
   }
@@ -2499,6 +2676,17 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
       }
       if (advTatica.estilo === 'ataque_total') expo += 0.08; // adversário exposto
       if (advTatica.estilo === 'contra_ataque') expo -= 0.10; // bloco baixo
+      // Desenho da formação (v5.6): mais atacantes = mais presença na
+      // área; mais defensores/meio = casinha fechada. 4-4-2/4-2-2-2/
+      // 4-3-1-2 são o zero; 3-4-3 ataca +0,10 e se expõe 0,08 de
+      // defesa; 5-4-1 o contrário. O coeficiente precisa vencer o
+      // efeito seleção (com 1 atacante só, a média do setor ATA é a
+      // do melhor CA e inflaria o ataque da retranca). Magnitude
+      // menor que o estilo (0,26): formação inclina, não decide.
+      var des = desenhoTatica(tatica);
+      var desAdv = desenhoTatica(advTatica);
+      expo += (des.ata - 2) * 0.10 + (des.mei - 4) * 0.02;
+      expo -= (desAdv.def - 4) * 0.08 + (desAdv.mei - 4) * 0.02;
       // Marcação adversária
       if (advTatica.marcacao === 'pesada') expo -= 0.09;
       if (advTatica.marcacao === 'muito_pesada') expo -= 0.18;
@@ -2543,6 +2731,50 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
       lado(clubeFora, taticaFora, ratingsFora, clubeCasa, taticaCasa, ratingsCasa, false)
     ];
   }
+  /* Formação da IA (v5.6): antes todo clube da IA jogava 4-4-2 para
+     sempre. Agora cada clube tem uma identidade determinística
+     (hash do id — estável entre saves/temporadas, sem campo novo no
+     save) sorteada com pesos por perfil: clube forte pende p/
+     esquemas ofensivos (3-4-3, 4-3-3, quadrado, losango), clube
+     fraco p/ casinha fechada (5-4-1, 5-3-2, 4-5-1, 4-1-4-1).
+     Contra adversário muito superior o técnico fecha (5-4-1/4-1-4-1);
+     muito superior, abre (4-3-3/3-4-3) se a identidade é defensiva. */
+  var PESOS_FORMACAO_IA = {
+    '4-4-2': 14, '4-3-3': 14, '4-2-3-1': 16, '4-1-4-1': 7,
+    '4-2-2-2': 6, '4-3-1-2': 5, '4-4-1-1': 6, '4-5-1': 5,
+    '3-4-3': 6, '3-5-2': 8, '3-4-2-1': 5, '5-3-2': 5, '5-4-1': 3
+  };
+  var FORMACOES_OFENSIVAS = { '3-4-3': 1, '4-3-3': 1, '4-2-2-2': 1, '4-3-1-2': 1 };
+  var FORMACOES_DEFENSIVAS = { '5-4-1': 1, '5-3-2': 1, '4-5-1': 1, '4-1-4-1': 1 };
+  function formacaoIdentidadeIA(clube) {
+    var media = forcaMediaClube(clube);
+    var t = clamp((media - 18) / 24, 0, 1); // 0 = fraco, 1 = gigante
+    var nomes = Object.keys(PESOS_FORMACAO_IA), total = 0;
+    var pesos = nomes.map(function (nome) {
+      var p = PESOS_FORMACAO_IA[nome];
+      if (FORMACOES_OFENSIVAS[nome]) p *= 0.35 + 1.25 * t;
+      else if (FORMACOES_DEFENSIVAS[nome]) p *= 2.2 - 1.8 * t;
+      total += p;
+      return p;
+    });
+    var r = (hashSeed(String(clube.id || clube.nome || 'clube') + ':formacao-v56') / 4294967296) * total;
+    for (var i = 0; i < nomes.length; i++) {
+      r -= pesos[i];
+      if (r <= 0) return nomes[i];
+    }
+    return '4-4-2';
+  }
+  function formacaoIA(clube, adversario) {
+    var identidade = formacaoIdentidadeIA(clube);
+    if (!adversario) return identidade;
+    var dif = forcaMediaClube(clube) - forcaMediaClube(adversario);
+    var h = hashSeed(String(clube.id || '') + ':formacao-situacao-v56') % 2;
+    if (dif <= -12 && FORMACOES_OFENSIVAS[identidade])
+      return h ? '5-4-1' : '4-1-4-1'; // azarão fecha a casinha
+    if (dif >= 12 && FORMACOES_DEFENSIVAS[identidade])
+      return h ? '3-4-3' : '4-3-3'; // favorito abre o time
+    return identidade;
+  }
   // Tática da IA conforme força relativa (antes do jogo).
   function taticaIA(clube, adversario) {
     garantirEscalacao(clube);
@@ -2551,6 +2783,23 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     if (dif <= -8) { t.estilo = 'contra_ataque'; t.marcacao = 'pesada'; }
     else if (dif >= 10) { t.estilo = 'ataque_total'; t.marcacao = 'leve'; }
     else { t.estilo = 'equilibrado'; t.marcacao = dif < 0 ? 'pesada' : 'leve'; }
+    var novaFormacao = formacaoIA(clube, adversario);
+    if (novaFormacao !== t.formacao) {
+      t.formacao = novaFormacao;
+      // Esquema novo = XI novo: o técnico da IA escala o melhor time
+      // p/ aquela formação (respeitando lesionado/suspenso).
+      var xi = escolherXI(clube, t);
+      t.titulares = xi.titulares;
+      t.reservas = xi.reservas;
+      // Capitão/batedores do esquema antigo podem ter ido p/ o banco:
+      // zera p/ o garantirEscalacao reescolher entre os novos titulares.
+      t.capitaoId = null; t.batedorFaltasId = null;
+      t.batedorPenaltisId = null; t.batedorEscanteiosId = null;
+      clube.tatica = t;
+      garantirEscalacao(clube);
+      t = normalizarTatica(clube.tatica);
+      t.estilo = clube.tatica.estilo; t.marcacao = clube.tatica.marcacao;
+    }
     clube.tatica = t;
     return t;
   }
@@ -3083,7 +3332,8 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     f.historico = Array.isArray(f.historico) ? f.historico.slice(-6) : [];
     f.clubeId = clubeId !== undefined ? clubeId : (f.clubeId || null);
     if (!f.clubeId) f.contratoAteISO = null;
-    f.formacaoPref = f.cargo === 'auxiliar' ? (f.formacaoPref || '4-4-2') : null;
+    f.formacaoPref = f.cargo === 'auxiliar'
+      ? (FORMACOES_PADRAO[f.formacaoPref] ? f.formacaoPref : '4-4-2') : null;
     // v5.1 estima/relacionamento (save antigo: neutro, sem punir quem
     // já estava contratado) + favorito/cooldowns saneados.
     var estimaBruta = f.estima != null ? f.estima : f.relacionamento;
@@ -6146,7 +6396,7 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     });
     function entradasVivas(lado) {
       var mapa = mapaElenco(lado.clube);
-      var slots = slotsFormacao(lado.tatica.formacao);
+      var slots = slotsTatica(lado.tatica);
       return lado.titulares.map(function (id, i) {
         return { jogador: mapa[id], slot: slots[i], energiaEmCampo: lado.energiaEmCampo[id] };
       }).filter(function (e) {
@@ -6170,11 +6420,20 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
         return { ok: false, erro: 'Partida encerrada' };
       var lado = lados[ladoIdx];
       var formacaoAntiga = lado.tatica.formacao;
+      var livreAntigo = !!lado.tatica.livre;
       lado.tatica = normalizarTatica(novaTatica, lado.tatica);
-      if (lado.tatica.formacao !== formacaoAntiga) {
+      if (lado.tatica.livre) {
+        // Desenho livre: os 11 ficam onde foram colocados (coordenadas
+        // mandam); ordem dos titulares é a da tática recebida quando
+        // é o mesmo conjunto em campo. Sem reencaixe.
+        var recebidos = lado.tatica.titulares || [];
+        if (recebidos.length === 11 &&
+            recebidos.every(function (id) { return lado.titulares.indexOf(id) >= 0; }))
+          lado.titulares = recebidos.slice();
+      } else if (lado.tatica.formacao !== formacaoAntiga || livreAntigo) {
         // Reencaixa os mesmos 11 nos slots da nova formação (melhor encaixe guloso).
         var mapa = mapaElenco(lado.clube);
-        var slots = slotsFormacao(lado.tatica.formacao);
+        var slots = slotsTatica(lado.tatica);
         var pool = lado.titulares.slice();
         var ordem = slots.map(function (s, i) { return i; }).sort(function (a, b) {
           var peso = { GOL: 0, ZAG: 1, LAT: 2, VOL: 3, MEI: 4, ATA: 5 };
@@ -6218,6 +6477,12 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
       var saiLesionado = lado.lesionadosEmCampo.indexOf(saiId) >= 0;
       var sai = mapa[saiId], entra = mapa[entraId];
       lado.titulares[idx] = entraId;
+      // Formação livre: quem entra herda o ponto exato de quem sai
+      // (sempre 11 em campo, desenho preservado).
+      if (lado.tatica.posicoesLivres && lado.tatica.posicoesLivres[saiId]) {
+        lado.tatica.posicoesLivres[entraId] = lado.tatica.posicoesLivres[saiId];
+        delete lado.tatica.posicoesLivres[saiId];
+      }
       lado.reservas = lado.reservas.filter(function (id) { return id !== entraId; });
       lado.lesionadosEmCampo = lado.lesionadosEmCampo.filter(function (id) { return id !== saiId; });
       lado.energiaEmCampo[entraId] = clamp(mapa[entraId].energia, 0, 100);
@@ -6240,7 +6505,7 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     // Melhor reserva p/ um slot (goleiro só troca com goleiro, se houver).
     function melhorReservaPara(lado, slotIdx) {
       var mapa = mapaElenco(lado.clube);
-      var slots = slotsFormacao(lado.tatica.formacao);
+      var slots = slotsTatica(lado.tatica);
       var slot = slots[slotIdx];
       var candidatos = lado.reservas.filter(function (id) {
         var j = mapa[id];
@@ -6282,7 +6547,7 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
       }
       if (partida.minuto >= 55 && partida.substituicoesRestantes(ladoIdx) > 0 && rng() < 0.5) {
         var mapa = mapaElenco(lado.clube);
-        var slots = slotsFormacao(lado.tatica.formacao);
+        var slots = slotsTatica(lado.tatica);
         var cansado = lado.titulares.filter(function (id, i) {
           return lado.expulsos.indexOf(id) < 0 && lado.lesionadosEmCampo.indexOf(id) < 0 &&
             slots[i].funcao !== 'GOL' && (lado.energiaEmCampo[id] || 100) < 91;
@@ -6699,7 +6964,7 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
         // Escalação final completa (inclui expulso/lesionado não substituído,
         // p/ pós-jogo mostrar quem estava em campo); ratings são dos vivos.
         var mapa = mapaElenco(lado.clube);
-        var slots = slotsFormacao(lado.tatica.formacao);
+        var slots = slotsTatica(lado.tatica);
         var entradasFinais = lado.titulares.map(function (id, i) {
           return { jogador: mapa[id], slot: slots[i], energiaEmCampo: lado.energiaEmCampo[id] };
         }).filter(function (e) { return e.jogador; });
@@ -9728,11 +9993,23 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
         function refTatica(jid) {
           return jid && idxJogador[jid] != null ? idxJogador[jid] : (jid || null);
         }
+        // v5.6: índices 12/13 = formação livre (flag + coordenadas
+        // [idxJogador, x, y]). Save antigo tem 12 itens e abre como
+        // formação pronta; versão antiga lendo este save ignora o
+        // excedente. Como o payload da nuvem é este mesmo save, o
+        // desenho livre sincroniza junto.
+        var coordsSave = null;
+        if (t.posicoesLivres && Object.keys(t.posicoesLivres).length) {
+          coordsSave = Object.keys(t.posicoesLivres).map(function (jid) {
+            var c = t.posicoesLivres[jid];
+            return [refTatica(jid), c[0], c[1]];
+          });
+        }
         clube.tatica = [t.formacao, t.estilo, t.marcacao, t.concentrar, t.falso9 ? 1 : 0,
           (t.titulares || []).map(refTatica), (t.reservas || []).map(refTatica),
           refTatica(t.capitaoId), refTatica(t.batedorFaltasId),
           refTatica(t.batedorPenaltisId), refTatica(t.batedorEscanteiosId),
-          refTatica(t.falso9Id)];
+          refTatica(t.falso9Id), t.livre && coordsSave ? 1 : 0, coordsSave];
       }
       // Estáticos idênticos à base (dados.js/dados-mundo.js) não vão no
       // save; desserializar reidrata. Técnico/caixa/etc. sempre vão.
@@ -9888,13 +10165,25 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
         function idTatica(v) {
           return typeof v === 'number' && clube.elenco[v] ? clube.elenco[v].id : (v || null);
         }
+        var coordsLidas = null;
+        if (Array.isArray(tt[13]) && tt[13].length) {
+          coordsLidas = {};
+          tt[13].forEach(function (item) {
+            if (!Array.isArray(item)) return;
+            var jid = idTatica(item[0]);
+            var c = coordenadaValida([item[1], item[2]]);
+            if (jid && c) coordsLidas[jid] = c;
+          });
+          if (!Object.keys(coordsLidas).length) coordsLidas = null;
+        }
         clube.tatica = {
           formacao: tt[0], estilo: tt[1], marcacao: tt[2], concentrar: tt[3],
           falso9: !!tt[4], falso9Id: idTatica(tt[11]), capitaoId: idTatica(tt[7]),
           batedorFaltasId: idTatica(tt[8]), batedorPenaltisId: idTatica(tt[9]),
           batedorEscanteiosId: idTatica(tt[10]),
           titulares: (tt[5] || []).map(idTatica),
-          reservas: (tt[6] || []).map(idTatica)
+          reservas: (tt[6] || []).map(idTatica),
+          livre: !!tt[12] && !!coordsLidas, posicoesLivres: coordsLidas
         };
       }
       var baseClube2 = baseDoClube(id);
@@ -10396,6 +10685,14 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
     taticaPadrao: taticaPadrao,
     forcaMediaClube: forcaMediaClube,
     slotsFormacao: slotsFormacao,
+    // Formações v5.6 p/ telas e testes
+    desenhoFormacao: desenhoFormacao,
+    desenhoTatica: desenhoTatica,
+    slotsTatica: slotsTatica,
+    slotDeCoordenada: slotDeCoordenada,
+    formacaoIdentidadeIA: formacaoIdentidadeIA,
+    formacaoIA: formacaoIA,
+    taticaIA: taticaIA,
     _definirDados: _definirDados,
     // Mundo (v5.0) — API p/ telas
     _definirMundo: _definirMundo,
@@ -10466,7 +10763,7 @@ var UI = {
   escolha: { pais: 'BRA', divisao: 1, clubeId: null, tecnicoNome: '',
     tecnicoNac: 'Brasil', aleatorio: false },
   ordemElenco: 'posicao', selEscalado: null, selDisponivel: null, abaIntervalo: 'meu',
-  visaoEscalacao: 'campo', selCampo: null,
+  visaoEscalacao: 'campo', selCampo: null, formacaoAberta: false,
   compSel: null, rodadaSel: null, posCompSel: null, classAba: null,
   timesPais: 'BRA', timesDivisao: 1, timesClubeId: null,
   procura: null, procuraAba: 'filtros', procuraLimite: 100,
@@ -11296,7 +11593,9 @@ function ordenarElenco(elenco, ordem) {
 
 /* ---------------- tática (normaliza e grava aliases p/ o núcleo) ---------------- */
 function formacoes() {
-  return Dados.FORMACOES || { '4-4-2': [], '4-3-3': [], '4-2-3-1': [], '3-5-2': [], '4-5-1': [], '5-3-2': [] };
+  return Dados.FORMACOES || { '4-4-2': [], '4-3-3': [], '4-2-3-1': [], '4-1-4-1': [],
+    '4-2-2-2': [], '4-3-1-2': [], '4-4-1-1': [], '4-5-1': [], '3-4-3': [],
+    '3-5-2': [], '3-4-2-1': [], '5-3-2': [], '5-4-1': [] };
 }
 function slotsFormacao(nome) {
   var f = formacoes()[nome] || [];
@@ -11306,12 +11605,19 @@ function slotsFormacao(nome) {
           lado: s.lado || 'C' };
   });
   /* fallback genérico por formação */
-  var base = { '4-4-2': 'GOL LAT ZAG ZAG LAT VOL VOL MEI MEI ATA ATA',
+  var base = { '4-4-2': 'GOL LAT ZAG ZAG LAT MEI VOL VOL MEI ATA ATA',
     '4-3-3': 'GOL LAT ZAG ZAG LAT VOL MEI MEI ATA ATA ATA',
     '4-2-3-1': 'GOL LAT ZAG ZAG LAT VOL VOL MEI MEI MEI ATA',
-    '3-5-2': 'GOL ZAG ZAG ZAG LAT VOL MEI MEI LAT ATA ATA',
-    '4-5-1': 'GOL LAT ZAG ZAG LAT VOL MEI MEI MEI MEI ATA',
-    '5-3-2': 'GOL LAT ZAG ZAG ZAG LAT VOL MEI MEI ATA ATA' }[nome] || 'GOL LAT ZAG ZAG LAT VOL VOL MEI MEI ATA ATA';
+    '4-1-4-1': 'GOL LAT ZAG ZAG LAT VOL MEI MEI MEI MEI ATA',
+    '4-2-2-2': 'GOL LAT ZAG ZAG LAT VOL VOL MEI MEI ATA ATA',
+    '4-3-1-2': 'GOL LAT ZAG ZAG LAT VOL MEI MEI MEI ATA ATA',
+    '4-4-1-1': 'GOL LAT ZAG ZAG LAT MEI VOL VOL MEI MEI ATA',
+    '3-4-3': 'GOL ZAG ZAG ZAG MEI VOL VOL MEI ATA ATA ATA',
+    '3-5-2': 'GOL ZAG ZAG ZAG MEI VOL MEI VOL MEI ATA ATA',
+    '3-4-2-1': 'GOL ZAG ZAG ZAG MEI VOL VOL MEI MEI MEI ATA',
+    '4-5-1': 'GOL LAT ZAG ZAG LAT MEI VOL MEI VOL MEI ATA',
+    '5-3-2': 'GOL LAT ZAG ZAG ZAG LAT VOL MEI MEI ATA ATA',
+    '5-4-1': 'GOL LAT ZAG ZAG ZAG LAT MEI VOL VOL MEI ATA' }[nome] || 'GOL LAT ZAG ZAG LAT VOL VOL MEI MEI ATA ATA';
   var aceita = { GOL: ['G'], LAT: ['LD', 'LE'], ZAG: ['ZE', 'ZD'], VOL: ['VOL'], MEI: ['ME', 'MD', 'VOL'], ATA: ['AE', 'AD', 'CA'] };
   return base.split(' ').map(function (fn) { return { funcao: fn, posicoesAceitas: aceita[fn] || [] }; });
 }
@@ -11435,9 +11741,32 @@ function taticaDoClube(c) {
     concentrar: t.concentrar || t.concentrarAtaques || 'meio',
     capitaoId: papel('capitao', 2), batedorFaltaId: papel('batedorFalta', 8),
     batedorPenaltiId: papel('batedorPenalti', 10), batedorEscanteioId: papel('batedorEscanteio', 7),
-    falso9: !!(t.falso9 || t.usarFalso9), falso9Id: papel('falso9Jogador', 9)
+    falso9: !!(t.falso9 || t.usarFalso9), falso9Id: papel('falso9Jogador', 9),
+    livre: false, posicoesLivres: null
   };
   if (t.falso9Id && titulares.indexOf(t.falso9Id) >= 0) tatica.falso9Id = t.falso9Id;
+  /* Formação livre (v5.6): coordenadas por jogador sobrevivem a
+     save/nuvem; titular sem coordenada (entrou por lesão etc.) ganha
+     o ponto da formação base no mesmo índice — os demais voltam
+     exatamente onde foram colocados. */
+  if (t.posicoesLivres && typeof t.posicoesLivres === 'object') {
+    var coords = {};
+    Object.keys(t.posicoesLivres).forEach(function (id) {
+      var c = t.posicoesLivres[id];
+      if (idsValidos[id] && Array.isArray(c) && isFinite(+c[0]) && isFinite(+c[1]))
+        coords[id] = [Math.round(clamp(+c[0], 0, 100)), Math.round(clamp(+c[1], 0, 100))];
+    });
+    if (Object.keys(coords).length) {
+      tatica.posicoesLivres = coords;
+      tatica.livre = !!t.livre;
+      if (tatica.livre) {
+        var coordsBase = coordsFormacao(formacao);
+        titulares.forEach(function (id, i) {
+          if (!coords[id] && coordsBase[i]) coords[id] = coordsBase[i].slice();
+        });
+      }
+    }
+  }
   gravarTatica(c.id, tatica);
   return tatica;
 }
@@ -11456,7 +11785,9 @@ function gravarTatica(clubeId, t) {
     batedorPenaltis: t.batedorPenaltiId, batedorPenaltisId: t.batedorPenaltiId,
     batedorEscanteio: t.batedorEscanteioId, batedorEscanteioId: t.batedorEscanteioId,
     batedorEscanteios: t.batedorEscanteioId, batedorEscanteiosId: t.batedorEscanteioId,
-    falso9: t.falso9, usarFalso9: t.falso9, falso9Id: t.falso9Id, falso9Jogador: t.falso9Id
+    falso9: t.falso9, usarFalso9: t.falso9, falso9Id: t.falso9Id, falso9Jogador: t.falso9Id,
+    livre: !!t.livre,
+    posicoesLivres: t.posicoesLivres ? JSON.parse(JSON.stringify(t.posicoesLivres)) : null
   };
 }
 
@@ -13207,6 +13538,7 @@ function voltarHistorico() {
 function ir(tela, params) {
   pararTimerPartida();
   UI.confirmar = null; UI.vender = null; UI.renovar = null; UI.funcModal = null;
+  UI.formacaoAberta = false;
   if (UI.tela && UI.tela !== tela && tela !== 'menu' && tela !== 'principal')
     UI.historico.push({ tela: UI.tela, params: UI.params });
   if (tela === 'menu' || tela === 'principal') UI.historico = [];
@@ -13232,6 +13564,7 @@ function ir(tela, params) {
    fecha menu/confirmação, volta à tela anterior dentro do jogo e
    só devolve false na raiz (menu/principal), para sair com toque duplo. */
 function voltarAndroid() {
+  if (UI.formacaoAberta) { UI.formacaoAberta = false; render(); return true; }
   if (UI.confirmar) { UI.confirmar = null; render(); return true; }
   if (UI.vender) { UI.vender = null; render(); return true; }
   if (UI.renovar) { UI.renovar = null; render(); return true; }
@@ -13288,7 +13621,7 @@ function render() {
       '<button class="btn primario bloco" data-action="ir-menu">Voltar ao menu</button>');
   }
   main.innerHTML = html + menuFolhaHtml() + venderHtml() + renovarHtml() +
-    funcModalHtml() + confirmarHtml();
+    funcModalHtml() + confirmarHtml() + formacaoModalHtml();
   renderNav();
   if (UI.tela === 'leilao') capturarRefsLeilao();
   /* A página não rola mais: quem rola é .tela-corpo. Preserva a
@@ -13943,12 +14276,18 @@ TELAS.menu = function () {
 TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 5.5</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 5.6</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     'Funciona 100% offline; com uma conta opcional, seus saves sincronizam ' +
     'na nuvem e a mesma carreira continua no navegador e no APK. ' +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v5.6:</b> formações completas — agora são 13 esquemas ' +
+    '(3-4-3, 4-1-4-1, 4-2-2-2 quadrado, 4-3-1-2 losango, 4-4-1-1, 3-4-2-1, ' +
+    '5-4-1 e os de sempre), com seletor próprio que cabe na tela. Trocar de ' +
+    'formação reencaixa os mesmos 11, na escalação e no meio do jogo, e os ' +
+    'clubes da IA ganharam identidade: cada um joga no seu esquema, forte ' +
+    'abre o time e azarão fecha a casinha.</p>' +
     '<p class="muted"><b>v5.5:</b> login opcional e saves na nuvem — entre ' +
     'com e-mail e senha no navegador ou no APK e continue a mesma carreira ' +
     'nos dois. O automático sincroniza sozinho (com internet); sem conta ou ' +
@@ -14351,13 +14690,31 @@ TELAS['sem-clube'] = function (params) {
    continua como alternativa. Vale na escalação e na intervenção. */
 var COORDS_CAMPO = {
   /* v5.4: linha de defesa 2% acima — com gramado baixo (640px) o
-     goleiro sobrepunha o zagueiro (teste-altura-v54 pegou). */
+     goleiro sobrepunha o zagueiro (teste-altura-v54 pegou).
+     v5.6: coordenadas das 7 formações novas no mesmo orçamento —
+     nenhum cartão sobrepõe outro em 320/360/412px × gramado de
+     240px p/ cima (teste-formacoes-v56 prova par a par). A ordem
+     segue os slots de dados.js (defesa → meio → ataque). */
   '4-4-2': [[50,92],[84,72],[63,76],[37,76],[16,72],[84,48],[63,54],[37,54],[16,48],[63,18],[37,18]],
   '4-3-3': [[50,92],[84,72],[63,76],[37,76],[16,72],[50,56],[72,46],[28,46],[84,20],[50,14],[16,20]],
   '4-2-3-1': [[50,92],[84,72],[63,76],[37,76],[16,72],[62,56],[38,56],[84,38],[50,34],[16,38],[50,14]],
-  '3-5-2': [[50,92],[72,74],[50,76],[28,74],[89,44],[69,58],[50,40],[31,58],[11,44],[63,15],[37,15]],
+  /* volante único à frente da zaga, linha de 4 meias, CA isolado */
+  '4-1-4-1': [[50,92],[84,72],[63,76],[37,76],[16,72],[50,60],[87,40],[64,44],[36,44],[13,40],[50,13]],
+  /* quadrado: 2 volantes, 2 meias por dentro adiantados, dupla */
+  '4-2-2-2': [[50,92],[84,72],[63,76],[37,76],[16,72],[62,56],[38,56],[72,36],[28,36],[63,15],[37,15]],
+  /* losango: volante, meias dos lados, meia central, dupla */
+  '4-3-1-2': [[50,92],[84,72],[63,76],[37,76],[16,72],[50,60],[74,48],[26,48],[50,34],[63,15],[37,15]],
+  /* linha de 4 + segundo atacante atrás do centroavante */
+  '4-4-1-1': [[50,92],[84,72],[63,76],[37,76],[16,72],[84,48],[63,54],[37,54],[16,48],[50,30],[50,13]],
   '4-5-1': [[50,92],[84,72],[63,76],[37,76],[16,72],[87,44],[64,58],[50,40],[36,58],[13,44],[50,13]],
-  '5-3-2': [[50,92],[89,64],[70,75],[50,76],[30,75],[11,64],[72,48],[50,54],[28,48],[63,15],[37,15]]
+  /* 3 zagueiros, alas bem abertos + 2 volantes, trio de ataque */
+  '3-4-3': [[50,92],[72,75],[50,77],[28,75],[89,48],[63,56],[37,56],[11,48],[84,18],[50,13],[16,18]],
+  '3-5-2': [[50,92],[72,74],[50,76],[28,74],[89,44],[69,58],[50,40],[31,58],[11,44],[63,15],[37,15]],
+  /* 3 zagueiros, alas + 2 volantes, 2 meias-atacantes, CA */
+  '3-4-2-1': [[50,92],[72,75],[50,77],[28,75],[89,50],[63,58],[37,58],[11,50],[68,34],[32,34],[50,13]],
+  '5-3-2': [[50,92],[89,64],[70,75],[50,76],[30,75],[11,64],[72,48],[50,54],[28,48],[63,15],[37,15]],
+  /* linha de 5, 4 no meio, centroavante isolado */
+  '5-4-1': [[50,92],[89,64],[70,75],[50,76],[30,75],[11,64],[87,42],[64,50],[36,50],[13,42],[50,13]]
 };
 function coordsFormacao(formacao) {
   return COORDS_CAMPO[formacao] || COORDS_CAMPO['4-4-2'];
@@ -14397,9 +14754,10 @@ function cartaoCampo(j, opcoes) {
     esc(opcoes.slot ? rotuloSlot(opcoes.slot) : j.pos) + '</span></button>';
 }
 function campoHtml(opcoes) {
-  /* opcoes: {formacao, titulares:[ids], reservas:[ids], porId, contexto, energiaDe} */
-  var slots = slotsFormacao(opcoes.formacao);
-  var coords = coordsFormacao(opcoes.formacao);
+  /* opcoes: {formacao, titulares:[ids], reservas:[ids], porId, contexto,
+     energiaDe, coords?, slots?} — coords/slots vêm da formação livre. */
+  var slots = opcoes.slots || slotsFormacao(opcoes.formacao);
+  var coords = opcoes.coords || coordsFormacao(opcoes.formacao);
   var energiaDe = opcoes.energiaDe || function (j) { return Math.round(num(j.energia, 100)); };
   var titulares = opcoes.titulares.map(function (id, i) {
     var j = opcoes.porId[id]; if (!j) return '';
@@ -14446,12 +14804,179 @@ function alternadorVisaoHtml(foraQtd) {
     (visao === 'lista') + '" aria-label="Lista' +
     (foraQtd ? ' (' + foraQtd + ' não relacionados)' : '') + '">' + rotuloLista + '</button></div>';
 }
+/* Seletor de formação (v5.6): o <select> nativo com 13 opções
+   ocupava quase a tela inteira no web (print do Felipe). Agora é um
+   botão compacto com a formação atual + modal próprio: grade de 2
+   colunas que rola só por dentro se a altura apertar, fecha ao
+   escolher, no Cancelar, tocando fora ou no voltar do Android.
+   Vale na escalação e na intervenção (mesmo botão/modal). */
+var DESCRICAO_FORMACAO = {
+  '4-4-2': 'clássico, 2 atacantes', '4-3-3': 'trio de ataque',
+  '4-2-3-1': '3 meias atrás do CA', '4-1-4-1': 'volante + linha de 4',
+  '4-2-2-2': 'quadrado no meio', '4-3-1-2': 'losango no meio',
+  '4-4-1-1': '2º atacante atrás do CA', '4-5-1': 'meio povoado',
+  '3-4-3': '3 zagueiros, trio na frente', '3-5-2': '3 zagueiros, alas',
+  '3-4-2-1': '3 zagueiros, 2 meias-atacantes',
+  '5-3-2': 'linha de 5, dupla na frente', '5-4-1': 'linha de 5, casinha fechada'
+};
+function rotuloFormacaoAtual(t) { return t.livre ? 'Livre' : t.formacao; }
 function formacaoSelectHtml(t) {
-  return '<label class="formacao-compacta"><span class="sr-only">Formação</span>' +
-    '<select id="formacao" data-muda="formacao" aria-label="Formação">' +
+  var rotulo = rotuloFormacaoAtual(t);
+  return '<button type="button" class="btn formacao-botao" data-action="formacao-abrir" ' +
+    'aria-haspopup="dialog" aria-label="Formação atual ' +
+    esc(t.livre ? 'livre personalizada' : t.formacao) +
+    '. Toque para trocar de formação">' + esc(rotulo) +
+    ' <span aria-hidden="true">▾</span></button>';
+}
+function formacaoModalHtml() {
+  if (!UI.formacaoAberta) return '';
+  var c = meuClube(); if (!c) return '';
+  var t = taticaDoClube(c);
+  var atual = t.livre ? 'Livre (personalizada)' : t.formacao;
+  var temDesenho = !!(t.posicoesLivres && Object.keys(t.posicoesLivres).length);
+  function opcao(id, nome, desc, sel) {
+    return '<button type="button" class="btn formacao-opcao' + (sel ? ' primario sel' : '') +
+      '" data-action="formacao-escolher" data-id="' + esc(id) + '"' +
+      (sel ? ' aria-current="true"' : '') +
+      ' aria-label="Formação ' + esc(nome) + (sel ? ' (atual)' : '') + '">' +
+      '<span class="formacao-nome">' + esc(nome) + (sel ? ' ✓' : '') + '</span>' +
+      '<span class="formacao-desc">' + esc(desc) + '</span></button>';
+  }
+  return '<div class="modal" data-action="formacao-fechar">' +
+    '<div class="caixa caixa-formacao" role="dialog" aria-modal="true" ' +
+    'aria-label="Escolher formação" data-action="formacao-caixa">' +
+    '<h2>Formação</h2>' +
+    '<p class="small muted">Atual: <b>' + esc(atual) + '</b> · os mesmos 11 ' +
+    'são reencaixados. No Livre, arraste cada um p/ onde quiser.</p>' +
+    '<div class="formacao-lista">' +
+    opcao('livre', 'Livre', temDesenho && !t.livre
+      ? 'seu desenho guardado' : 'monte como quiser', !!t.livre) +
     Object.keys(formacoes()).map(function (f) {
-      return '<option' + (f === t.formacao ? ' selected' : '') + '>' + f + '</option>';
-    }).join('') + '</select></label>';
+      return opcao(f, f, DESCRICAO_FORMACAO[f] || '', !t.livre && f === t.formacao);
+    }).join('') + '</div>' +
+    '<button type="button" class="btn fantasma bloco formacao-cancelar" ' +
+    'data-action="formacao-fechar">Cancelar</button>' +
+    '</div></div>';
+}
+/* ---- formação livre: coordenadas, goleiro, ativação ---- */
+/* Coordenadas efetivas dos titulares (livre: as guardadas; quem não
+   tem, ponto da formação base no mesmo índice). */
+function coordsTatica(t, titulares) {
+  var base = coordsFormacao(t.formacao);
+  return titulares.map(function (id, i) {
+    var c = t.posicoesLivres && t.posicoesLivres[id];
+    return (Array.isArray(c) && isFinite(+c[0]) && isFinite(+c[1]))
+      ? [clamp(+c[0], 0, 100), clamp(+c[1], 0, 100)]
+      : (base[i] || [50, 50]).slice();
+  });
+}
+function slotsTaticaUi(t, titulares) {
+  if (Nucleo.slotsTatica)
+    return Nucleo.slotsTatica({ formacao: t.formacao, livre: !!t.livre,
+      posicoesLivres: t.posicoesLivres, titulares: titulares });
+  return slotsFormacao(t.formacao);
+}
+/* Convenção do motor: titular de índice 0 é o goleiro. Ao entrar no
+   livre, garante o jogador de posição G nesse índice (trocando a
+   ordem, sem mexer em quem está em campo). */
+function garantirGoleiroPrimeiro(t, elenco) {
+  var porId = {};
+  (elenco || []).forEach(function (j) { porId[j.id] = j; });
+  if (!t.titulares.length || (porId[t.titulares[0]] && porId[t.titulares[0]].pos === 'G'))
+    return t.titulares;
+  var gi = t.titulares.findIndex(function (id) { return porId[id] && porId[id].pos === 'G'; });
+  if (gi > 0) {
+    var tmp = t.titulares[0]; t.titulares[0] = t.titulares[gi]; t.titulares[gi] = tmp;
+  }
+  return t.titulares;
+}
+/* Ativa o desenho livre: restaura o desenho guardado se ele cobre
+   os 11 atuais; senão parte do desenho da formação atual. */
+function ativarLivre(t, elenco, emCampo) {
+  t.titulares = (emCampo || t.titulares).slice();
+  garantirGoleiroPrimeiro(t, elenco);
+  var coords = coordsTatica(t, t.titulares);
+  t.posicoesLivres = t.posicoesLivres || {};
+  t.titulares.forEach(function (id, i) { t.posicoesLivres[id] = coords[i].slice(); });
+  t.livre = true;
+  return t;
+}
+/* Aplica a formação reencaixando os MESMOS 11 (banco fica). Na
+   intervenção, os 11 são os que estão em campo agora (com as
+   substituições já feitas) e o núcleo reencaixa no motor; a tática
+   da tela é sincronizada com a ordem final do motor.
+   'livre' ativa o desenho personalizado. Sair do livre p/ uma
+   pronta pede confirmação e o desenho fica GUARDADO (volte em
+   Formação → Livre). Sempre exatamente 11 em campo. */
+function aplicarFormacao(nome, confirmado) {
+  var c = meuClube(); if (!c) return false;
+  var t = taticaDoClube(c);
+  var emCampo = (UI.partida && UI.partidaCtx)
+    ? idsEscalacaoPartida(UI.partidaCtx.ladoUsuario) : t.titulares;
+  if (nome === 'livre') {
+    limparSelecoesEscalacao();
+    ativarLivre(t, c.elenco || [], emCampo);
+    if (UI.partida && UI.partidaCtx) t.reservas = reservasPartida(UI.partidaCtx.ladoUsuario);
+    gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida();
+    UI.formacaoAberta = false;
+    render();
+    toast('Formação livre: arraste cada jogador para onde quiser.');
+    return true;
+  }
+  if (!formacoes()[nome]) nome = '4-4-2'; // desconhecida cai p/ padrão
+  if (t.livre && !confirmado) {
+    UI.formacaoAberta = false;
+    pedirConfirmacao('Trocar para ' + nome + '?',
+      'O time se reorganiza no desenho do ' + nome + '. Seu desenho ' +
+      'livre fica guardado: volte em Formação → Livre quando quiser.',
+      function () { aplicarFormacao(nome, true); }, 'Trocar');
+    return false;
+  }
+  limparSelecoesEscalacao();
+  t.titulares = reencaixarFormacao(c.elenco || [], emCampo, nome);
+  t.formacao = nome;
+  t.livre = false; /* posicoesLivres fica guardado p/ voltar */
+  gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida();
+  if (UI.partida && UI.partidaCtx) {
+    var t2 = taticaDoClube(c);
+    t2.titulares = idsEscalacaoPartida(UI.partidaCtx.ladoUsuario);
+    t2.reservas = reservasPartida(UI.partidaCtx.ladoUsuario);
+    t2.formacao = nome;
+    t2.livre = false;
+    gravarTatica(c.id, t2); salvarAuto();
+  }
+  UI.formacaoAberta = false;
+  render();
+  toast('Formação ' + nome + ' aplicada — mesmos 11 reencaixados.');
+  return true;
+}
+/* Arrastar titular p/ um ponto livre do gramado: fixa ali e entra
+   no modo livre (partindo do desenho atual). Goleiro só dentro da
+   área dele (x 28-72, y 78-93 — soltar fora encosta no limite);
+   linha fica dentro do gramado (x 10-90, y 8-93, cartão inteiro).
+   Não adiciona nem tira ninguém: seguem exatamente 11. */
+function moverLivre(id, x, y, contexto) {
+  var c = meuClube(); if (!c || !id) return false;
+  var t = taticaDoClube(c);
+  var titulares = contexto === 'intervalo' && UI.partidaCtx
+    ? idsEscalacaoPartida(UI.partidaCtx.ladoUsuario) : t.titulares;
+  if (titulares.indexOf(id) < 0) return false;
+  if (contexto === 'intervalo' && UI.partidaCtx &&
+      expulsosPartida(UI.partidaCtx.ladoUsuario).indexOf(id) >= 0) {
+    toast('Jogador expulso não pode ser reposicionado.'); render(); return false;
+  }
+  var eraLivre = !!t.livre;
+  ativarLivre(t, c.elenco || [], titulares);
+  var ehGoleiro = t.titulares[0] === id;
+  var nx = ehGoleiro ? clamp(Math.round(x), 28, 72) : clamp(Math.round(x), 10, 90);
+  var ny = ehGoleiro ? clamp(Math.round(y), 78, 93) : clamp(Math.round(y), 8, 93);
+  t.posicoesLivres[id] = [nx, ny];
+  if (UI.partida && UI.partidaCtx) t.reservas = reservasPartida(UI.partidaCtx.ladoUsuario);
+  limparSelecoesEscalacao();
+  gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida();
+  render();
+  if (!eraLivre) toast('Formação livre: arraste cada jogador para onde quiser.');
+  return true;
 }
 /* Troca do campo. destinoId null = soltou na faixa de reservas.
    Escalação: titular↔titular, reserva↔titular, titular→faixa troca
@@ -14461,17 +14986,62 @@ function formacaoSelectHtml(t) {
 function trocarCampo(origemId, destinoId, contexto) {
   var c = meuClube(); if (!c || !origemId || origemId === destinoId) return false;
   var t = taticaDoClube(c);
+  var porId = {}; (c.elenco || []).forEach(function (j) { porId[j.id] = j; });
   var titulares = contexto === 'intervalo' && UI.partidaCtx
     ? idsEscalacaoPartida(UI.partidaCtx.ladoUsuario) : t.titulares;
   var bancoReal = contexto === 'intervalo' && UI.partidaCtx
     ? reservasPartida(UI.partidaCtx.ladoUsuario) : t.reservas;
   var ti = titulares.indexOf(origemId), ri = bancoReal.indexOf(origemId);
+  /* Regra dos 11 (confirmação do Felipe): sempre exatamente 11 em
+     campo, 1 goleiro + 10 de linha. Reserva só entra trocando com
+     titular; troca que deixaria o time sem goleiro (ou com dois) é
+     recusada — salvo se o XI já estava irregular e a troca corrige. */
+  function goleirosEm(ids) {
+    return ids.filter(function (id) { return porId[id] && porId[id].pos === 'G'; }).length;
+  }
+  function trocaMantem11(novosTitulares) {
+    if (novosTitulares.length !== 11 || new Set(novosTitulares).size !== 11) return false;
+    var antes = goleirosEm(titulares), depois = goleirosEm(novosTitulares);
+    return depois === 1 || Math.abs(depois - 1) < Math.abs(antes - 1);
+  }
+  function recusaGoleiro() {
+    toast('O time fica sempre com 11: 1 goleiro e 10 de linha. ' +
+      'Goleiro só troca com goleiro.');
+    render(); return false;
+  }
+  /* Livre: quem entra herda o ponto de quem sai; titular↔titular
+     troca os pontos (ordem e goleiro no índice 0 ficam). */
+  function herdarCoordenada(saiId, entraId) {
+    if (t.posicoesLivres && t.posicoesLivres[saiId]) {
+      t.posicoesLivres[entraId] = t.posicoesLivres[saiId];
+      delete t.posicoesLivres[saiId];
+    }
+  }
+  function trocarCoordenadas(aId, bId) {
+    var coords = coordsTatica(t, titulares);
+    t.posicoesLivres = t.posicoesLivres || {};
+    titulares.forEach(function (id, i) {
+      if (!t.posicoesLivres[id]) t.posicoesLivres[id] = coords[i].slice();
+    });
+    var tmp = t.posicoesLivres[aId];
+    t.posicoesLivres[aId] = t.posicoesLivres[bId];
+    t.posicoesLivres[bId] = tmp;
+  }
   if (contexto === 'intervalo') {
     var td = destinoId ? titulares.indexOf(destinoId) : -1;
     var rd = destinoId ? bancoReal.indexOf(destinoId) : -1;
     if (ti >= 0 && td >= 0) { /* troca de posição em campo */
-      t.titulares = titulares.slice();
-      var tmp = t.titulares[ti]; t.titulares[ti] = t.titulares[td]; t.titulares[td] = tmp;
+      if (t.livre) {
+        if (ti === 0 || td === 0) {
+          toast('O goleiro fica na área dele — arraste dentro da área.');
+          render(); return false;
+        }
+        t.titulares = titulares.slice();
+        trocarCoordenadas(origemId, destinoId);
+      } else {
+        t.titulares = titulares.slice();
+        var tmp = t.titulares[ti]; t.titulares[ti] = t.titulares[td]; t.titulares[td] = tmp;
+      }
       t.reservas = bancoReal.slice();
       gravarTatica(c.id, t); aplicarTaticaNaPartida();
       toast('Posições trocadas.'); render(); return true;
@@ -14482,27 +15052,29 @@ function trocarCampo(origemId, destinoId, contexto) {
     if (expulsosPartida(UI.partidaCtx.ladoUsuario).indexOf(sai) >= 0) {
       toast('Jogador expulso não pode ser substituído.'); render(); return false;
     }
+    var novosInt = titulares.slice();
+    novosInt[titulares.indexOf(sai)] = entra;
+    if (!trocaMantem11(novosInt)) return recusaGoleiro();
     var resultado = { ok: false, erro: 'Substituição não permitida.' };
     try {
       resultado = UI.partida.substituir(UI.partidaCtx.ladoUsuario, sai, entra) || { ok: true };
     } catch (e) { resultado = { ok: false, erro: e.message }; }
     if (resultado.ok === false) { toast(resultado.erro || 'Substituição não permitida.'); render(); return false; }
+    herdarCoordenada(sai, entra);
     if (UI.partida.lados && UI.partida.lados[UI.partidaCtx.ladoUsuario]) {
       t.titulares = idsEscalacaoPartida(UI.partidaCtx.ladoUsuario);
       /* Banco = reservas reais: quem saiu NÃO volta p/ a faixa. */
       t.reservas = reservasPartida(UI.partidaCtx.ladoUsuario);
     } else {
-      t.titulares = titulares.slice();
-      t.titulares[titulares.indexOf(sai)] = entra;
+      t.titulares = novosInt;
       t.reservas = bancoReal.filter(function (id) { return id !== entra; });
     }
     gravarTatica(c.id, t);
     toast('Substituição feita.'); render(); return true;
   }
-  if (!destinoId) { /* titular → faixa */
+  if (!destinoId) { /* titular → faixa: entra o reserva mais apto */
     if (ti < 0 || !t.reservas.length) return false;
-    var porId = {}; (c.elenco || []).forEach(function (j) { porId[j.id] = j; });
-    var slot = slotsFormacao(t.formacao)[ti];
+    var slot = slotsTaticaUi(t, t.titulares)[ti];
     var apto = t.reservas.filter(function (id) {
       return porId[id] && disponivelUi(porId[id]);
     }).sort(function (a, b) {
@@ -14514,27 +15086,43 @@ function trocarCampo(origemId, destinoId, contexto) {
       return pontos(b) - pontos(a);
     })[0];
     if (!apto) { toast('Nenhum reserva apto para entrar.'); render(); return false; }
+    var novosFaixa = t.titulares.slice(); novosFaixa[ti] = apto;
+    if (!trocaMantem11(novosFaixa)) return recusaGoleiro();
     destinoId = apto; ri = t.reservas.indexOf(destinoId);
+    herdarCoordenada(origemId, destinoId);
     t.titulares[ti] = destinoId; t.reservas[ri] = origemId;
     gravarTatica(c.id, t); salvarAuto();
     toast(porId[destinoId].nome + ' entra, ' + porId[origemId].nome + ' vai p/ o banco.');
     render(); return true;
   }
   var td2 = t.titulares.indexOf(destinoId), rd2 = t.reservas.indexOf(destinoId);
-  var porIdEsc = {}; (c.elenco || []).forEach(function (j) { porIdEsc[j.id] = j; });
   var entraEsc = ri >= 0 && td2 >= 0 ? origemId
     : ti >= 0 && rd2 >= 0 ? destinoId : null;
-  if (entraEsc && porIdEsc[entraEsc] && !disponivelUi(porIdEsc[entraEsc])) {
-    toast(porIdEsc[entraEsc].nome + ' está ' +
-      (porIdEsc[entraEsc].lesionadoDias > 0 ? 'lesionado' : 'suspenso') +
+  if (entraEsc && porId[entraEsc] && !disponivelUi(porId[entraEsc])) {
+    toast(porId[entraEsc].nome + ' está ' +
+      (porId[entraEsc].lesionadoDias > 0 ? 'lesionado' : 'suspenso') +
       ' e não pode ser escalado.');
     render(); return false;
   }
   if (ti >= 0 && td2 >= 0) {
-    var tmp2 = t.titulares[ti]; t.titulares[ti] = t.titulares[td2]; t.titulares[td2] = tmp2;
+    if (t.livre) {
+      if (ti === 0 || td2 === 0) {
+        toast('O goleiro fica na área dele — arraste dentro da área.');
+        render(); return false;
+      }
+      trocarCoordenadas(origemId, destinoId);
+    } else {
+      var tmp2 = t.titulares[ti]; t.titulares[ti] = t.titulares[td2]; t.titulares[td2] = tmp2;
+    }
   } else if (ti >= 0 && rd2 >= 0) {
+    var novosA = t.titulares.slice(); novosA[ti] = destinoId;
+    if (!trocaMantem11(novosA)) return recusaGoleiro();
+    herdarCoordenada(origemId, destinoId);
     t.titulares[ti] = destinoId; t.reservas[rd2] = origemId;
   } else if (ri >= 0 && td2 >= 0) {
+    var novosB = t.titulares.slice(); novosB[td2] = origemId;
+    if (!trocaMantem11(novosB)) return recusaGoleiro();
+    herdarCoordenada(destinoId, origemId);
     t.reservas[ri] = destinoId; t.titulares[td2] = origemId;
   } else if (ri >= 0 && rd2 >= 0) {
     var tmp3 = t.reservas[ri]; t.reservas[ri] = t.reservas[rd2]; t.reservas[rd2] = tmp3;
@@ -14563,12 +15151,24 @@ function alvoDoArrasto(x, y) {
     if (cartao) return { tipo: 'cartao', id: cartao.getAttribute('data-campo-alvo'), el: cartao };
     var faixa = el.closest('[data-campo-faixa]');
     if (faixa) return { tipo: 'faixa', id: null, el: faixa };
+    /* Ponto livre do gramado (v5.6): coordenada em % p/ fixar o
+       titular onde foi solto. */
+    var gramado = el.closest('[data-campo-gramado]');
+    if (gramado && gramado.getBoundingClientRect) {
+      var r = gramado.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0)
+        return { tipo: 'gramado', id: null, el: gramado,
+          x: (x - r.left) / r.width * 100, y: (y - r.top) / r.height * 100 };
+    }
   } catch (e) {}
   return null;
 }
 function alvoValidoArrasto(alvo) {
   if (!_arrasto || !alvo) return false;
   if (alvo.tipo === 'cartao') return alvo.id && alvo.id !== _arrasto.id;
+  /* Ponto livre só p/ titular: reserva só entra trocando com um
+     titular (sempre 11 em campo). */
+  if (alvo.tipo === 'gramado') return _arrasto.origem === 'titular';
   return alvo.tipo === 'faixa' && _arrasto.origem === 'titular' &&
     _arrasto.contexto !== 'intervalo';
 }
@@ -14603,7 +15203,11 @@ function iniciarArrastoVisual(a, x, y) {
     if (a.el.getBoundingClientRect) rect = a.el.getBoundingClientRect();
   } catch (e) {}
   a.retorno = { left: rect.left, top: rect.top };
-  a.deslocX = x - rect.left; a.deslocY = y - rect.top;
+  /* Offset do dedo dentro do cartão é o do pointerdown (x0/y0),
+     não o do 1º move — senão o cartão salta ao começar o arrasto. */
+  a.deslocX = (a.x0 != null ? a.x0 : x) - rect.left;
+  a.deslocY = (a.y0 != null ? a.y0 : y) - rect.top;
+  a.largura = rect.width; a.altura = rect.height;
   try {
     var clone = document.createElement('div');
     clone.className = (a.el.className || 'campo-card') + ' campo-clone';
@@ -14671,17 +15275,25 @@ function aoPointerUpCampo(ev) {
       ev.pointerId !== _arrasto.pointerId) return;
   if (!_arrasto.arrastando) { _arrasto = null; return; } /* toque simples */
   var a = _arrasto;
-  var alvo = a.alvo || alvoDoArrasto(ev.clientX, ev.clientY);
+  /* Centro do cartão arrastado = ponto de soltura no gramado. */
+  var centroX = ev.clientX - (a.deslocX || 0) + (a.largura || 0) / 2;
+  var centroY = ev.clientY - (a.deslocY || 0) + (a.altura || 0) / 2;
+  var alvo = alvoDoArrasto(centroX, centroY) || a.alvo;
   var valido = alvoValidoArrasto(alvo);
-  var origemId = a.id, contexto = a.contexto;
+  var origemId = a.id, contexto = a.contexto, origem = a.origem;
   var destinoId = valido && alvo.tipo === 'cartao' ? alvo.id : null;
   encerrarArrasto(valido);
   UI._suprimirClique = Date.now();
-  if (valido) {
+  if (valido && alvo.tipo === 'gramado') {
+    UI.selCampo = null;
+    moverLivre(origemId, alvo.x, alvo.y, contexto);
+  } else if (valido) {
     UI.selCampo = null;
     trocarCampo(origemId, destinoId, contexto);
+  } else if (alvo && alvo.tipo === 'gramado' && origem === 'reserva') {
+    toast('Reserva só entra trocando com um titular — o time fica sempre com 11.');
   } else {
-    toast('Solte sobre um jogador ou na faixa de reservas para trocar.');
+    toast('Solte sobre um jogador, num ponto do campo ou na faixa de reservas.');
   }
 }
 
@@ -14689,7 +15301,7 @@ TELAS.escalacao = function () {
   var c = meuClube(); if (!c) return TELAS['sem-clube']();
   var t = taticaDoClube(c);
   var porId = {}; (c.elenco || []).forEach(function (j) { porId[j.id] = j; });
-  var slots = slotsFormacao(t.formacao);
+  var slots = slotsTaticaUi(t, t.titulares);
   var escaladosIds = t.titulares.concat(t.reservas);
   var disponiveis = ordenarElenco((c.elenco || []).filter(function (j) {
     return escaladosIds.indexOf(j.id) < 0;
@@ -14719,12 +15331,14 @@ TELAS.escalacao = function () {
     formacaoSelectHtml(t) + '</div>' +
     alternadorVisaoHtml(disponiveis.length) +
     '<p class="instrucao-campo">' + (visaoCampo
-      ? 'Arraste: reserva→titular · titular→posição · titular→faixa sai'
+      ? 'Arraste o titular p/ onde quiser · reserva→titular troca'
       : 'Toque num escalado e depois num disponível para trocar') + '</p>';
   var corpoEscalacao = visaoCampo
     ? campoHtml({ formacao: t.formacao, titulares: t.titulares, reservas: t.reservas,
-        porId: porId, contexto: 'escalacao' })
-    : '<div class="duas-colunas duas-colunas-escalacao"><div><h3>Escalados (' + esc(t.formacao) + ')</h3>' +
+        porId: porId, contexto: 'escalacao',
+        coords: t.livre ? coordsTatica(t, t.titulares) : null,
+        slots: t.livre ? slotsTaticaUi(t, t.titulares) : null })
+    : '<div class="duas-colunas duas-colunas-escalacao"><div><h3>Escalados (' + esc(rotuloFormacaoAtual(t)) + ')</h3>' +
       t.titulares.map(function (id, i) { return linhaEscalado(id, slots[i] ? slots[i].funcao : ''); }).join('') +
       '<h3>Banco</h3>' + t.reservas.map(function (id) { return linhaEscalado(id, 'RES'); }).join('') +
       '</div><div><h3>Disponíveis (' + disponiveis.length + ')</h3>' +
@@ -14798,7 +15412,7 @@ TELAS['taticas-salvas'] = function () {
   try { lista = JSON.parse(storageGet(TATICAS_KEY) || '[]'); } catch (e) { lista = []; }
   return telaHtml(tituloTela('Táticas salvas', 'escalacao'),
     (lista.length ? lista.map(function (t, i) {
-      return '<div class="card"><b>' + esc(t.nome) + '</b><div class="small">' + esc(t.tatica.formacao) +
+      return '<div class="card"><b>' + esc(t.nome) + '</b><div class="small">' + esc(t.tatica.livre ? 'Livre' : t.tatica.formacao) +
         ' · ' + esc(rotuloTatica(t.tatica.estilo)) + ' · marcação ' +
         esc(rotuloTatica(t.tatica.marcacao).toLowerCase()) + '</div>' +
         '<div class="grid-2"><button class="btn primario" data-action="aplicar-tatica-salva" data-id="' + i + '">Aplicar</button>' +
@@ -15366,6 +15980,8 @@ TELAS.intervalo = function () {
       ? campoHtml({ formacao: t.formacao, titulares: titulares, reservas: banco,
           porId: porId, contexto: 'intervalo', energiaDe: energiaEmCampo,
           expulsos: expulsos,
+          coords: t.livre ? coordsTatica(t, titulares) : null,
+          slots: t.livre ? slotsTaticaUi(t, titulares) : null,
           rotuloReservas: 'Reservas (' + banco.length + ') · ' + restantes +
             ' subs · arraste p/ o campo' })
       : '<div class="duas-colunas"><div><h3>Em campo · ' + restantes +
@@ -19782,6 +20398,10 @@ var ACOES = {
           dinheiro(num(r.custo) || custo) + ' saiu do caixa.');
       }, 'Aposentar');
   },
+  'formacao-abrir': function () { UI.formacaoAberta = true; render(); },
+  'formacao-fechar': function () { UI.formacaoAberta = false; render(); },
+  'formacao-caixa': function () { /* toque dentro da caixa não fecha */ },
+  'formacao-escolher': function (el) { aplicarFormacao(el.getAttribute('data-id')); },
   'sel-escalado': function (el) {
     UI.selEscalado = el.getAttribute('data-id');
     if (!trocarNaEscalacao()) render();
@@ -19830,6 +20450,43 @@ var ACOES = {
     }
     UI._autoConfirmada = false;
     var c = meuClube(), t = taticaDoClube(c);
+    if (t.livre) {
+      /* Auto no livre: melhor XI encaixado nos PONTOS do seu desenho
+         (o desenho fica, quem muda é quem ocupa cada ponto). */
+      var spots = coordsTatica(t, t.titulares);
+      var slotsLivres = slotsTaticaUi(t, t.titulares);
+      var aptos = (c.elenco || []).filter(disponivelUi);
+      var pool = aptos.length >= 11 ? aptos : (c.elenco || []).slice();
+      var usados = {}, novos = new Array(11).fill(null);
+      slotsLivres.map(function (sl, i) { return i; }).sort(function (a, b) {
+        var peso = { GOL: 0, ZAG: 1, LAT: 2, VOL: 3, MEI: 4, ATA: 5 };
+        return (peso[slotsLivres[a].funcao] || 3) - (peso[slotsLivres[b].funcao] || 3);
+      }).forEach(function (i) {
+        var melhor = null;
+        pool.forEach(function (j) {
+          if (usados[j.id]) return;
+          var pontos = pontosEscalacao(j, slotsLivres[i]);
+          if (!melhor || pontos > melhor.pontos) melhor = { j: j, pontos: pontos };
+        });
+        if (melhor) { usados[melhor.j.id] = 1; novos[i] = melhor.j.id; }
+      });
+      var resto = pool.filter(function (j) { return !usados[j.id]; })
+        .sort(function (a, b) { return num(b.forca) - num(a.forca); });
+      var banco = [];
+      var gkReserva = resto.filter(function (j) { return j.pos === 'G'; })[0];
+      if (gkReserva) banco.push(gkReserva.id);
+      resto.forEach(function (j) {
+        if (banco.length < 7 && banco.indexOf(j.id) < 0) banco.push(j.id);
+      });
+      t.titulares = novos.filter(Boolean);
+      t.reservas = banco;
+      t.posicoesLivres = {};
+      t.titulares.forEach(function (id, i) { t.posicoesLivres[id] = spots[i].slice(); });
+      limparSelecoesEscalacao();
+      gravarTatica(c.id, t); salvarAuto(); render();
+      toast('Melhor time escalado no seu desenho livre.');
+      return;
+    }
     var auto = autoEscalar(c.elenco || [], t.formacao);
     t.titulares = auto.titulares; t.reservas = auto.reservas;
     limparSelecoesEscalacao();
@@ -19846,7 +20503,7 @@ var ACOES = {
     var lista = [];
     try { lista = JSON.parse(storageGet(TATICAS_KEY) || '[]'); } catch (e) {}
     var t = taticaDoClube(meuClube());
-    lista.push({ nome: meuClube().nome + ' ' + t.formacao + ' (' + (lista.length + 1) + ')', tatica: t });
+    lista.push({ nome: meuClube().nome + ' ' + rotuloFormacaoAtual(t) + ' (' + (lista.length + 1) + ')', tatica: t });
     storageSet(TATICAS_KEY, JSON.stringify(lista));
     toast('Tática salva.');
   },
@@ -19857,11 +20514,17 @@ var ACOES = {
     if (!item) { toast('Tática não encontrada.'); return; }
     var c = meuClube(), atual = taticaDoClube(c);
     var idsValidos = {}; (c.elenco || []).forEach(function (j) { idsValidos[j.id] = 1; });
-    var salva = item.tatica;
-    atual.formacao = salva.formacao; atual.estilo = salva.estilo;
+    var salva = item.tatica || {};
+    atual.formacao = formacoes()[salva.formacao] ? salva.formacao : '4-4-2';
+    atual.estilo = salva.estilo;
     atual.marcacao = salva.marcacao; atual.concentrar = salva.concentrar;
     atual.falso9 = salva.falso9;
-    if ((salva.titulares || []).every(function (id) { return idsValidos[id]; })) {
+    atual.livre = !!salva.livre;
+    atual.posicoesLivres = salva.posicoesLivres
+      ? JSON.parse(JSON.stringify(salva.posicoesLivres)) : null;
+    if (Array.isArray(salva.titulares) && salva.titulares.length === 11 &&
+        new Set(salva.titulares).size === 11 &&
+        salva.titulares.every(function (id) { return idsValidos[id]; })) {
       atual.titulares = salva.titulares.slice();
       atual.reservas = (salva.reservas || []).filter(function (id) { return idsValidos[id]; });
       atual.capitaoId = salva.capitaoId; atual.batedorFaltaId = salva.batedorFaltaId;
@@ -21166,14 +21829,7 @@ var MUDANCAS = {
     render();
   },
   'ordem-elenco': function (el) { UI.ordemElenco = el.value; render(); },
-  'formacao': function (el) {
-    var c = meuClube(), t = taticaDoClube(c);
-    limparSelecoesEscalacao();
-    /* Mesmos 11 reencaixados nos slots da nova formação (banco fica). */
-    t.titulares = reencaixarFormacao(c.elenco || [], t.titulares, el.value);
-    t.formacao = el.value;
-    gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida(); render();
-  },
+  'formacao': function (el) { aplicarFormacao(el.value); },
   'falso9': function (el) {
     var c = meuClube(), t = taticaDoClube(c);
     t.falso9 = el.checked; gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida(); render();
@@ -21472,6 +22128,12 @@ var api = { UI: UI, TELAS: TELAS, ACOES: ACOES, dinheiro: dinheiro, render: rend
   mensagemDuplicaNoticia: mensagemDuplicaNoticia,
   /* campo de escalação v5.2 p/ teste */
   coordsFormacao: coordsFormacao, campoHtml: campoHtml,
+  formacoes: formacoes, slotsFormacao: slotsFormacao,
+  formacaoSelectHtml: formacaoSelectHtml, formacaoModalHtml: formacaoModalHtml,
+  aplicarFormacao: aplicarFormacao, autoEscalar: autoEscalar,
+  moverLivre: moverLivre, ativarLivre: ativarLivre, coordsTatica: coordsTatica,
+  slotsTaticaUi: slotsTaticaUi, rotuloFormacaoAtual: rotuloFormacaoAtual,
+  reencaixarFormacao: reencaixarFormacao,
   trocarCampo: trocarCampo, decidirGesto: decidirGesto,
   aoPointerDownCampo: aoPointerDownCampo, aoPointerMoveCampo: aoPointerMoveCampo,
   aoPointerUpCampo: aoPointerUpCampo, taticaDoClube: taticaDoClube,
