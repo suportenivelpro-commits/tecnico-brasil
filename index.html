@@ -85,7 +85,7 @@ a{color:#a8e063}
 .chip{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid #2c5740;background:#10241a;color:#eef6ef;font-size:14px;font-weight:600;cursor:pointer}
 .chip.sel{background:#57b53a;color:#0c1f08;border-color:#57b53a}
 label.campo{display:block;margin:8px 0;font-size:13px;color:#a9c4ae;font-weight:600}
-input[type=text],input[type=number],input[type=date],select,textarea{display:block;width:100%;min-height:48px;margin-top:4px;padding:10px 12px;border-radius:10px;border:1px solid #2c5740;background:#0a1a11;color:#eef6ef;font-size:16px}
+input[type=text],input[type=email],input[type=password],input[type=number],input[type=date],select,textarea{display:block;width:100%;min-height:48px;margin-top:4px;padding:10px 12px;border-radius:10px;border:1px solid #2c5740;background:#0a1a11;color:#eef6ef;font-size:16px}
 .check{display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 4px;font-size:15px;cursor:pointer}
 .check input{width:24px;height:24px;accent-color:#57b53a;flex:none}
 .radio-grupo{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0;align-items:stretch}
@@ -809,6 +809,22 @@ table.fin.ficha td:first-child{white-space:nowrap;width:1%;padding-right:14px}
   .func-aval{width:32px;font-size:19px}
   .func-linha .valor-col,.card .valor-col{width:70px;min-width:70px}
 }
+
+/* v5.5 — conta opcional + saves na nuvem. Menu: par Entrar/Criar
+   conta na mesma altura (.grid-2) ou linha compacta e-mail+sync+
+   Sair; e-mail longo trunca com reticências, nunca empurra o botão. */
+.menu-centro .grid-2{margin:6px 0}
+.conta-menu{display:flex;align-items:center;gap:8px;margin:6px 0;
+  background:#10241a;border:1px solid #1e3d2a;border-radius:12px;padding:8px 10px}
+.conta-menu-info{flex:1;min-width:0;display:flex;flex-direction:column}
+.conta-email{display:block;max-width:100%;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+.conta-email-inline{overflow-wrap:anywhere}
+.conta-sync{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conta-menu .conta-sair{flex:none;min-height:44px;padding:8px 14px}
+.secao-titulo{margin:14px 0 4px;color:#ffd94d}
+.selo-save.nuvem{background:#0f2a3a;border-color:#3a7bd5;color:#bfe0ff}
+.conta-form .campo input{font-size:16px}
 
 </style>
 </head>
@@ -10467,6 +10483,14 @@ var UI = {
   savesModo: null, /* 'idb' | 'local' (reserva sem IndexedDB) */
   savesEspaco: null, /* {usage, quota} do navigator.storage.estimate */
   novoSaveAberto: false, renomeandoId: null, nomeEditado: '',
+  /* v5.5 conta + nuvem (login opcional) */
+  conta: { modo: 'entrar', email: '', senha: '', erro: '',
+    carregando: false, sessao: null },
+  contaOrigem: 'menu',
+  nuvem: { lista: null, carregando: false, erro: '',
+    sincronizando: false, ultimoErroRede: false },
+  renomeandoNuvemId: null, nomeNuvemEditado: '',
+  nuvemDebounceMs: 20000, nuvemTimeoutMs: 10000,
   _impressaoSalva: null /* impressão do estado no último save/carregar */
 };
 
@@ -11604,6 +11628,9 @@ function salvarAuto() {
       registrarAtividade(indice, 'auto');
       gravarIndice(indice);
     } catch (e) {}
+    /* v5.5: logado, o automático sincroniza p/ a nuvem com debounce
+       (sem conta/sem rede: nada muda, fila pendente tenta depois). */
+    try { agendarSyncNuvem(); } catch (e) {}
   } else {
     UI._autoFalhou = true;
     if (!UI._autoAvisado) {
@@ -12060,6 +12087,1106 @@ function arquivoMaisRecente() {
     em: candidatos[0].em, corrompido: true };
 }
 
+/* ---------------- conta + saves na nuvem (v5.5) ----------------
+   Login OPCIONAL (nunca barreira): sem conta o jogo é exatamente o
+   de antes, 100% offline. Com conta (Supabase, fetch direto, sem
+   SDK/CDN — funciona no navegador e no WebView file:// do APK), os
+   saves manuais e o automático sincronizam p/ a nuvem e a mesma
+   carreira continua nos dois aparelhos.
+   Regras de segurança do progresso:
+   - falha de rede NUNCA perde progresso nem trava a tela: o save
+     local grava primeiro e a nuvem entra numa fila pendente que
+     tenta de novo (abertura, login, voltar a internet, menu);
+   - conflito (nuvem mudou desde a última sincronização conhecida)
+     nunca é sobrescrito em silêncio: modal com as datas dos dois
+     lados e o jogador escolhe;
+   - sair da conta limpa só a sessão: saves locais ficam intactos.
+   O payload é o mesmo TB3Z2 puro de sempre (Nucleo.serializar):
+   medido em save maduro (624 clubes, pós-virada da 4ª temporada)
+   1.176.662 chars; gzip+base64 só cortaria ~7% (o TB3Z2 já é
+   denso), então NÃO há formato extra — dados = TB3Z2, igual ao
+   local, sem risco de leitura cruzada entre aparelhos. */
+var NUVEM_URL = 'https://ikcuxebgaufoelqoqefc.supabase.co';
+var NUVEM_CHAVE = 'sb_publishable_hxq9HVVcvTgcu7V2kKdl_A_2Wxsgi3N';
+var CONTA_SESSAO_KEY = 'tb3-conta-v55';
+var NUVEM_META_KEY = 'tb3-nuvem-v55';
+var NOME_AUTO_NUVEM = 'Automático (nuvem)';
+
+function sessaoAtual() {
+  if (UI.conta.sessao) return UI.conta.sessao;
+  try {
+    var bruto = storageGet(CONTA_SESSAO_KEY);
+    if (bruto) {
+      var s = JSON.parse(bruto);
+      if (s && s.access && s.refresh && s.userId) UI.conta.sessao = s;
+    }
+  } catch (e) {}
+  return UI.conta.sessao || null;
+}
+function gravarSessao(dados, emailFallback) {
+  if (!dados || !dados.access_token || !dados.refresh_token) return null;
+  var user = dados.user || {};
+  var expiraEm = dados.expires_at ? num(dados.expires_at) * 1000
+    : Date.now() + num(dados.expires_in, 3600) * 1000;
+  UI.conta.sessao = {
+    access: dados.access_token, refresh: dados.refresh_token,
+    email: user.email || emailFallback || '',
+    userId: user.id || (UI.conta.sessao && UI.conta.sessao.userId) || '',
+    expiraEm: expiraEm
+  };
+  storageSet(CONTA_SESSAO_KEY, JSON.stringify(UI.conta.sessao));
+  agendarRenovacaoSessao();
+  return UI.conta.sessao;
+}
+function limparSessao() {
+  UI.conta.sessao = null;
+  storageDel(CONTA_SESSAO_KEY);
+  if (UI._renovaTimer) { clearTimeout(UI._renovaTimer); UI._renovaTimer = null; }
+  UI.nuvem.lista = null; UI.nuvem.erro = ''; UI.nuvem.ultimoErroRede = false;
+}
+function agendarRenovacaoSessao() {
+  try {
+    if (UI._renovaTimer) clearTimeout(UI._renovaTimer);
+    var s = sessaoAtual(); if (!s) return;
+    /* Renova 2 min antes de expirar (teto p/ não estourar o timer). */
+    var espera = Math.max(5000, Math.min(s.expiraEm - Date.now() - 120000, 2147483647));
+    UI._renovaTimer = setTimeout(function () {
+      renovarSessao().then(function () {}, function () {});
+    }, espera);
+    if (UI._renovaTimer && UI._renovaTimer.unref) UI._renovaTimer.unref();
+  } catch (e) {}
+}
+/* Metadados locais da nuvem, por usuário: qual registro é o
+   automático, qual versão da nuvem conhecemos (base do conflito),
+   quais arquivos locais já foram enviados (sem duplicar a cada
+   login) e a fila pendente de rede. */
+function lerMetaNuvem() {
+  var meta = { usuarios: {} };
+  try {
+    var bruto = storageGet(NUVEM_META_KEY);
+    if (bruto) {
+      var lido = JSON.parse(bruto);
+      if (lido && lido.usuarios && typeof lido.usuarios === 'object')
+        meta.usuarios = lido.usuarios;
+    }
+  } catch (e) {}
+  return meta;
+}
+function gravarMetaNuvem(meta) {
+  return storageSet(NUVEM_META_KEY, JSON.stringify(meta));
+}
+function metaUsuarioNuvem(meta, userId) {
+  if (!meta.usuarios[userId] || typeof meta.usuarios[userId] !== 'object')
+    meta.usuarios[userId] = {};
+  var u = meta.usuarios[userId];
+  if (!u.enviados || typeof u.enviados !== 'object') u.enviados = {};
+  if (!Array.isArray(u.pendentes)) u.pendentes = [];
+  return u;
+}
+function metaAtualNuvem() {
+  var s = sessaoAtual(); if (!s) return null;
+  var meta = lerMetaNuvem();
+  return { meta: meta, u: metaUsuarioNuvem(meta, s.userId), sessao: s };
+}
+function filaPendente(u, item) {
+  var chave = item.tipo + '|' + (item.localId || item.cloudId || '');
+  u.pendentes = u.pendentes.filter(function (p) {
+    return (p.tipo + '|' + (p.localId || p.cloudId || '')) !== chave;
+  });
+  u.pendentes.push(item);
+}
+function tirarDaFila(u, tipo, id) {
+  u.pendentes = u.pendentes.filter(function (p) {
+    return !(p.tipo === tipo &&
+      (id == null || p.localId === id || p.cloudId === id));
+  });
+}
+function estadoSyncNuvem() {
+  var s = sessaoAtual();
+  if (!s) return 'deslogado';
+  var ctx = metaAtualNuvem();
+  if (ctx && ctx.u.conflito) return 'conflito';
+  if (UI.nuvem.sincronizando) return 'sincronizando';
+  if (ctx && ctx.u.pendentes.length)
+    return UI.nuvem.ultimoErroRede ? 'sem-internet' : 'pendente';
+  if (UI.nuvem.ultimoErroRede) return 'sem-internet';
+  return 'sincronizado';
+}
+function textoSyncNuvem() {
+  return {
+    deslogado: '',
+    sincronizado: '☁️ Sincronizado ✓',
+    sincronizando: '☁️ Sincronizando…',
+    pendente: '☁️ Pendente — tento de novo sozinho',
+    'sem-internet': '📴 Sem internet — salvo neste aparelho',
+    conflito: '⚠️ Conflito na nuvem — escolha qual jogo vale'
+  }[estadoSyncNuvem()] || '';
+}
+function renderSeContaVisivel() {
+  try {
+    /* Não re-renderiza por cima de digitação (renomear/novo arquivo):
+       o indicador atualiza no próximo render natural. */
+    if (UI.renomeandoId || UI.renomeandoNuvemId || UI.novoSaveAberto) return;
+    if ((UI.tela === 'menu' || UI.tela === 'salvar-jogo' || UI.tela === 'conta') &&
+        !UI.confirmar) render();
+  } catch (e) {}
+}
+/* Erros do servidor/rede em português claro (nunca inglês cru). */
+function erroNuvemPt(status, dados, contexto) {
+  var codigo = String((dados && (dados.error_code || dados.code || dados.error)) || '');
+  var msg = String((dados && (dados.msg || dados.message || dados.error_description)) || '');
+  var tudo = (codigo + ' ' + msg).toLowerCase();
+  if (/invalid_credentials|invalid login|invalid_grant/.test(tudo))
+    return 'E-mail ou senha incorretos. Confira e tente de novo — se ainda não tem conta, toque em "Criar conta".';
+  if (/user_already_exists|already registered|already exists|email_exists/.test(tudo))
+    return 'Esse e-mail já tem conta. Toque em "Entrar" e use sua senha.';
+  if (/weak_password|password.*(short|at least|weak)|senha/.test(tudo) && /password|senha/.test(tudo))
+    return 'Senha muito curta ou fraca: use pelo menos 6 caracteres.';
+  if (/invalid.*email|email.*invalid|unable to validate email/.test(tudo))
+    return 'Esse e-mail não parece válido. Confira o endereço e tente de novo.';
+  if (/email_not_confirmed|not confirmed/.test(tudo))
+    return 'Sua conta ainda precisa confirmar o e-mail. Veja sua caixa de entrada e depois entre aqui.';
+  if (status === 429 || /rate.*limit|too many/.test(tudo))
+    return 'Muitas tentativas seguidas. Aguarde um minutinho e tente de novo.';
+  if (status === 401 || status === 403)
+    return contexto === 'login'
+      ? 'E-mail ou senha incorretos. Confira e tente de novo — se ainda não tem conta, toque em "Criar conta".'
+      : 'Sua sessão expirou. Entre de novo para continuar usando a nuvem (seus saves deste aparelho estão intactos).';
+  if (status >= 500)
+    return 'O servidor da nuvem está fora do ar agora. Tente de novo daqui a pouco — seu jogo neste aparelho está salvo e intacto.';
+  if (contexto === 'cadastro')
+    return 'Não foi possível criar a conta agora. Confira e-mail e senha (mínimo de 6 caracteres) e tente de novo.';
+  if (contexto === 'login')
+    return 'Não foi possível entrar agora. Confira e-mail e senha e tente de novo.';
+  return 'A nuvem recusou o pedido agora. Tente de novo daqui a pouco — seu jogo neste aparelho está salvo e intacto.';
+}
+function erroRedePt(e) {
+  if (e && e.timeout)
+    return 'A nuvem demorou demais para responder (internet lenta ou servidor fora). Seu jogo neste aparelho está salvo; tento de novo depois.';
+  return 'Sem internet agora. Seu jogo continua salvo neste aparelho e sincroniza quando a conexão voltar.';
+}
+/* fetch direto com timeout (~10s): rede fora nunca trava a tela. */
+function nuvemFetch(caminho, opcoes) {
+  opcoes = opcoes || {};
+  return new Promise(function (resolve, reject) {
+    var fetchFn = null;
+    try { fetchFn = typeof fetch !== 'undefined' ? fetch : null; } catch (e) {}
+    if (!fetchFn) { reject({ rede: true }); return; }
+    var sessao = opcoes.semSessao ? null : sessaoAtual();
+    var headers = {
+      apikey: NUVEM_CHAVE,
+      Authorization: 'Bearer ' + (sessao ? sessao.access : NUVEM_CHAVE),
+      'Content-Type': 'application/json'
+    };
+    if (opcoes.prefer) headers.Prefer = opcoes.prefer;
+    var init = { method: opcoes.metodo || 'GET', headers: headers };
+    if (opcoes.corpo !== undefined) init.body = JSON.stringify(opcoes.corpo);
+    var controlador = null;
+    try {
+      if (typeof AbortController !== 'undefined') {
+        controlador = new AbortController();
+        init.signal = controlador.signal;
+      }
+    } catch (e) {}
+    var feito = false;
+    var timer = setTimeout(function () {
+      if (feito) return; feito = true;
+      try { if (controlador) controlador.abort(); } catch (e) {}
+      reject({ rede: true, timeout: true });
+    }, opcoes.timeoutMs || UI.nuvemTimeoutMs || 10000);
+    if (timer && timer.unref) timer.unref();
+    var promessa;
+    try { promessa = fetchFn(NUVEM_URL + caminho, init); }
+    catch (e) { clearTimeout(timer); reject({ rede: true }); return; }
+    Promise.resolve(promessa).then(function (resp) {
+      return Promise.resolve(resp.text()).then(function (texto) {
+        if (feito) return; feito = true; clearTimeout(timer);
+        var dados = null;
+        try { dados = texto ? JSON.parse(texto) : null; } catch (e) {}
+        resolve({ status: resp.status, dados: dados });
+      }, function () {
+        if (feito) return; feito = true; clearTimeout(timer);
+        reject({ rede: true });
+      });
+    }, function () {
+      if (feito) return; feito = true; clearTimeout(timer);
+      reject({ rede: true });
+    });
+  });
+}
+function renovarSessao() {
+  var s = sessaoAtual();
+  if (!s || !s.refresh) return Promise.resolve(false);
+  if (UI._renovandoSessao) return UI._renovandoSessao;
+  UI._renovandoSessao = nuvemFetch('/auth/v1/token?grant_type=refresh_token', {
+    metodo: 'POST', semSessao: true, corpo: { refresh_token: s.refresh }
+  }).then(function (r) {
+    UI._renovandoSessao = null;
+    if (r.status >= 200 && r.status < 300 && r.dados && r.dados.access_token) {
+      gravarSessao(r.dados, s.email);
+      return true;
+    }
+    if (r.status === 400 || r.status === 401) limparSessao();
+    return false;
+  }, function () {
+    /* Sem rede: mantém a sessão e tenta de novo depois. */
+    UI._renovandoSessao = null;
+    return false;
+  });
+  return UI._renovandoSessao;
+}
+/* Chamada autenticada: renova antes de expirar e, em 401, tenta
+   refresh 1x e repete 1x. Sessão morta limpa e avisa em PT. */
+function nuvemAutenticada(caminho, opcoes) {
+  opcoes = opcoes || {};
+  var s = sessaoAtual();
+  if (!s) return Promise.reject({ semSessao: true });
+  var preparar = (s.expiraEm - Date.now() < 60000)
+    ? renovarSessao() : Promise.resolve(true);
+  return preparar.then(function () {
+    if (!sessaoAtual()) throw { sessaoExpirada: true };
+    return nuvemFetch(caminho, opcoes).then(function (r) {
+      if (r.status !== 401) return r;
+      return renovarSessao().then(function (renovou) {
+        if (!renovou || !sessaoAtual()) throw { sessaoExpirada: true };
+        return nuvemFetch(caminho, opcoes).then(function (r2) {
+          if (r2.status === 401) { limparSessao(); throw { sessaoExpirada: true }; }
+          return r2;
+        });
+      });
+    });
+  });
+}
+function validarConta(email, senha) {
+  email = String(email || '').trim();
+  senha = String(senha || '');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))
+    return { ok: false, erro: 'Digite um e-mail válido (ex.: voce@email.com).' };
+  if (senha.length < 6)
+    return { ok: false, erro: 'Senha muito curta: use pelo menos 6 caracteres.' };
+  return { ok: true, email: email, senha: senha };
+}
+function entrarConta(email, senha) {
+  var v = validarConta(email, senha);
+  if (!v.ok) return Promise.resolve({ ok: false, erro: v.erro });
+  return nuvemFetch('/auth/v1/token?grant_type=password', {
+    metodo: 'POST', semSessao: true,
+    corpo: { email: v.email, password: v.senha }
+  }).then(function (r) {
+    if (r.status >= 200 && r.status < 300 && r.dados && r.dados.access_token) {
+      gravarSessao(r.dados, v.email);
+      UI.nuvem.ultimoErroRede = false;
+      return { ok: true, sessao: sessaoAtual() };
+    }
+    return { ok: false, erro: erroNuvemPt(r.status, r.dados, 'login') };
+  }, function (e) { return { ok: false, erro: erroRedePt(e), rede: true }; });
+}
+function criarConta(email, senha) {
+  var v = validarConta(email, senha);
+  if (!v.ok) return Promise.resolve({ ok: false, erro: v.erro });
+  return nuvemFetch('/auth/v1/signup', {
+    metodo: 'POST', semSessao: true,
+    corpo: { email: v.email, password: v.senha }
+  }).then(function (r) {
+    if (r.status >= 200 && r.status < 300 && r.dados && r.dados.access_token) {
+      gravarSessao(r.dados, v.email);
+      UI.nuvem.ultimoErroRede = false;
+      return { ok: true, sessao: sessaoAtual() };
+    }
+    if (r.status >= 200 && r.status < 300)
+      return { ok: false, erro: 'Conta criada! Agora toque em "Entrar" com o mesmo e-mail e senha.' };
+    return { ok: false, erro: erroNuvemPt(r.status, r.dados, 'cadastro') };
+  }, function (e) { return { ok: false, erro: erroRedePt(e), rede: true }; });
+}
+function sairConta() {
+  var s = sessaoAtual();
+  var fim = function () {
+    limparSessao();
+    UI.nuvem.lista = null;
+    renderSeContaVisivel();
+    return { ok: true };
+  };
+  if (!s) return Promise.resolve(fim());
+  /* Logout no servidor é best-effort: sem rede, a sessão local sai
+     do mesmo jeito. Saves locais e metadados ficam intactos. */
+  return nuvemFetch('/auth/v1/logout', { metodo: 'POST', timeoutMs: 5000 })
+    .then(fim, fim);
+}
+
+/* ---- CRUD de saves na nuvem ---- */
+function camposSaveNuvem(nome, payload, meta) {
+  var s = sessaoAtual();
+  return {
+    user_id: s ? s.userId : null,
+    nome: String(nome || 'Meu jogo').slice(0, 60),
+    clube: meta ? meta.clube : null,
+    tecnico: meta ? meta.tecnico : null,
+    data_jogo: meta ? meta.dataISO : null,
+    temporada: meta && meta.ano ? Math.round(num(meta.ano)) : null,
+    dados: payload,
+    tamanho: payload ? payload.length : 0,
+    atualizado_em: new Date().toISOString()
+  };
+}
+function listarSavesNuvem() {
+  if (!sessaoAtual()) return Promise.resolve({ ok: false, deslogado: true });
+  UI.nuvem.carregando = true;
+  return nuvemAutenticada('/rest/v1/saves?select=id,nome,clube,tecnico,' +
+    'data_jogo,temporada,tamanho,atualizado_em&order=atualizado_em.desc')
+    .then(function (r) {
+      UI.nuvem.carregando = false;
+      if (r.status >= 200 && r.status < 300 && Array.isArray(r.dados)) {
+        UI.nuvem.lista = r.dados;
+        UI.nuvem.erro = '';
+        UI.nuvem.ultimoErroRede = false;
+        adotarAutoNuvem(r.dados);
+        renderSeContaVisivel();
+        return { ok: true, lista: r.dados };
+      }
+      UI.nuvem.erro = erroNuvemPt(r.status, r.dados, 'nuvem');
+      renderSeContaVisivel();
+      return { ok: false, erro: UI.nuvem.erro };
+    }, function (e) {
+      UI.nuvem.carregando = false;
+      if (e && e.sessaoExpirada) {
+        UI.nuvem.erro = erroNuvemPt(401, null, 'nuvem');
+      } else {
+        UI.nuvem.ultimoErroRede = true;
+        UI.nuvem.erro = erroRedePt(e);
+      }
+      renderSeContaVisivel();
+      return { ok: false, erro: UI.nuvem.erro, rede: !!(e && e.rede) };
+    });
+}
+function adotarAutoNuvem(lista) {
+  var ctx = metaAtualNuvem(); if (!ctx) return null;
+  var auto = null;
+  (lista || []).forEach(function (row) {
+    if (ctx.u.autoId && row.id === ctx.u.autoId) auto = row;
+  });
+  if (!auto) (lista || []).forEach(function (row) {
+    if (!auto && row.nome === NOME_AUTO_NUVEM) auto = row;
+  });
+  if (auto && ctx.u.autoId !== auto.id) {
+    ctx.u.autoId = auto.id;
+    gravarMetaNuvem(ctx.meta);
+  }
+  return auto;
+}
+function linhaNuvemPorId(id) {
+  var lista = UI.nuvem.lista || [];
+  for (var i = 0; i < lista.length; i++)
+    if (lista[i].id === id) return lista[i];
+  return null;
+}
+function buscarLinhaNuvem(id) {
+  return nuvemAutenticada('/rest/v1/saves?id=eq.' + encodeURIComponent(id) +
+    '&select=id,nome,clube,tecnico,data_jogo,temporada,tamanho,atualizado_em')
+    .then(function (r) {
+      if (r.status >= 200 && r.status < 300 && Array.isArray(r.dados))
+        return r.dados[0] || null;
+      throw { status: r.status, dados: r.dados };
+    });
+}
+function criarSaveNuvem(nome, payload, meta) {
+  return nuvemAutenticada('/rest/v1/saves', {
+    metodo: 'POST', prefer: 'return=representation',
+    corpo: camposSaveNuvem(nome, payload, meta)
+  }).then(function (r) {
+    if ((r.status === 200 || r.status === 201) && Array.isArray(r.dados) && r.dados[0])
+      return r.dados[0];
+    throw { status: r.status, dados: r.dados };
+  });
+}
+function atualizarSaveNuvem(id, campos) {
+  campos.atualizado_em = new Date().toISOString();
+  return nuvemAutenticada('/rest/v1/saves?id=eq.' + encodeURIComponent(id), {
+    metodo: 'PATCH', prefer: 'return=representation', corpo: campos
+  }).then(function (r) {
+    if (r.status >= 200 && r.status < 300 && Array.isArray(r.dados) && r.dados[0])
+      return r.dados[0];
+    if (r.status >= 200 && r.status < 300 && Array.isArray(r.dados) && !r.dados.length)
+      throw { naoExiste: true };
+    throw { status: r.status, dados: r.dados };
+  });
+}
+function excluirSaveNuvem(id) {
+  return nuvemAutenticada('/rest/v1/saves?id=eq.' + encodeURIComponent(id), {
+    metodo: 'DELETE', prefer: 'return=representation'
+  }).then(function (r) {
+    if (r.status >= 200 && r.status < 300) {
+      var ctx = metaAtualNuvem();
+      if (ctx) {
+        if (ctx.u.autoId === id) {
+          ctx.u.autoId = null; ctx.u.autoAtualizadoEm = null;
+          ctx.u.autoLocalSalvoEm = null; ctx.u.conflito = false;
+        }
+        Object.keys(ctx.u.enviados).forEach(function (localId) {
+          if (ctx.u.enviados[localId] === id) delete ctx.u.enviados[localId];
+        });
+        tirarDaFila(ctx.u, 'renomear', id);
+        gravarMetaNuvem(ctx.meta);
+      }
+      if (UI.nuvem.lista)
+        UI.nuvem.lista = UI.nuvem.lista.filter(function (row) { return row.id !== id; });
+      return { ok: true };
+    }
+    return { ok: false, erro: erroNuvemPt(r.status, r.dados, 'nuvem') };
+  }, function (e) {
+    return { ok: false, rede: !!(e && e.rede),
+      erro: e && e.sessaoExpirada ? erroNuvemPt(401, null, 'nuvem') : erroRedePt(e) };
+  });
+}
+function renomearSaveNuvem(id, nome) {
+  var limpo = String(nome || '').trim().slice(0, 60);
+  if (!limpo) return Promise.resolve({ ok: false, erro: 'Dê um nome ao arquivo.' });
+  return atualizarSaveNuvem(id, { nome: limpo }).then(function (row) {
+    var atual = linhaNuvemPorId(id);
+    if (atual) { atual.nome = row.nome; atual.atualizado_em = row.atualizado_em; }
+    var ctx = metaAtualNuvem();
+    if (ctx) { tirarDaFila(ctx.u, 'renomear', id); gravarMetaNuvem(ctx.meta); }
+    return { ok: true, arquivo: row };
+  }, function (e) {
+    if (e && e.rede) {
+      var ctx = metaAtualNuvem();
+      if (ctx) {
+        filaPendente(ctx.u, { tipo: 'renomear', cloudId: id, nome: limpo });
+        gravarMetaNuvem(ctx.meta);
+      }
+      UI.nuvem.ultimoErroRede = true;
+      return { ok: false, rede: true, pendente: true, erro: erroRedePt(e) };
+    }
+    return { ok: false, erro: e && e.sessaoExpirada
+      ? erroNuvemPt(401, null, 'nuvem')
+      : erroNuvemPt(e && e.status, e && e.dados, 'nuvem') };
+  });
+}
+function descricaoLinhaNuvem(row) {
+  if (!row) return 'arquivo da nuvem';
+  return (row.clube || 'Sem clube') + ' · técnico ' + (row.tecnico || 'Técnico') +
+    (row.data_jogo ? ' · ' + fmtData(row.data_jogo) : '') +
+    (row.temporada ? ' · temporada ' + row.temporada : '') +
+    ' · atualizado em ' + fmtDataHora(Date.parse(row.atualizado_em) || null);
+}
+/* Baixa e carrega um save da nuvem. O automático DESTE aparelho
+   passa a ser esse jogo (a confirmação avisa antes): é o que faz
+   "Continuar" e a mesma carreira nos dois aparelhos funcionarem.
+   Não sincroniza na hora: o próximo avanço/save sobe o progresso. */
+function baixarECarregarNuvem(id) {
+  return nuvemAutenticada('/rest/v1/saves?id=eq.' + encodeURIComponent(id) +
+    '&select=id,nome,atualizado_em,dados').then(function (r) {
+    if (!(r.status >= 200 && r.status < 300) || !Array.isArray(r.dados) || !r.dados[0])
+      return { ok: false, erro: erroNuvemPt(r.status, r.dados, 'nuvem') };
+    var row = r.dados[0];
+    if (!row.dados)
+      return { ok: false, erro: 'Esse arquivo da nuvem está vazio ou corrompido. Nada foi alterado neste aparelho.' };
+    var carregado = carregarDePayload(row.dados, null);
+    if (!carregado.ok)
+      return { ok: false, erro: carregado.erro + ' Nada foi alterado neste aparelho.' };
+    UI._suprimirSyncAuto = true;
+    var gravou = salvarAuto();
+    UI._suprimirSyncAuto = false;
+    var ctx = metaAtualNuvem();
+    if (ctx && (ctx.u.autoId === id || row.nome === NOME_AUTO_NUVEM)) {
+      ctx.u.autoId = id;
+      ctx.u.autoAtualizadoEm = row.atualizado_em;
+      var indice = lerIndice();
+      ctx.u.autoLocalSalvoEm = indice.auto ? indice.auto.salvoEm : Date.now();
+      ctx.u.conflito = false;
+      tirarDaFila(ctx.u, 'auto', null);
+      gravarMetaNuvem(ctx.meta);
+    }
+    UI.nuvem.ultimoErroRede = false;
+    return { ok: true, arquivo: row, gravouLocal: gravou };
+  }, function (e) {
+    if (e && e.rede) UI.nuvem.ultimoErroRede = true;
+    return { ok: false, rede: !!(e && e.rede),
+      erro: e && e.sessaoExpirada ? erroNuvemPt(401, null, 'nuvem') : erroRedePt(e) };
+  });
+}
+/* ---- sincronização do automático (debounce + fila pendente) ---- */
+function agendarSyncNuvem() {
+  try {
+    if (UI._suprimirSyncAuto || !sessaoAtual()) return;
+    if (UI._syncTimer) clearTimeout(UI._syncTimer);
+    /* ~20s depois de parar de jogar/avançar: um upload por pausa,
+       não um por clique. */
+    UI._syncTimer = setTimeout(function () {
+      UI._syncTimer = null;
+      sincronizarAutoNuvem().then(function () {}, function () {});
+    }, UI.nuvemDebounceMs || 20000);
+    if (UI._syncTimer && UI._syncTimer.unref) UI._syncTimer.unref();
+    renderSeContaVisivel();
+  } catch (e) {}
+}
+function sincronizarAutoNuvem(opcoes) {
+  opcoes = opcoes || {};
+  if (!sessaoAtual()) return Promise.resolve({ ok: false, deslogado: true });
+  if (UI._syncTimer) { clearTimeout(UI._syncTimer); UI._syncTimer = null; }
+  if (UI._sincronizandoAuto) return UI._sincronizandoAuto;
+  var payload = storageGet(SAVE_AUTO);
+  if (!payload) return Promise.resolve({ ok: false, semSave: true });
+  var indice = lerIndice();
+  var meta = indice.auto && indice.auto.meta ? indice.auto.meta : null;
+  if (!meta) { try { meta = metaDePayload(payload); } catch (e) {} }
+  var localSalvoEm = indice.auto ? num(indice.auto.salvoEm) : 0;
+  UI.nuvem.sincronizando = true;
+  renderSeContaVisivel();
+  var trabalho = (function () {
+    var ctx = metaAtualNuvem();
+    var autoId = ctx.u.autoId;
+    var conferir = autoId ? buscarLinhaNuvem(autoId) : Promise.resolve(null);
+    return conferir.then(function (row) {
+      ctx = metaAtualNuvem();
+      if (row && !opcoes.forcar && !ctx.u.autoForcar) {
+        var cloudMs = Date.parse(row.atualizado_em) || 0;
+        var mudouDesdeBase = ctx.u.autoAtualizadoEm &&
+          row.atualizado_em !== ctx.u.autoAtualizadoEm;
+        var nuvemMaisNovaSemBase = !ctx.u.autoAtualizadoEm &&
+          cloudMs > localSalvoEm + 2000;
+        if (mudouDesdeBase || nuvemMaisNovaSemBase) {
+          /* Outro aparelho jogou: NÃO sobrescreve em silêncio. */
+          ctx.u.conflito = true;
+          filaPendente(ctx.u, { tipo: 'auto' });
+          gravarMetaNuvem(ctx.meta);
+          return { ok: false, conflito: true, arquivo: row };
+        }
+      }
+      var campos = camposSaveNuvem(NOME_AUTO_NUVEM, payload, meta);
+      var gravar = (autoId && row)
+        ? atualizarSaveNuvem(autoId, campos)
+        : criarSaveNuvem(NOME_AUTO_NUVEM, payload, meta);
+      return gravar.then(function (gravado) {
+        ctx = metaAtualNuvem();
+        ctx.u.autoId = gravado.id;
+        ctx.u.autoAtualizadoEm = gravado.atualizado_em;
+        ctx.u.autoLocalSalvoEm = localSalvoEm;
+        ctx.u.autoForcar = false;
+        ctx.u.conflito = false;
+        tirarDaFila(ctx.u, 'auto', null);
+        gravarMetaNuvem(ctx.meta);
+        UI.nuvem.ultimoErroRede = false;
+        if (UI.nuvem.lista) {
+          var atual = linhaNuvemPorId(gravado.id);
+          if (atual) {
+            atual.nome = gravado.nome; atual.clube = gravado.clube;
+            atual.tecnico = gravado.tecnico; atual.data_jogo = gravado.data_jogo;
+            atual.temporada = gravado.temporada; atual.tamanho = gravado.tamanho;
+            atual.atualizado_em = gravado.atualizado_em;
+          } else UI.nuvem.lista.unshift(gravado);
+        }
+        return { ok: true, arquivo: gravado };
+      });
+    });
+  })().then(function (r) {
+    UI.nuvem.sincronizando = false;
+    UI._sincronizandoAuto = null;
+    renderSeContaVisivel();
+    return r;
+  }, function (e) {
+    UI.nuvem.sincronizando = false;
+    UI._sincronizandoAuto = null;
+    var ctx = metaAtualNuvem();
+    if (ctx) {
+      filaPendente(ctx.u, { tipo: 'auto' });
+      gravarMetaNuvem(ctx.meta);
+    }
+    if (e && e.rede) UI.nuvem.ultimoErroRede = true;
+    renderSeContaVisivel();
+    return { ok: false, rede: !!(e && e.rede), pendente: true,
+      erro: e && e.sessaoExpirada ? erroNuvemPt(401, null, 'nuvem')
+        : e && e.rede ? erroRedePt(e)
+        : erroNuvemPt(e && e.status, e && e.dados, 'nuvem') };
+  });
+  UI._sincronizandoAuto = trabalho;
+  return trabalho;
+}
+/* Salvar manual logado grava nuvem E local: esta é a metade nuvem
+   (o local já gravou). Se o registro mudou na nuvem desde a
+   listagem, avisa antes de substituir (outro aparelho). */
+function salvarManualNaNuvem(arquivoLocal, opcoes) {
+  opcoes = opcoes || {};
+  if (!sessaoAtual() || !arquivoLocal)
+    return Promise.resolve({ ok: false, deslogado: true });
+  return payloadDoArquivo(arquivoLocal).then(function (payload) {
+    if (!payload) return { ok: false, erro: 'Não consegui ler esse arquivo neste aparelho.' };
+    var meta = arquivoLocal.meta || null;
+    if (!meta) { try { meta = metaDePayload(payload); } catch (e) {} }
+    var ctx = metaAtualNuvem();
+    var cloudId = ctx.u.enviados[arquivoLocal.id] || null;
+    var conferir = cloudId ? buscarLinhaNuvem(cloudId) : Promise.resolve(null);
+    return conferir.then(function (row) {
+      ctx = metaAtualNuvem();
+      if (cloudId && !row) {
+        /* Apagado na nuvem (outro aparelho): cria de novo. */
+        delete ctx.u.enviados[arquivoLocal.id];
+        gravarMetaNuvem(ctx.meta);
+        cloudId = null;
+      }
+      if (row && !opcoes.confirmado) {
+        var conhecido = linhaNuvemPorId(cloudId);
+        if (conhecido && conhecido.atualizado_em !== row.atualizado_em) {
+          if (!opcoes.silencioso) {
+            pedirConfirmacao('Esse arquivo mudou na nuvem',
+              '"' + row.nome + '" foi atualizado na nuvem em ' +
+              fmtDataHora(Date.parse(row.atualizado_em) || null) +
+              ' (' + descricaoLinhaNuvem(row) + '), depois da última ' +
+              'listagem aqui — provavelmente outro aparelho salvou nele. ' +
+              'Substituir mesmo assim pelo jogo deste aparelho? O que ' +
+              'está na nuvem será apagado, sem desfazer.',
+              function () {
+                salvarManualNaNuvem(arquivoLocal, { confirmado: true })
+                  .then(function (r) {
+                    toast(r.ok ? '☁️ Arquivo atualizado na nuvem.'
+                      : '⚠️ ' + (r.erro || 'Não foi possível salvar na nuvem.'));
+                    renderSeContaVisivel();
+                  });
+              }, 'Substituir na nuvem', null, { perigo: true });
+          }
+          return { ok: false, conflito: true, arquivo: row };
+        }
+      }
+      var campos = camposSaveNuvem(arquivoLocal.nome, payload, meta);
+      var gravar = cloudId
+        ? atualizarSaveNuvem(cloudId, campos)
+        : criarSaveNuvem(arquivoLocal.nome, payload, meta);
+      return gravar.then(function (gravado) {
+        ctx = metaAtualNuvem();
+        ctx.u.enviados[arquivoLocal.id] = gravado.id;
+        tirarDaFila(ctx.u, 'manual', arquivoLocal.id);
+        gravarMetaNuvem(ctx.meta);
+        UI.nuvem.ultimoErroRede = false;
+        if (UI.nuvem.lista) {
+          var atual = linhaNuvemPorId(gravado.id);
+          if (atual) {
+            atual.nome = gravado.nome; atual.clube = gravado.clube;
+            atual.tecnico = gravado.tecnico; atual.data_jogo = gravado.data_jogo;
+            atual.temporada = gravado.temporada; atual.tamanho = gravado.tamanho;
+            atual.atualizado_em = gravado.atualizado_em;
+          } else UI.nuvem.lista.unshift(gravado);
+        }
+        return { ok: true, arquivo: gravado };
+      });
+    });
+  }).then(function (r) { return r; }, function (e) {
+    var ctx = metaAtualNuvem();
+    if (ctx) {
+      filaPendente(ctx.u, { tipo: 'manual', localId: arquivoLocal.id,
+        nome: arquivoLocal.nome });
+      gravarMetaNuvem(ctx.meta);
+    }
+    if (e && e.rede) UI.nuvem.ultimoErroRede = true;
+    renderSeContaVisivel();
+    return { ok: false, rede: !!(e && e.rede), pendente: true,
+      erro: e && e.sessaoExpirada ? erroNuvemPt(401, null, 'nuvem')
+        : e && e.rede ? erroRedePt(e)
+        : erroNuvemPt(e && e.status, e && e.dados, 'nuvem') };
+  });
+}
+/* Locais ainda não enviados p/ ESTE usuário (sem duplicar a cada
+   login: o mapa enviados lembra; nome igual na nuvem não duplica
+   sem perguntar). */
+function locaisParaEnviarNuvem() {
+  var ctx = metaAtualNuvem();
+  if (!ctx) return [];
+  var lista = listarArquivos();
+  return lista.arquivos.filter(function (a) {
+    return !a.corrompido && !ctx.u.enviados[a.id];
+  });
+}
+function enviarLocaisParaNuvem(opcoes) {
+  opcoes = opcoes || {};
+  if (!sessaoAtual()) return Promise.resolve({ ok: false, deslogado: true });
+  return listarSavesNuvem().then(function (r) {
+    if (!r.ok) return { ok: false, erro: r.erro, rede: r.rede };
+    var nomesNuvem = {};
+    (UI.nuvem.lista || []).forEach(function (row) { nomesNuvem[row.nome] = row; });
+    var pendentes = locaisParaEnviarNuvem();
+    var enviados = 0, pulados = 0, falhas = 0;
+    var cadeia = Promise.resolve();
+    /* O automático local também sobe (vira o Automático da nuvem),
+       salvo se houver conflito esperando escolha. */
+    var ctx = metaAtualNuvem();
+    if (storageGet(SAVE_AUTO) && !(ctx && ctx.u.conflito)) {
+      cadeia = cadeia.then(function () {
+        return sincronizarAutoNuvem().then(function (s) {
+          if (s.ok) enviados++; else if (!s.conflito) falhas++;
+        });
+      });
+    }
+    pendentes.forEach(function (arquivo) {
+      cadeia = cadeia.then(function () {
+        if (nomesNuvem[arquivo.nome] && !opcoes.confirmado) {
+          pulados++;
+          return null;
+        }
+        return salvarManualNaNuvem(arquivo, { silencioso: true })
+          .then(function (s) {
+            if (s.ok) enviados++; else falhas++;
+          });
+      });
+    });
+    return cadeia.then(function () {
+      renderSeContaVisivel();
+      return { ok: falhas === 0, enviados: enviados,
+        pulados: pulados, falhas: falhas };
+    });
+  });
+}
+function tentarPendentesNuvem() {
+  if (!sessaoAtual() || UI._tentandoPendentes) return Promise.resolve({ ok: false });
+  var ctx = metaAtualNuvem();
+  if (!ctx || !ctx.u.pendentes.length) return Promise.resolve({ ok: true, nada: true });
+  UI._tentandoPendentes = true;
+  var itens = ctx.u.pendentes.slice();
+  var cadeia = Promise.resolve();
+  itens.forEach(function (item) {
+    cadeia = cadeia.then(function () {
+      if (item.tipo === 'auto') return sincronizarAutoNuvem();
+      if (item.tipo === 'renomear')
+        return renomearSaveNuvem(item.cloudId, item.nome);
+      if (item.tipo === 'manual') {
+        var lista = listarArquivos();
+        var arquivo = arquivoPorId(lista.indice, item.localId);
+        if (!arquivo) {
+          var c2 = metaAtualNuvem();
+          if (c2) { tirarDaFila(c2.u, 'manual', item.localId); gravarMetaNuvem(c2.meta); }
+          return null;
+        }
+        return salvarManualNaNuvem(arquivo, { silencioso: true });
+      }
+      return null;
+    });
+  });
+  return cadeia.then(function () {
+    UI._tentandoPendentes = false;
+    renderSeContaVisivel();
+    return { ok: true };
+  }, function () {
+    UI._tentandoPendentes = false;
+    return { ok: false };
+  });
+}
+/* ---- conflito do automático: nunca sobrescrever em silêncio ---- */
+function mostrarConflitoNuvem(rowNuvem, autoLocal) {
+  var metaLocal = autoLocal && autoLocal.meta;
+  var texto = 'Na nuvem: ' + descricaoLinhaNuvem(rowNuvem) + '. ' +
+    'Neste aparelho: ' + (metaLocal ? descricaoMeta(metaLocal) : 'jogo automático') +
+    ', salvo em ' + fmtDataHora(autoLocal ? autoLocal.salvoEm : null) + '. ' +
+    'Os dois lados têm progresso diferente. Usar o da nuvem substitui ' +
+    'o automático deste aparelho; manter o deste aparelho substitui ' +
+    'o da nuvem. Arquivos manuais não são tocados. Cancelar decide depois ' +
+    '(nada é sobrescrito e a sincronização do automático fica pausada).';
+  pedirConfirmacao('Qual jogo vale?', texto, function () {
+    baixarECarregarNuvem(rowNuvem.id).then(function (r) {
+      if (!r.ok) { toast('⚠️ ' + r.erro); renderSeContaVisivel(); return; }
+      UI.resumoTemporada = null;
+      ir(meuClubeId() ? 'principal' : 'sem-clube');
+      toast('☁️ Jogo da nuvem carregado. Bom jogo, ' +
+        (UI.estado.tecnico.nome || 'técnico') + '!');
+    });
+  }, 'Usar o da nuvem', {
+    rotulo: 'Manter o deste aparelho',
+    aoExtra: function () {
+      sincronizarAutoNuvem({ forcar: true }).then(function (r) {
+        toast(r.ok ? '☁️ Jogo deste aparelho enviado p/ a nuvem.'
+          : '⚠️ ' + (r.erro || 'Não foi possível enviar agora; tento de novo depois.'));
+        renderSeContaVisivel();
+      });
+    }
+  });
+}
+/* Ao logar/abrir/abrir arquivos: lista a nuvem, detecta conflito do
+   automático, oferece carregar (sem save local) ou enviar os locais
+   (primeiro login) e tenta a fila pendente. Nunca bloqueia. */
+function verificarNuvem(origem) {
+  if (!sessaoAtual() || UI._verificandoNuvem || UI.confirmar)
+    return Promise.resolve({ ok: false });
+  UI._verificandoNuvem = true;
+  return listarSavesNuvem().then(function (r) {
+    UI._verificandoNuvem = false;
+    if (!r.ok) return r;
+    var lista = UI.nuvem.lista || [];
+    var autoRow = adotarAutoNuvem(lista);
+    var indice = lerIndice();
+    var ctx = metaAtualNuvem();
+    if (autoRow && !indice.auto) {
+      if (UI._ofertaCarregarNuvem !== autoRow.atualizado_em) {
+        UI._ofertaCarregarNuvem = autoRow.atualizado_em;
+        pedirConfirmacao('Seu jogo está na nuvem',
+          descricaoLinhaNuvem(autoRow) + '. Carregar agora neste ' +
+          'aparelho e continuar a mesma carreira? Seus arquivos ' +
+          'manuais deste aparelho não são apagados.',
+          function () {
+            baixarECarregarNuvem(autoRow.id).then(function (res) {
+              if (!res.ok) { toast('⚠️ ' + res.erro); renderSeContaVisivel(); return; }
+              UI.resumoTemporada = null;
+              ir(meuClubeId() ? 'principal' : 'sem-clube');
+              toast('☁️ Jogo da nuvem carregado. Bom jogo!');
+            });
+          }, 'Carregar da nuvem');
+        return { ok: true, ofertaCarregar: true };
+      }
+      return { ok: true };
+    }
+    if (autoRow && indice.auto) {
+      var cloudMs = Date.parse(autoRow.atualizado_em) || 0;
+      var localMs = num(indice.auto.salvoEm);
+      var mudouDesdeBase = ctx && ctx.u.autoAtualizadoEm &&
+        autoRow.atualizado_em !== ctx.u.autoAtualizadoEm;
+      var nuvemMaisNova = cloudMs > localMs + 2000 &&
+        (!ctx || autoRow.atualizado_em !== ctx.u.autoAtualizadoEm);
+      if ((ctx && ctx.u.conflito) || mudouDesdeBase || nuvemMaisNova) {
+        if (ctx && !ctx.u.conflito) {
+          ctx.u.conflito = true;
+          gravarMetaNuvem(ctx.meta);
+        }
+        mostrarConflitoNuvem(autoRow, indice.auto);
+        return { ok: true, conflito: true };
+      }
+      /* Local mais novo e nuvem é a versão que conhecemos: sobe. */
+      if (localMs > cloudMs + 2000 && ctx &&
+          autoRow.atualizado_em === ctx.u.autoAtualizadoEm &&
+          localMs !== num(ctx.u.autoLocalSalvoEm)) {
+        sincronizarAutoNuvem().then(function () {}, function () {});
+        return { ok: true, sincronizando: true };
+      }
+    }
+    if (origem === 'login' && ctx && !ctx.u.ofertaFeita) {
+      var paraEnviar = locaisParaEnviarNuvem();
+      var temAutoLocal = !!storageGet(SAVE_AUTO);
+      if (paraEnviar.length || temAutoLocal) {
+        ctx.u.ofertaFeita = true;
+        gravarMetaNuvem(ctx.meta);
+        pedirConfirmacao('Enviar seus saves p/ a nuvem?',
+          'Você tem ' + (temAutoLocal ? 'o save automático e ' : '') +
+          plural(paraEnviar.length, 'arquivo manual', 'arquivos manuais') +
+          ' neste aparelho. Enviar agora p/ a nuvem e continuar a mesma ' +
+          'carreira no navegador e no APK? Nada é apagado daqui. ' +
+          'Você também pode enviar depois, um por um, em Arquivos de save.',
+          function () {
+            enviarLocaisParaNuvem().then(function (res) {
+              toast(res.ok
+                ? '☁️ Saves enviados p/ a nuvem.'
+                : '⚠️ Nem tudo subiu agora (internet?). O que faltou tenta de novo depois; nada foi perdido.');
+              renderSeContaVisivel();
+            });
+          }, 'Enviar p/ a nuvem');
+        return { ok: true, ofertaEnviar: true };
+      }
+      ctx.u.ofertaFeita = true;
+      gravarMetaNuvem(ctx.meta);
+    }
+    tentarPendentesNuvem().then(function () {}, function () {});
+    return { ok: true };
+  }, function () {
+    UI._verificandoNuvem = false;
+    return { ok: false };
+  });
+}
+function aposLoginNuvem() {
+  agendarRenovacaoSessao();
+  return verificarNuvem('login');
+}
+/* ---- telas: conta no menu, tela de conta, seção da nuvem ---- */
+function contaMenuHtml() {
+  var s = sessaoAtual();
+  if (!s) {
+    return '<div class="grid-2 conta-menu-botoes">' +
+      '<button class="btn" data-action="conta-abrir" data-id="entrar">👤 Entrar</button>' +
+      '<button class="btn fantasma" data-action="conta-abrir" data-id="criar">Criar conta</button></div>' +
+      '<p class="small center">Conta opcional: com ela, seus saves vão p/ a nuvem ' +
+      'e a mesma carreira continua no navegador e no APK. Sem conta, joga igual.</p>';
+  }
+  return '<div class="conta-menu"><div class="grow conta-menu-info">' +
+    '<b class="conta-email">' + esc(s.email) + '</b>' +
+    '<span class="small conta-sync">' + esc(textoSyncNuvem()) + '</span></div>' +
+    '<button class="btn fantasma conta-sair" data-action="conta-sair">Sair</button></div>';
+}
+function cartaoNuvemHtml(row) {
+  var ctx = metaAtualNuvem();
+  var ehAuto = ctx && ctx.u.autoId === row.id || row.nome === NOME_AUTO_NUVEM;
+  var selo = ehAuto ? '<span class="selo-save auto">AUTOMÁTICO · NUVEM</span>'
+    : '<span class="selo-save nuvem">NUVEM</span>';
+  var linhas = '<div class="small"><b>' + esc(row.clube || 'Sem clube') +
+    '</b> · técnico ' + esc(row.tecnico || 'Técnico') + '</div>' +
+    '<div class="small">Data no jogo: ' +
+    (row.data_jogo ? fmtData(row.data_jogo) : '—') +
+    (row.temporada ? ' · temporada ' + row.temporada : '') + '</div>' +
+    '<div class="small">Atualizado em ' +
+    fmtDataHora(Date.parse(row.atualizado_em) || null) +
+    ' · tamanho ' + fmtTamanho(row.tamanho) + '</div>';
+  var renomeando = UI.renomeandoNuvemId === row.id;
+  var topo = renomeando
+    ? '<label class="campo">Nome do arquivo<input type="text" id="save-nome-nuvem-input" ' +
+      'data-entrada="save-nome-nuvem" maxlength="60" value="' +
+      esc(UI.nomeNuvemEditado) + '"></label><div class="grid-2">' +
+      '<button class="btn fantasma" data-action="nuvem-renomear-cancelar">Cancelar</button>' +
+      '<button class="btn primario" data-action="nuvem-renomear-confirmar" data-id="' +
+      esc(row.id) + '">Salvar nome</button></div>'
+    : '<div class="row"><b class="grow save-nome">' + esc(row.nome) + '</b>' + selo + '</div>' +
+      linhas;
+  var podeSalvar = !!UI.estado;
+  var acoes = '<div class="grid-2 save-acoes">' +
+    '<button class="btn primario" data-action="nuvem-carregar" data-id="' +
+    esc(row.id) + '">▶ Carregar</button>' +
+    '<button class="btn" data-action="nuvem-salvar-aqui" data-id="' + esc(row.id) + '"' +
+    (podeSalvar ? '' : ' disabled') + '>💾 Salvar aqui</button>' +
+    (ehAuto
+      ? '<button class="btn fantasma" data-action="nuvem-sincronizar-agora">☁️ Sincronizar</button>'
+      : '<button class="btn fantasma" data-action="nuvem-renomear" data-id="' +
+        esc(row.id) + '">✏️ Renomear</button>') +
+    '<button class="btn perigo" data-action="nuvem-excluir" data-id="' +
+    esc(row.id) + '">🗑️ Excluir</button></div>' +
+    (ehAuto ? '<p class="small">O automático da nuvem acompanha seu jogo ' +
+      'sozinho (com internet). O nome é fixo p/ o outro aparelho reconhecer.</p>' : '');
+  return '<div class="card save-card' + (ehAuto ? ' destaque' : '') + '">' +
+    topo + acoes + '</div>';
+}
+function secaoNuvemHtml() {
+  var s = sessaoAtual();
+  if (!s) {
+    return '<h2 class="secao-titulo">☁️ Na nuvem</h2>' +
+      '<div class="card"><p>Com uma conta (opcional), seus saves ficam ' +
+      'na nuvem e a mesma carreira continua no navegador e no APK.</p>' +
+      '<div class="grid-2">' +
+      '<button class="btn" data-action="conta-abrir" data-id="entrar">👤 Entrar</button>' +
+      '<button class="btn fantasma" data-action="conta-abrir" data-id="criar">Criar conta</button>' +
+      '</div></div>';
+  }
+  var corpo = '<h2 class="secao-titulo">☁️ Na nuvem</h2>' +
+    '<p class="small"><b class="conta-email-inline">' + esc(s.email) + '</b> · ' +
+    esc(textoSyncNuvem()) + '</p>';
+  if (UI.nuvem.erro)
+    corpo += '<div class="aviso" role="alert">⚠️ ' + esc(UI.nuvem.erro) +
+      '<div class="grid-2 secao-par"><button class="btn" data-action="nuvem-atualizar">Tentar de novo</button>' +
+      '<button class="btn fantasma" data-action="conta-sair">Sair da conta</button></div></div>';
+  if (UI.nuvem.carregando && !UI.nuvem.lista)
+    corpo += '<p class="muted center">Lendo os saves da nuvem…</p>';
+  else if (UI.nuvem.lista && !UI.nuvem.lista.length && !UI.nuvem.erro)
+    corpo += '<div class="card"><b>Nenhum save na nuvem ainda.</b>' +
+      '<p class="muted">Salve um arquivo novo ou envie os deste aparelho: ' +
+      'eles aparecem aqui e no outro aparelho.</p></div>';
+  else if (UI.nuvem.lista)
+    corpo += UI.nuvem.lista.map(cartaoNuvemHtml).join('');
+  var paraEnviar = locaisParaEnviarNuvem();
+  if (paraEnviar.length)
+    corpo += '<button class="btn bloco" data-action="nuvem-enviar-todos">' +
+      '☁️ Enviar ' + plural(paraEnviar.length, 'arquivo deste aparelho',
+        'arquivos deste aparelho') + ' p/ a nuvem</button>';
+  return corpo;
+}
+function confirmarCarregarNuvem(id) {
+  var row = linhaNuvemPorId(id);
+  if (!row) { toast('Esse arquivo da nuvem não está mais na lista. Atualize e tente de novo.'); return; }
+  var texto = descricaoLinhaNuvem(row) + '.';
+  if (UI.estado && progressoNaoSalvo())
+    texto += ' Atenção: seu progresso atual ainda não foi salvo e será perdido.';
+  texto += ' O save automático deste aparelho passa a ser esse jogo ' +
+    '(é assim que "Continuar" segue a mesma carreira). Arquivos manuais ' +
+    'deste aparelho e da nuvem não são apagados.';
+  pedirConfirmacao('Carregar "' + row.nome + '" da nuvem?', texto, function () {
+    toast('Baixando da nuvem…');
+    baixarECarregarNuvem(id).then(function (r) {
+      if (!r.ok) { toast('⚠️ ' + r.erro); renderSeContaVisivel(); return; }
+      UI.resumoTemporada = null;
+      UI.novoSaveAberto = false; UI.renomeandoId = null; UI.renomeandoNuvemId = null;
+      ir(meuClubeId() ? 'principal' : 'sem-clube');
+      toast('☁️ Jogo da nuvem carregado. Bom jogo, ' +
+        (UI.estado.tecnico.nome || 'técnico') + '!');
+    });
+  }, 'Carregar');
+}
+/* "Salvar aqui" num cartão da nuvem: grava neste aparelho E na
+   nuvem. Se o registro mudou desde a listagem, avisa antes. */
+function salvarAquiNuvemFluxo(id, confirmado) {
+  var conhecido = linhaNuvemPorId(id);
+  toast('Salvando na nuvem…');
+  buscarLinhaNuvem(id).then(function (row) {
+    if (!row) {
+      toast('⚠️ Esse arquivo foi apagado da nuvem (outro aparelho?). Nada foi alterado.');
+      listarSavesNuvem();
+      return null;
+    }
+    if (!confirmado && conhecido && row.atualizado_em !== conhecido.atualizado_em) {
+      pedirConfirmacao('Esse arquivo mudou na nuvem',
+        '"' + row.nome + '" foi atualizado na nuvem em ' +
+        fmtDataHora(Date.parse(row.atualizado_em) || null) + ' (' +
+        descricaoLinhaNuvem(row) + '), depois da listagem aqui — ' +
+        'provavelmente outro aparelho salvou nele. Substituir mesmo ' +
+        'assim pelo seu jogo atual? O que está na nuvem será apagado.',
+        function () { salvarAquiNuvemFluxo(id, true); },
+        'Substituir na nuvem', null, { perigo: true });
+      return null;
+    }
+    var ctx = metaAtualNuvem();
+    var ehAuto = (ctx && ctx.u.autoId === id) || row.nome === NOME_AUTO_NUVEM;
+    if (ehAuto) {
+      salvarAuto();
+      return sincronizarAutoNuvem({ forcar: true }).then(function (r) {
+        toast(r.ok ? '☁️ Automático salvo neste aparelho e na nuvem.'
+          : '⚠️ Salvo neste aparelho. ' + (r.erro || 'A nuvem tenta de novo depois.'));
+        renderSeContaVisivel();
+      });
+    }
+    var localId = null;
+    if (ctx) Object.keys(ctx.u.enviados).forEach(function (lid) {
+      if (ctx.u.enviados[lid] === id) localId = lid;
+    });
+    return salvarArquivo(localId, row.nome).then(function (local) {
+      if (!local.ok) {
+        toast('⚠️ ' + local.erro);
+        renderSeContaVisivel();
+        return null;
+      }
+      var payload = serializarEstadoAtual();
+      var campos = camposSaveNuvem(row.nome, payload, metaDeEstado(UI.estado));
+      return atualizarSaveNuvem(id, campos).then(function (gravado) {
+        var c2 = metaAtualNuvem();
+        if (c2) {
+          c2.u.enviados[local.arquivo.id] = id;
+          tirarDaFila(c2.u, 'manual', local.arquivo.id);
+          gravarMetaNuvem(c2.meta);
+        }
+        UI.nuvem.ultimoErroRede = false;
+        var atual = linhaNuvemPorId(id);
+        if (atual) {
+          atual.clube = gravado.clube; atual.tecnico = gravado.tecnico;
+          atual.data_jogo = gravado.data_jogo; atual.temporada = gravado.temporada;
+          atual.tamanho = gravado.tamanho; atual.atualizado_em = gravado.atualizado_em;
+        }
+        toast('☁️ Arquivo "' + row.nome + '" salvo neste aparelho e na nuvem.');
+        renderSeContaVisivel();
+      }, function (e) {
+        var c2 = metaAtualNuvem();
+        if (c2) {
+          c2.u.enviados[local.arquivo.id] = id;
+          filaPendente(c2.u, { tipo: 'manual', localId: local.arquivo.id, nome: row.nome });
+          gravarMetaNuvem(c2.meta);
+        }
+        if (e && e.rede) UI.nuvem.ultimoErroRede = true;
+        toast('💾 Salvo neste aparelho. 📴 A nuvem ficou pendente e tenta de novo depois.');
+        renderSeContaVisivel();
+      });
+    });
+  }, function (e) {
+    if (e && e.rede) UI.nuvem.ultimoErroRede = true;
+    toast('⚠️ ' + (e && e.sessaoExpirada ? erroNuvemPt(401, null, 'nuvem') : erroRedePt(e)));
+    renderSeContaVisivel();
+  });
+}
+/* Depois de salvar um arquivo local (novo ou por cima), logado:
+   sobe p/ a nuvem e o toast conta os dois lados sem mentir. */
+function aposSalvarArquivoLocal(arquivo, textoLocal) {
+  if (!sessaoAtual()) { render(); toast(textoLocal); return; }
+  salvarManualNaNuvem(arquivo).then(function (r) {
+    render();
+    if (r.ok) toast(textoLocal + ' ☁️ Também na nuvem.');
+    else if (r.conflito) toast(textoLocal + ' ⚠️ Na nuvem, esse arquivo mudou; nada foi sobrescrito.');
+    else toast(textoLocal + ' 📴 Nuvem pendente (sem internet?): tento de novo depois.');
+  });
+}
+
 /* ---------------- navegação / render ---------------- */
 var TELAS = {};
 /* Seta ← dentro do jogo: volta para a tela de onde o jogador veio
@@ -12087,6 +13214,19 @@ function ir(tela, params) {
   UI.tela = tela; UI.params = params || {}; UI.menuAberto = null;
   if (tela !== 'leilao') UI.leilaoRefs = null;
   render();
+  /* v5.5: chegar ao menu logado confere a nuvem (conflito do
+     automático, fila pendente) sem travar a tela. */
+  if (tela === 'menu') {
+    try {
+      if (sessaoAtual() && !UI._menuNuvemAgendado) {
+        UI._menuNuvemAgendado = true;
+        setTimeout(function () {
+          UI._menuNuvemAgendado = false;
+          if (UI.tela === 'menu') verificarNuvem('menu');
+        }, 60);
+      }
+    } catch (e) {}
+  }
 }
 /* Botão voltar do Android (ponte chamada pela MainActivity):
    fecha menu/confirmação, volta à tela anterior dentro do jogo e
@@ -12186,7 +13326,7 @@ var MENUS = {
   calendario: { icone: '📅', rotulo: 'Jogos', itens: [['classificacao', 'Classificação e jogos'], ['meus-jogos', 'Jogos do seu time'], ['amistosos', 'Marcar amistosos']] },
   tecnico: { icone: '👔', rotulo: 'Clube', itens: [['times', 'Times'], ['estadio', 'Estádio'], ['juniores', 'Juniores'], ['funcionarios', 'Funcionários'], ['procura', 'Procura (buscar jogadores)'], ['financas', 'Finanças']] },
   trofeu: { icone: '🏆', rotulo: 'Prêmios', itens: [['ranking-times', 'Ranking Times'], ['ranking-tecnicos', 'Ranking Técnicos'], ['campeoes', 'Campeões'], ['artilheiros', 'Artilheiros'], ['time-rodada', 'Time da Rodada'], ['time-ano', 'Time do Ano'], ['bola-ouro', 'Bola de Ouro']] },
-  engrenagens: { icone: '⚙️', rotulo: 'Opções', itens: [['noticias', 'Notícias'], ['propostas', 'Propostas recebidas'], ['salvar-jogo', 'Arquivos de save'], ['preferencias', 'Preferências'], ['pedir-demissao', 'Pedir demissão'], ['ir-menu', 'Voltar ao Menu Principal'], ['sobre', 'Sobre']] }
+  engrenagens: { icone: '⚙️', rotulo: 'Opções', itens: [['noticias', 'Notícias'], ['propostas', 'Propostas recebidas'], ['salvar-jogo', 'Arquivos de save'], ['preferencias', 'Preferências'], ['pedir-demissao', 'Pedir demissão'], ['conta', 'Conta e nuvem'], ['ir-menu', 'Voltar ao Menu Principal'], ['sobre', 'Sobre']] }
 };
 function semNav() {
   /* v5.4: escalação em CAMPO é tela cheia (sem nav inferior) — a
@@ -12196,6 +13336,7 @@ function semNav() {
   return ['menu', 'ligas', 'escolha-time', 'partida', 'intervalo', 'pos-jogo', 'fim-temporada', 'sem-clube', 'leilao']
     .indexOf(UI.tela) >= 0 ||
     (UI.tela === 'salvar-jogo' && UI.savesOrigem === 'menu') ||
+    (UI.tela === 'conta' && UI.contaOrigem === 'menu') ||
     !UI.estado || !meuClubeId();
 }
 function secaoAtualMenu() {
@@ -12794,6 +13935,7 @@ TELAS.menu = function () {
         esc(rotuloContinuar) + '</button>' + detalheRecente : '') +
     '<button class="btn bloco" data-action="arquivos-save">💾 Arquivos de save</button>' +
     '<button class="btn fantasma bloco" data-action="sobre">Sobre</button>' +
+    contaMenuHtml() +
     '<p class="small center">' + totalClubes + ' clubes de ' + totalPaises +
     ' países · estaduais, ligas do mundo e continentais · carreira longa</p>',
     '', 'menu-centro');
@@ -12801,10 +13943,18 @@ TELAS.menu = function () {
 TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 5.4</b></p>' +
-    '<p>Jogo de técnico de futebol estilo clássico, feito para celular e 100% offline. ' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 5.5</b></p>' +
+    '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
+    'Funciona 100% offline; com uma conta opcional, seus saves sincronizam ' +
+    'na nuvem e a mesma carreira continua no navegador e no APK. ' +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v5.5:</b> login opcional e saves na nuvem — entre ' +
+    'com e-mail e senha no navegador ou no APK e continue a mesma carreira ' +
+    'nos dois. O automático sincroniza sozinho (com internet); sem conta ou ' +
+    'sem internet, o jogo segue igual, só neste aparelho. Se os dois lados ' +
+    'tiverem progresso diferente, o jogo pergunta qual vale — nunca ' +
+    'sobrescreve em silêncio.</p>' +
     '<p class="muted"><b>v5.4:</b> a escalação em campo cabe inteira na tela — gramado, ' +
     'goleiro e faixa de reservas visíveis sem rolar (o mesmo na intervenção). Auto e ' +
     'formação não escalam lesionado/suspenso, confirmações mostram custo e caixa depois, ' +
@@ -12834,6 +13984,47 @@ TELAS.sobre = function () {
     'Em Uruguai, Paraguai, Chile, Colômbia, Peru, Equador e demais países sem fonte, ' +
     'os clubes são reais, mas os jogadores são gerados ' +
     'pelo jogo — sem fonte pública, nada é disfarçado de real.</p></div>', '');
+};
+TELAS.conta = function () {
+  var s = sessaoAtual();
+  var voltar = UI.contaOrigem === 'jogo' ? 'voltar-historico' : 'ir-menu';
+  if (s) {
+    return telaHtml(tituloTela('Conta e nuvem', voltar),
+      '<div class="card"><p><b class="conta-email">' + esc(s.email) + '</b></p>' +
+      '<p class="small">' + esc(textoSyncNuvem()) + '</p>' +
+      '<p class="muted">Seus saves manuais e o automático sincronizam p/ a ' +
+      'nuvem: entre com a mesma conta no navegador ou no APK e continue ' +
+      'a mesma carreira. Sem internet, o jogo salva neste aparelho e ' +
+      'sincroniza quando a conexão voltar.</p></div>',
+      '<button class="btn primario bloco grande" data-action="conta-saves">☁️ Arquivos de save</button>' +
+      '<button class="btn fantasma bloco" data-action="conta-sair">Sair da conta</button>');
+  }
+  var criar = UI.conta.modo === 'criar';
+  var corpo = '<div class="card conta-form">' +
+    '<p>' + (criar
+      ? 'Crie sua conta p/ guardar os saves na nuvem e continuar a mesma carreira no navegador e no APK.'
+      : 'Entre p/ sincronizar seus saves na nuvem e continuar a mesma carreira no navegador e no APK.') +
+    '</p><p class="muted">A conta é opcional: sem ela, o jogo funciona ' +
+    'igual, só com os saves neste aparelho.</p>' +
+    '<label class="campo">E-mail<input type="email" id="conta-email" ' +
+    'data-entrada="conta-email" autocomplete="email" inputmode="email" ' +
+    'autocapitalize="none" autocorrect="off" spellcheck="false" value="' +
+    esc(UI.conta.email) + '"></label>' +
+    '<label class="campo">Senha' + (criar ? ' (mínimo de 6 caracteres)' : '') +
+    '<input type="password" id="conta-senha" data-entrada="conta-senha" ' +
+    'autocomplete="' + (criar ? 'new-password' : 'current-password') +
+    '" value="' + esc(UI.conta.senha) + '"></label>' +
+    (UI.conta.erro
+      ? '<p class="erro-campo" role="alert">⚠️ ' + esc(UI.conta.erro) + '</p>' : '') +
+    '</div>';
+  var acoes = '<button class="btn primario bloco grande" data-action="conta-enviar"' +
+    (UI.conta.carregando ? ' disabled' : '') + '>' +
+    (UI.conta.carregando ? 'Aguarde…' : criar ? 'Criar conta' : 'Entrar') + '</button>' +
+    '<div class="grid-2">' +
+    '<button class="btn fantasma" data-action="conta-trocar-modo">' +
+    (criar ? 'Já tenho conta' : 'Criar conta') + '</button>' +
+    '<button class="btn fantasma" data-action="conta-sem-conta">Continuar sem conta</button></div>';
+  return telaHtml(tituloTela(criar ? 'Criar conta' : 'Entrar', voltar), corpo, acoes);
 };
 TELAS.ligas = function () {
   var l = UI.ligas;
@@ -17807,6 +18998,15 @@ function cartaoArquivoHtml(ref, entry, ehAuto) {
     : '<div class="row"><b class="grow save-nome">' + esc(nome) + '</b>' + selo + '</div>' +
       linhas;
   var podeSalvar = !!UI.estado;
+  var ctxNuvem = sessaoAtual() ? metaAtualNuvem() : null;
+  var jaNaNuvem = !ehAuto && ctxNuvem && !!ctxNuvem.u.enviados[ref];
+  var extraNuvem = !ctxNuvem ? ''
+    : ehAuto
+      ? '<p class="small">' + esc(textoSyncNuvem()) + '</p>'
+      : jaNaNuvem
+        ? '<p class="small">☁️ Na nuvem ✓ (salvar aqui atualiza os dois lados)</p>'
+        : '<button class="btn bloco" data-action="nuvem-enviar-local" data-id="' +
+          esc(ref) + '">☁️ Enviar p/ a nuvem</button>';
   var acoes = ehAuto
     ? '<div class="save-acoes"><button class="btn primario bloco" data-action="save-carregar" data-id="' +
       esc(ref) + '"' + (entry.corrompido ? ' disabled' : '') +
@@ -17817,7 +19017,7 @@ function cartaoArquivoHtml(ref, entry, ehAuto) {
       '<button class="btn perigo" data-action="save-excluir" data-id="' + esc(ref) +
       '">🗑️ Excluir</button></div>' +
       '<p class="small">O automático é gravado sozinho ao jogar; para guardar ' +
-      'um ponto fixo, crie um arquivo manual abaixo.</p></div>'
+      'um ponto fixo, crie um arquivo manual abaixo.</p>' + extraNuvem + '</div>'
     : '<div class="grid-2 save-acoes">' +
       '<button class="btn primario" data-action="save-carregar" data-id="' + esc(ref) + '"' +
       (entry.corrompido ? ' disabled' : '') + '>▶ Carregar</button>' +
@@ -17826,7 +19026,7 @@ function cartaoArquivoHtml(ref, entry, ehAuto) {
       '<button class="btn fantasma" data-action="save-renomear" data-id="' + esc(ref) +
       '">✏️ Renomear</button>' +
       '<button class="btn perigo" data-action="save-excluir" data-id="' + esc(ref) +
-      '">🗑️ Excluir</button></div>';
+      '">🗑️ Excluir</button></div>' + extraNuvem;
   return '<div class="card save-card' + (ehAuto ? ' destaque' : '') + '">' +
     topo + acoes + '</div>';
 }
@@ -17872,7 +19072,8 @@ TELAS['salvar-jogo'] = function () {
   if (UI.novoSaveAberto && UI.estado) {
     corpo += '<div class="card destaque"><h3>Novo arquivo</h3>' +
       '<p class="small">Vai guardar seu jogo atual: ' +
-      esc(descricaoMeta(metaDeEstado(UI.estado))) + '.</p>' +
+      esc(descricaoMeta(metaDeEstado(UI.estado))) + '.' +
+      (sessaoAtual() ? ' Logado, grava neste aparelho e na nuvem.' : '') + '</p>' +
       '<label class="campo">Nome do arquivo<input type="text" id="save-nome-input" ' +
       'data-entrada="save-nome" maxlength="60" value="' + esc(UI.nomeEditado) +
       '"></label><div class="grid-2">' +
@@ -17880,6 +19081,8 @@ TELAS['salvar-jogo'] = function () {
       '<button class="btn primario" data-action="save-novo-confirmar">💾 Salvar</button>' +
       '</div></div>';
   }
+  corpo += secaoNuvemHtml();
+  corpo += '<h2 class="secao-titulo">📱 Neste aparelho</h2>';
   if (lista.auto) corpo += cartaoArquivoHtml('auto', lista.auto, true);
   corpo += lista.arquivos.map(function (a) {
     return cartaoArquivoHtml(a.id, a, false);
@@ -18143,9 +19346,12 @@ function abrirArquivosSave(origem) {
   UI.savesOrigem = origem;
   UI.novoSaveAberto = false;
   UI.renomeandoId = null;
+  UI.renomeandoNuvemId = null;
   UI.savesErro = '';
   ir('salvar-jogo');
   reconciliarSaves();
+  /* v5.5: logado, lista a nuvem e confere conflito/pendentes. */
+  try { if (sessaoAtual()) verificarNuvem('arquivos'); } catch (e) {}
 }
 function aposCarregarArquivo(r) {
   if (!r.ok) {
@@ -18188,6 +19394,9 @@ function confirmarCarregarArquivo(ref) {
 function sairParaMenu() {
   pararTimerPartida();
   UI.partida = null;
+  /* v5.5: ir ao menu sincroniza o automático na hora (sem esperar o
+     debounce); sem rede, fica pendente e tenta depois. */
+  try { if (sessaoAtual()) sincronizarAutoNuvem(); } catch (e) {}
   ir('menu');
 }
 function pedirSairParaMenu() {
@@ -18277,7 +19486,12 @@ var ACOES = {
     /* Novo jogo NUNCA apaga save em silêncio: o automático será
        substituído (confirmação explícita) e os arquivos manuais
        ficam intactos. */
-    if (!UI._novoJogoConfirmado && temAlgumSave()) {
+    var autoNuvemConhecido = sessaoAtual() && UI.nuvem.lista &&
+      UI.nuvem.lista.some(function (row) { return row.nome === NOME_AUTO_NUVEM; });
+    /* Logado sempre confirma: mesmo sem save local/lista carregada,
+       pode existir um Automático na nuvem que o novo jogo substitui. */
+    if (!UI._novoJogoConfirmado &&
+        (temAlgumSave() || autoNuvemConhecido || sessaoAtual())) {
       var lista = listarArquivos();
       var texto = 'Começar uma carreira nova?';
       if (lista.auto)
@@ -18288,6 +19502,9 @@ var ACOES = {
         texto += ' Seus ' + plural(lista.arquivos.length,
           'arquivo manual continua', 'arquivos manuais continuam') +
           ' guardados em Arquivos de save.';
+      if (sessaoAtual())
+        texto += ' Logado: o Automático da nuvem também será substituído ' +
+          'pelo novo jogo ao sincronizar (arquivos manuais da nuvem ficam).';
       pedirConfirmacao('Novo jogo', texto, function () {
         UI._novoJogoConfirmado = true;
         ACOES['iniciar-jogo']();
@@ -18312,6 +19529,16 @@ var ACOES = {
     UI.timesClubeId = meuClubeId();
     UI.timesDivisao = num(meuClube() && meuClube().divisao, 1);
     var gravouNovo = salvarAuto();
+    /* Novo jogo confirmado substitui o Automático da nuvem sem virar
+       "conflito": a confirmação acima já avisou o custo. */
+    try {
+      var ctxNovo = metaAtualNuvem();
+      if (ctxNovo) {
+        ctxNovo.u.autoForcar = true;
+        ctxNovo.u.conflito = false;
+        gravarMetaNuvem(ctxNovo.meta);
+      }
+    } catch (e) {}
     ir('principal');
     toast(gravouNovo
       ? 'Bem-vindo ao ' + meuClube().nome + ', ' + nome + '!'
@@ -18348,6 +19575,7 @@ var ACOES = {
     if (destino === 'ir-menu') { ACOES['ir-menu'](); return; }
     if (destino === 'sobre') { ir('sobre'); return; }
     if (destino === 'salvar-jogo') { abrirArquivosSave('jogo'); return; }
+    if (destino === 'conta') { UI.contaOrigem = 'jogo'; UI.conta.erro = ''; ir('conta'); return; }
     ir(destino);
   },
   'confirmar-sim': function () {
@@ -19199,8 +20427,8 @@ var ACOES = {
       salvarArquivo(null, nome).then(function (r) {
         if (!r.ok) { UI.savesErro = r.erro; render(); toast(r.erro); return; }
         UI.novoSaveAberto = false;
-        render();
-        toast('💾 Arquivo "' + r.arquivo.nome + '" salvo.');
+        aposSalvarArquivoLocal(r.arquivo,
+          '💾 Arquivo "' + r.arquivo.nome + '" salvo.');
       });
     }, 30);
   },
@@ -19212,9 +20440,16 @@ var ACOES = {
         'Seu jogo atual (' + descricaoMeta(metaDeEstado(UI.estado)) +
         ') entra no arquivo automático agora, substituindo o que está lá.',
         function () {
-          toast(salvarAuto() ? '💾 Save automático atualizado.'
-            : 'Não foi possível salvar neste aparelho.');
+          var gravou = salvarAuto();
           render();
+          if (!gravou) { toast('Não foi possível salvar neste aparelho.'); return; }
+          if (!sessaoAtual()) { toast('💾 Save automático atualizado.'); return; }
+          sincronizarAutoNuvem().then(function (r) {
+            toast(r.ok ? '💾 Automático salvo neste aparelho e na nuvem.'
+              : r.conflito ? '💾 Salvo neste aparelho. ⚠️ A nuvem tem outro progresso: escolha qual vale.'
+              : '💾 Salvo neste aparelho. 📴 Nuvem pendente: tento de novo depois.');
+            renderSeContaVisivel();
+          });
         }, 'Salvar aqui');
       return;
     }
@@ -19230,8 +20465,8 @@ var ACOES = {
         setTimeout(function () {
           salvarArquivo(ref, entry.nome).then(function (r) {
             if (!r.ok) { UI.savesErro = r.erro; render(); toast(r.erro); return; }
-            render();
-            toast('💾 Arquivo "' + r.arquivo.nome + '" atualizado.');
+            aposSalvarArquivoLocal(r.arquivo,
+              '💾 Arquivo "' + r.arquivo.nome + '" atualizado.');
           });
         }, 30);
       }, 'Substituir');
@@ -19247,7 +20482,9 @@ var ACOES = {
       descricaoMeta(entry.meta, entry.salvoEm) +
       '. O arquivo será apagado de vez, sem desfazer.' +
       (ref === 'auto'
-        ? ' O jogo volta a criar um automático no próximo avanço.' : ''),
+        ? ' O jogo volta a criar um automático no próximo avanço.' : '') +
+      (sessaoAtual()
+        ? ' A cópia da nuvem (se houver) não é apagada daqui: exclua na seção "Na nuvem".' : ''),
       function () {
         excluirArquivo(ref).then(function (r) {
           if (!r.ok) { toast(r.erro); render(); return; }
@@ -19274,6 +20511,177 @@ var ACOES = {
     UI.renomeandoId = null;
     render();
     toast('Arquivo renomeado para "' + r.arquivo.nome + '".');
+    /* Logado e já enviado: o nome novo sobe p/ a nuvem também. */
+    try {
+      var ctxRen = metaAtualNuvem();
+      var cloudIdRen = ctxRen && ctxRen.u.enviados[el.getAttribute('data-id')];
+      if (cloudIdRen) renomearSaveNuvem(cloudIdRen, r.arquivo.nome)
+        .then(function () { renderSeContaVisivel(); });
+    } catch (e) {}
+  },
+  /* ---- conta + nuvem (v5.5) ---- */
+  'conta-abrir': function (el) {
+    UI.conta.modo = el.getAttribute('data-id') === 'criar' ? 'criar' : 'entrar';
+    UI.conta.erro = '';
+    UI.contaOrigem = UI.tela === 'salvar-jogo' && UI.savesOrigem === 'jogo'
+      ? 'jogo' : (UI.estado && meuClubeId() && UI.tela !== 'menu' ? 'jogo' : 'menu');
+    ir('conta');
+    UI.focoPendente = 'conta-email';
+  },
+  'conta-trocar-modo': function () {
+    UI.conta.modo = UI.conta.modo === 'criar' ? 'entrar' : 'criar';
+    UI.conta.erro = '';
+    render();
+  },
+  'conta-sem-conta': function () {
+    if (UI.contaOrigem === 'jogo' && UI.estado) ir('principal');
+    else ir('menu');
+  },
+  'conta-saves': function () { abrirArquivosSave(UI.estado ? 'jogo' : 'menu'); },
+  'conta-enviar': function () {
+    if (UI.conta.carregando) return;
+    var criar = UI.conta.modo === 'criar';
+    UI.conta.carregando = true; UI.conta.erro = '';
+    render();
+    (criar ? criarConta(UI.conta.email, UI.conta.senha)
+      : entrarConta(UI.conta.email, UI.conta.senha)).then(function (r) {
+      UI.conta.carregando = false;
+      if (!r.ok) {
+        UI.conta.erro = r.erro;
+        if (UI.tela === 'conta') render();
+        return;
+      }
+      UI.conta.senha = ''; UI.conta.erro = '';
+      toast(criar ? '☁️ Conta criada! Seus saves agora vão p/ a nuvem.'
+        : '☁️ Você entrou. Sincronizando seus saves…');
+      if (UI.contaOrigem === 'jogo' && UI.estado && meuClubeId()) ir('principal');
+      else ir('menu');
+      aposLoginNuvem();
+    });
+  },
+  'conta-sair': function () {
+    var s = sessaoAtual(); if (!s) return;
+    pedirConfirmacao('Sair da conta?',
+      'Você sai de ' + s.email + ' neste aparelho. Seus saves deste ' +
+      'aparelho e os da nuvem continuam guardados; só param de ' +
+      'sincronizar até você entrar de novo.',
+      function () {
+        sairConta().then(function () {
+          toast('Você saiu da conta. Seus saves deste aparelho continuam aqui.');
+          if (UI.tela === 'conta') ir('menu'); else render();
+        });
+      }, 'Sair da conta');
+  },
+  'nuvem-atualizar': function () {
+    toast('Atualizando a nuvem…');
+    verificarNuvem('arquivos').then(function () {
+      return tentarPendentesNuvem();
+    }).then(function () { renderSeContaVisivel(); });
+  },
+  'nuvem-sincronizar-agora': function () {
+    if (UI.estado && progressoNaoSalvo()) salvarAuto();
+    toast('Sincronizando com a nuvem…');
+    sincronizarAutoNuvem().then(function (r) {
+      if (r.ok) toast('☁️ Sincronizado ✓');
+      else if (r.conflito) verificarNuvem('arquivos');
+      else toast('⚠️ ' + (r.erro || 'Não foi possível sincronizar agora; tento de novo depois.'));
+      renderSeContaVisivel();
+    });
+  },
+  'nuvem-carregar': function (el) { confirmarCarregarNuvem(el.getAttribute('data-id')); },
+  'nuvem-salvar-aqui': function (el) {
+    var id = el.getAttribute('data-id');
+    var row = linhaNuvemPorId(id);
+    if (!row) { toast('Esse arquivo da nuvem não está mais na lista. Atualize e tente de novo.'); return; }
+    if (!UI.estado) { toast('Entre num jogo antes de salvar.'); return; }
+    pedirConfirmacao('Substituir "' + row.nome + '" na nuvem?',
+      'Será apagado da nuvem: ' + descricaoLinhaNuvem(row) +
+      '. No lugar entra seu jogo atual: ' +
+      descricaoMeta(metaDeEstado(UI.estado)) +
+      '. Também grava neste aparelho. Não dá para desfazer.',
+      function () { salvarAquiNuvemFluxo(id, false); }, 'Salvar aqui');
+  },
+  'nuvem-excluir': function (el) {
+    var id = el.getAttribute('data-id');
+    var row = linhaNuvemPorId(id);
+    if (!row) { toast('Esse arquivo da nuvem não está mais na lista. Atualize e tente de novo.'); return; }
+    pedirConfirmacao('Excluir "' + row.nome + '" da nuvem?',
+      descricaoLinhaNuvem(row) +
+      '. O arquivo será apagado da nuvem de vez, sem desfazer, e some ' +
+      'do outro aparelho também. Os saves deste aparelho não são apagados.',
+      function () {
+        excluirSaveNuvem(id).then(function (r) {
+          if (UI.renomeandoNuvemId === id) UI.renomeandoNuvemId = null;
+          toast(r.ok ? 'Arquivo excluído da nuvem.' : '⚠️ ' + r.erro);
+          render();
+        });
+      }, 'Excluir da nuvem');
+  },
+  'nuvem-renomear': function (el) {
+    var row = linhaNuvemPorId(el.getAttribute('data-id'));
+    if (!row) return;
+    UI.renomeandoNuvemId = row.id;
+    UI.nomeNuvemEditado = row.nome || '';
+    UI.focoPendente = 'save-nome-nuvem-input';
+    render();
+  },
+  'nuvem-renomear-cancelar': function () { UI.renomeandoNuvemId = null; render(); },
+  'nuvem-renomear-confirmar': function (el) {
+    var id = el.getAttribute('data-id');
+    renomearSaveNuvem(id, UI.nomeNuvemEditado).then(function (r) {
+      if (!r.ok && !r.pendente) { toast('⚠️ ' + r.erro); return; }
+      UI.renomeandoNuvemId = null;
+      render();
+      toast(r.ok ? 'Arquivo da nuvem renomeado para "' + r.arquivo.nome + '".'
+        : '📴 Sem internet: o nome novo fica pendente e sobe quando a conexão voltar.');
+    });
+  },
+  'nuvem-enviar-local': function (el) {
+    var ref = el.getAttribute('data-id');
+    var entry = entradaArquivo(ref);
+    if (!entry) { toast('Esse arquivo não existe mais.'); render(); return; }
+    var mesmoNome = (UI.nuvem.lista || []).filter(function (row) {
+      return row.nome === entry.nome;
+    })[0];
+    var ctx = metaAtualNuvem();
+    if (mesmoNome && ctx && !ctx.u.enviados[ref]) {
+      pedirConfirmacao('Já existe "' + entry.nome + '" na nuvem',
+        'Na nuvem: ' + descricaoLinhaNuvem(mesmoNome) +
+        '. Neste aparelho: ' + descricaoMeta(entry.meta, entry.salvoEm) +
+        '. Substituir o da nuvem por este? Não crio duplicado sem você mandar.',
+        function () {
+          var c2 = metaAtualNuvem();
+          if (c2) { c2.u.enviados[ref] = mesmoNome.id; gravarMetaNuvem(c2.meta); }
+          salvarManualNaNuvem(entry, { confirmado: true }).then(function (r) {
+            toast(r.ok ? '☁️ Arquivo enviado p/ a nuvem.'
+              : '⚠️ ' + (r.erro || 'Não foi possível enviar agora; tento de novo depois.'));
+            render();
+          });
+        }, 'Substituir o da nuvem', null, { perigo: true });
+      return;
+    }
+    toast('Enviando p/ a nuvem…');
+    salvarManualNaNuvem(entry).then(function (r) {
+      toast(r.ok ? '☁️ Arquivo "' + entry.nome + '" enviado p/ a nuvem.'
+        : r.conflito ? '⚠️ Esse arquivo mudou na nuvem; nada foi sobrescrito.'
+        : '⚠️ ' + (r.erro || 'Não foi possível enviar agora; tento de novo depois.'));
+      render();
+    });
+  },
+  'nuvem-enviar-todos': function () {
+    toast('Enviando seus saves p/ a nuvem…');
+    enviarLocaisParaNuvem().then(function (r) {
+      if (!r.ok && r.erro) { toast('⚠️ ' + r.erro); render(); return; }
+      var texto = '☁️ ' + plural(r.enviados, 'save enviado', 'saves enviados') +
+        ' p/ a nuvem.';
+      if (r.pulados) texto += ' ' + plural(r.pulados, 'arquivo com nome igual ficou',
+        'arquivos com nome igual ficaram') + ' de fora p/ não duplicar — ' +
+        'envie um por um se quiser substituir.';
+      if (r.falhas) texto += ' ' + plural(r.falhas, 'arquivo não subiu',
+        'arquivos não subiram') + ' agora (internet?); tento de novo depois.';
+      toast(texto);
+      render();
+    });
   },
   'preferencia-velocidade': function (el) {
     UI.estado.preferencias = UI.estado.preferencias || {};
@@ -19897,6 +21305,12 @@ if (typeof document !== 'undefined' && document.addEventListener) {
         }
       } else if (campo === 'save-nome') {
         UI.nomeEditado = el.value;
+      } else if (campo === 'save-nome-nuvem') {
+        UI.nomeNuvemEditado = el.value;
+      } else if (campo === 'conta-email') {
+        UI.conta.email = el.value;
+      } else if (campo === 'conta-senha') {
+        UI.conta.senha = el.value;
       } else if (campo === 'vender-preco' && UI.vender) {
         formatarCampoMilhar(el);
         UI.vender.precoMilTexto = el.value; UI.vender.erro = '';
@@ -19938,6 +21352,10 @@ if (typeof document !== 'undefined' && document.addEventListener) {
       ev.preventDefault();
       if (ACOES.procurar) ACOES.procurar();
     }
+    if (UI.tela === 'conta' && ev.target && ev.target.tagName === 'INPUT') {
+      ev.preventDefault();
+      if (ACOES['conta-enviar']) ACOES['conta-enviar']();
+    }
   });
   document.addEventListener('focusin', function (ev) {
     if (!campoEditavel(ev.target)) return;
@@ -19971,6 +21389,22 @@ function abrir() {
     reconciliarSaves().then(function () {
       if (UI.tela === 'menu' || UI.tela === 'salvar-jogo') render();
     }).catch(function () {});
+  } catch (e) {}
+  /* v5.5: sessão salva renova sozinha e a nuvem é conferida em
+     segundo plano (conflito/pendentes). Sem conta ou sem rede, a
+     abertura é exatamente a de antes. */
+  try {
+    if (sessaoAtual()) {
+      agendarRenovacaoSessao();
+      verificarNuvem('abertura');
+    }
+    if (typeof window !== 'undefined' && window.addEventListener &&
+        !window.__tbNuvemOnline) {
+      window.__tbNuvemOnline = true;
+      window.addEventListener('online', function () {
+        try { tentarPendentesNuvem(); } catch (e) {}
+      });
+    }
   } catch (e) {}
 }
 if (typeof document !== 'undefined') {
@@ -20019,6 +21453,20 @@ var api = { UI: UI, TELAS: TELAS, ACOES: ACOES, dinheiro: dinheiro, render: rend
   bandeiraNac: bandeiraNac, voltarHistorico: voltarHistorico,
   rotuloTatica: rotuloTatica, funcModalHtml: funcModalHtml,
   formatarCampoMilhar: formatarCampoMilhar, plural: plural,
+  /* conta + nuvem v5.5 p/ teste (teste-nuvem-v55.js) */
+  sessaoAtual: sessaoAtual, entrarConta: entrarConta, criarConta: criarConta,
+  sairConta: sairConta, renovarSessao: renovarSessao,
+  listarSavesNuvem: listarSavesNuvem, baixarECarregarNuvem: baixarECarregarNuvem,
+  excluirSaveNuvem: excluirSaveNuvem, renomearSaveNuvem: renomearSaveNuvem,
+  sincronizarAutoNuvem: sincronizarAutoNuvem, agendarSyncNuvem: agendarSyncNuvem,
+  salvarManualNaNuvem: salvarManualNaNuvem,
+  enviarLocaisParaNuvem: enviarLocaisParaNuvem,
+  locaisParaEnviarNuvem: locaisParaEnviarNuvem,
+  tentarPendentesNuvem: tentarPendentesNuvem,
+  verificarNuvem: verificarNuvem, textoSyncNuvem: textoSyncNuvem,
+  estadoSyncNuvem: estadoSyncNuvem, erroNuvemPt: erroNuvemPt,
+  validarConta: validarConta, contaMenuHtml: contaMenuHtml,
+  secaoNuvemHtml: secaoNuvemHtml, metaAtualNuvem: metaAtualNuvem,
   textoComDatasBR: textoComDatasBR, excluirNoticiasUI: excluirNoticiasUI,
   mensagensSemDuplicarNoticias: mensagensSemDuplicarNoticias,
   mensagemDuplicaNoticia: mensagemDuplicaNoticia,
