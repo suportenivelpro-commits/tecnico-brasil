@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#07130c"> <meta name="apple-mobile-web-app-capable" content="yes"> <meta name="mobile-web-app-capable" content="yes"> <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"> <meta name="apple-mobile-web-app-title" content="Técnico Brasil"> <link rel="apple-touch-icon" href="icon.png"> <link rel="icon" type="image/png" href="icon.png"> 
+<meta name="theme-color" content="#07130c">
 <meta name="tb-build" content="producao">
 <title>Técnico Brasil Mobile</title>
 <meta name="description" content="624 clubes, jogadores reais, mercado, tática ao vivo e modo agente. Grátis, direto no celular, sem instalar. Bora ser campeão?">
@@ -17973,7 +17973,7 @@ function toast(msg) {
    Tela em Opcoes -> Diagnostico (Copiar/Limpar), sem envio automatico.
    Regra p/ catch novo: vazio so p/ cosmetico/audio/feature-detect;
    quem muda estado, persiste, sincroniza ou degrada regra registra. */
-var VERSAO_DIAG = '8.1'; /* acompanhar a versao do Sobre */
+var VERSAO_DIAG = '8.2'; /* acompanhar a versao do Sobre */
 var DIAG_KEY = 'tb3-diagnostico-v1', DIAG_MAX = 50, DIAG_MAX_CHARS = 30000;
 var _diag = { lista: null, timer: null };
 function diagLimparTexto(txt) {
@@ -20915,6 +20915,27 @@ function sessaoAtual() {
   return UI.conta.sessao || null;
 }
 function geracaoSessao() { return num(UI._geracaoSessao); }
+/* v8.2 (decisao do Felipe): NA WEB so joga logado por e-mail, sem
+   carreira local solta. APK = WebView file:// (local + conta
+   opcional, offline, nada muda). Web = http/https. Sem location
+   (teste) = nao-web, comportamento local de sempre. */
+function ehWeb() {
+  try {
+    return typeof location !== 'undefined' &&
+      /^https?:$/.test(location.protocol || '');
+  } catch (e) { return false; }
+}
+function webSemConta() { return ehWeb() && !sessaoAtual(); }
+var TEXTO_WEB_CONTA = 'Na web, sua carreira fica na sua conta: ' +
+  'entre ou crie conta grátis para jogar e continuar em qualquer aparelho.';
+function exigirContaWeb() {
+  if (!webSemConta()) return false;
+  UI.conta.modo = 'entrar'; UI.conta.erro = '';
+  UI.contaOrigem = 'menu'; UI._webExigeConta = true;
+  ir('conta');
+  UI.focoPendente = 'conta-email';
+  return true;
+}
 function metaDoUsuarioNuvem(userId) { /* v7.5 QA1 meta do dono do voo */
   if (!userId) return null;
   var meta = lerMetaNuvem();
@@ -21384,6 +21405,13 @@ function sairConta() {
       return { ok: true, substituido: true }; /* v7.5 QA1 + v7.7 re-login mesma conta */
     limparSessao();
     UI.nuvem.lista = null;
+    if (ehWeb()) {
+      /* v8.2 web: deslogado nao continua a carreira — ela fica
+         guardada (nuvem + cache local) e volta ao entrar. */
+      pararTimerPartida();
+      UI.estado = null; UI.partida = null; UI.partidaCtx = null;
+      UI.historico = []; UI.confirmar = null;
+    }
     renderSeContaVisivel();
     return { ok: true };
   };
@@ -22367,13 +22395,18 @@ function verificarNuvem(origem) {
     if (adiadoLogin && ctx && !ctx.u.ofertaFeita &&
         (locaisParaEnviarNuvem().length || storageGet(SAVE_AUTO)))
       UI._ofertaLoginPendente = true; /* v7.9 QA1-4 sem marcar ofertaFeita */
-    if (origem === 'login' && ctx && !ctx.u.ofertaFeita) {
+    /* v8.2 web: save local antigo (de antes do login obrigatorio)
+       e oferecido p/ importar a cada login ate subir — recusar nao
+       apaga nem esconde p/ sempre. Automatico ja sincronizado com
+       esta conta nao gera oferta repetida. */
+    if (origem === 'login' && ctx && (!ctx.u.ofertaFeita || ehWeb())) {
       var paraEnviar = locaisParaEnviarNuvem();
-      var temAutoLocal = !!storageGet(SAVE_AUTO);
+      var autoJaNaConta = !!(autoRow && indice.auto &&
+        num(ctx.u.autoLocalSalvoEm) === num(indice.auto.salvoEm));
+      var temAutoLocal = !!storageGet(SAVE_AUTO) && !autoJaNaConta;
       if (paraEnviar.length || temAutoLocal) {
         if (UI.confirmar) return { ok: true, adiado: true };
-        ctx.u.ofertaFeita = true;
-        gravarMetaNuvem(ctx.meta);
+        if (!ehWeb()) { ctx.u.ofertaFeita = true; gravarMetaNuvem(ctx.meta); }
         pedirConfirmacaoAssincrona('Enviar seus saves p/ a nuvem?',
           'Você tem ' + (temAutoLocal ? 'o save automático e ' : '') +
           plural(paraEnviar.length, 'arquivo manual', 'arquivos manuais') +
@@ -22411,8 +22444,11 @@ function contaMenuHtml() {
     return '<div class="grid-2 conta-menu-botoes">' +
       '<button class="btn" data-action="conta-abrir" data-id="entrar">👤 Entrar</button>' +
       '<button class="btn fantasma" data-action="conta-abrir" data-id="criar">Criar conta</button></div>' +
-      '<p class="small center">Conta opcional: com ela, seus saves vão p/ a nuvem ' +
-      'e a mesma carreira continua no navegador e no APK. Sem conta, joga igual.</p>';
+      '<p class="small center">' + (ehWeb()
+        ? TEXTO_WEB_CONTA
+        : 'Conta opcional: com ela, seus saves vão p/ a nuvem ' +
+          'e a mesma carreira continua no navegador e no APK. Sem conta, joga igual.') +
+      '</p>';
   }
   return '<div class="conta-menu"><div class="grow conta-menu-info">' +
     '<b class="conta-email" title="' + esc(s.email) + '">' + esc(s.email) + '</b>' +
@@ -22465,8 +22501,10 @@ function secaoNuvemHtml() {
   var s = sessaoAtual();
   if (!s) {
     return '<h2 class="secao-titulo">☁️ Na nuvem</h2>' +
-      '<div class="card"><p>Com uma conta (opcional), seus saves ficam ' +
-      'na nuvem e a mesma carreira continua no navegador e no APK.</p>' +
+      '<div class="card"><p>' + (ehWeb()
+        ? TEXTO_WEB_CONTA
+        : 'Com uma conta (opcional), seus saves ficam ' +
+          'na nuvem e a mesma carreira continua no navegador e no APK.') + '</p>' +
       '<div class="grid-2">' +
       '<button class="btn" data-action="conta-abrir" data-id="entrar">👤 Entrar</button>' +
       '<button class="btn fantasma" data-action="conta-abrir" data-id="criar">Criar conta</button>' +
@@ -22661,6 +22699,7 @@ var TELAS = {};
    v5.3: ficha aberta da Procura volta para a Procura, não p/ o elenco. */
 function voltarHistorico() {
   if (partidaViva()) { ir('intervalo'); return true; } /* v7.7 QA3-1 */
+  if (webSemConta()) { UI.historico = []; ir('menu'); return true; }
   if (UI.historico.length) {
     var destino = UI.historico.pop();
     UI._suprimirCliqueAte = Date.now() + 300; UI._suprimirArrastoAte = Date.now() + 300; /* v7.8 UX3 H4 */
@@ -22690,6 +22729,13 @@ function rotuloVoltarAoJogo() {
   return '▶ Voltar ao jogo (' + min + "\u0027 · " + num(pl[0]) + '×' + num(pl[1]) + ')';
 }
 function ir(tela, params) {
+  /* v8.2 web deslogado: so vitrine (menu), Sobre e Conta. Qualquer
+     tela de jogo/arquivos leva ao login com a explicacao. */
+  if (webSemConta() && ['menu', 'sobre', 'conta'].indexOf(tela) < 0) {
+    tela = 'conta'; params = {};
+    UI.conta.modo = UI.conta.modo === 'criar' ? 'criar' : 'entrar';
+    UI.contaOrigem = 'menu'; UI._webExigeConta = true;
+  }
   /* v7.7 QA3-1: partida viva nao foge p/ mercado/principal/menu —
      so telas do jogo (partida/intervencao/instrucoes/ficha). */
   if (partidaViva() && ['partida', 'intervalo', 'instrucoes',
@@ -24351,7 +24397,9 @@ TELAS.menu = function () {
       '<img class="menu-capa" alt="Técnico Brasil — o manager de futebol no seu celular" ' +
       'src="data:image/jpeg;base64,' + CapaEmbutida.jpeg + '"></div>'
     : '<div class="logo-menu"><div class="bola">⚽</div><h1>Técnico Brasil</h1></div>';
-  var detalheCta = temSave
+  var detalheCta = webSemConta()
+    ? '<p class="small center detalhe-recente">Entre ou crie sua conta grátis</p>'
+    : temSave
     ? '<p class="small center detalhe-recente">' + esc(rotuloContinuar) +
       (detalheRecenteTexto ? ' · ' + esc(detalheRecenteTexto) : '') + '</p>'
     : '';
@@ -24363,7 +24411,7 @@ TELAS.menu = function () {
     '<span>⚽ ' + fmtMilhar(totalClubes) + ' clubes</span>' +
     '<span>⭐ jogadores reais</span><span>🆓 grátis</span>' +
     '<span>📱 sem instalar</span></div>' +
-    avisoCorrompido +
+    (webSemConta() ? '' : avisoCorrompido) +
     '<button class="btn primario bloco grande cta-jogar" data-action="' +
       (temSave ? 'continuar' : 'novo-jogo') + '">▶ Jogar agora</button>' +
     detalheCta +
@@ -24382,12 +24430,23 @@ TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   var clubesBrasil = clubesBrasilDados().length; /* v7.6 UX5-5 contagem calculada */
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 8.1</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 8.2</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
-    'Funciona 100% offline; com uma conta opcional, seus saves sincronizam ' +
-    'na nuvem e a mesma carreira continua no navegador e no APK. ' +
+    (ehWeb()
+      ? 'Na web, você joga logado com seu e-mail e a carreira fica ' +
+        'na sua conta, sincronizada com o APK. '
+      : 'Funciona 100% offline; com uma conta opcional, seus saves sincronizam ' +
+        'na nuvem e a mesma carreira continua no navegador e no APK. ') +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v8.2 — convite com capa + web logada:</b> ' +
+    'o link do Compartilhar com amigos ganhou o final ?jogar=1 ' +
+    'para o WhatsApp buscar a prévia nova, com a capa do jogo, ' +
+    'em vez da antiga guardada sem imagem. E na web agora só joga ' +
+    'logado por e-mail: a carreira fica na sua conta e continua em ' +
+    'qualquer aparelho (save local antigo do navegador é oferecido ' +
+    'p/ importar ao entrar, sem apagar nada). No APK, nada muda: ' +
+    'joga offline e a conta segue opcional.</p>' +
     '<p class="muted"><b>v8.1 — capa e convite:</b> ' +
     'a tela inicial virou vitrine, com a capa do jogo em destaque, ' +
     'botão Jogar agora bem grande e Compartilhar com amigos p/ ' +
@@ -24664,11 +24723,16 @@ TELAS.conta = function () {
   }
   var criar = UI.conta.modo === 'criar';
   var corpo = '<div class="card conta-form">' +
-    '<p>' + (criar
+    '<p>' + (ehWeb() ? TEXTO_WEB_CONTA
+      : criar
       ? 'Crie sua conta p/ guardar os saves na nuvem e continuar a mesma carreira no navegador e no APK.'
       : 'Entre p/ sincronizar seus saves na nuvem e continuar a mesma carreira no navegador e no APK.') +
-    '</p><p class="muted">A conta é opcional: sem ela, o jogo funciona ' +
-    'igual, só com os saves neste aparelho.</p>' +
+    '</p>' + (ehWeb()
+      ? '<p class="muted">Já tem um save neste navegador? Ao entrar, ' +
+        'o jogo oferece enviar esse save p/ a sua conta — nada é ' +
+        'apagado nem sobrescrito sem você confirmar.</p>'
+      : '<p class="muted">A conta é opcional: sem ela, o jogo funciona ' +
+        'igual, só com os saves neste aparelho.</p>') +
     '<label class="campo">E-mail<input type="email" id="conta-email" ' +
     'data-entrada="conta-email" autocomplete="email" inputmode="email" ' +
     'autocapitalize="none" autocorrect="off" spellcheck="false" value="' +
@@ -24690,13 +24754,15 @@ TELAS.conta = function () {
     (UI.conta.carregando ? ' disabled' : '') + '>' +
     (UI.conta.carregando ? 'Aguarde…' : criar ? 'Criar conta' : 'Entrar') + '</button>' +
     /* v7.0 UX1 A8: 3 acoes numa fileira so (acoes fixas enxutas) */
-    '<div class="' + (criar ? 'grid-2' : 'grid-3') + '">' +
+    '<div class="' + (criar ? (ehWeb() ? '' : 'grid-2')
+      : (ehWeb() ? 'grid-2' : 'grid-3')) + '">' +
     '<button class="btn fantasma" data-action="conta-trocar-modo"' +
     (UI.conta.carregando ? ' disabled' : '') + '>' + /* v7.8 UX5-5 */
     (criar ? 'Já tenho conta' : 'Criar conta') + '</button>' +
-    '<button class="btn fantasma" data-action="conta-sem-conta" ' +
-    'aria-label="Continuar sem conta"' +
-    (UI.conta.carregando ? ' disabled' : '') + '>Sem conta</button>' +
+    (ehWeb() ? ''
+      : '<button class="btn fantasma" data-action="conta-sem-conta" ' +
+        'aria-label="Continuar sem conta"' +
+        (UI.conta.carregando ? ' disabled' : '') + '>Sem conta</button>') +
     (criar ? '' : '<button class="btn fantasma" data-action="conta-esqueci" ' +
       'aria-label="Esqueci a senha"' +
       (UI.conta.carregando ? ' disabled' : '') + '>Recuperar</button>') + '</div>';
@@ -32558,6 +32624,7 @@ function trocarNaEscalacao() {
 }
 /* ---- ações de arquivos de save (v5.2) ---- */
 function abrirArquivosSave(origem) {
+  if (exigirContaWeb()) return;
   UI.savesOrigem = origem;
   UI.novoSaveAberto = false;
   UI.renomeandoId = null;
@@ -32687,7 +32754,7 @@ function pedirSairParaMenu() {
 var MSG_COMPARTILHAR = 'Saudade do Brasfoot? ⚽ O Técnico Brasil é um ' +
   'manager completo no celular: 624 clubes, jogadores reais, mercado ' +
   'e tática ao vivo — grátis e sem instalar. Bora jogar? 👇 ' +
-  'https://tecnico-brasil.onrender.com';
+  'https://tecnico-brasil.onrender.com/?jogar=1'; /* v8.2: ?jogar=1 fura o cache de previa do WhatsApp (guardou a versao sem capa) */
 function copiarTextoCompartilhar() {
   function reserva() {
     try {
@@ -32730,8 +32797,9 @@ function compartilharJogo() {
 var ACOES = {
   'compartilhar': function () { compartilharJogo(); },
   'ir-menu': function () { pedirSairParaMenu(); },
-  'arquivos-save': function () { abrirArquivosSave('menu'); },
+  'arquivos-save': function () { if (exigirContaWeb()) return; abrirArquivosSave('menu'); },
   'continuar': function () {
+    if (exigirContaWeb()) return;
     var recente = arquivoMaisRecente();
     if (!recente) { toast('Nenhum jogo salvo encontrado.'); return; }
     if (recente.corrompido) {
@@ -32741,7 +32809,7 @@ var ACOES = {
     if (UI.estado && progressoNaoSalvo()) { confirmarCarregarArquivo(recente.ref); return; }
     carregarArquivo(recente.ref).then(aposCarregarArquivo);
   },
-  'novo-jogo': function () { lerEscolha(); ir('ligas'); },
+  'novo-jogo': function () { if (exigirContaWeb()) return; lerEscolha(); ir('ligas'); },
   'sobre': function () { ir('sobre'); },
   'voltar': function () {
     ir(UI.estado && meuClubeId() ? 'principal'
@@ -34530,13 +34598,19 @@ var ACOES = {
   'conta-sair': function () {
     var s = sessaoAtual(); if (!s) return;
     pedirConfirmacao('Sair da conta?',
-      'Você sai de ' + s.email + ' neste aparelho. Seus saves deste ' +
-      'aparelho e os da nuvem continuam guardados; só param de ' +
-      'sincronizar até você entrar de novo.',
+      ehWeb()
+        ? 'Você sai de ' + s.email + ' neste navegador. Na web, só ' +
+          'joga logado: sua carreira continua guardada na sua conta ' +
+          'e volta ao entrar de novo.'
+        : 'Você sai de ' + s.email + ' neste aparelho. Seus saves deste ' +
+          'aparelho e os da nuvem continuam guardados; só param de ' +
+          'sincronizar até você entrar de novo.',
       function () {
         sairConta().then(function () {
-          toast('Você saiu da conta. Seus saves deste aparelho continuam aqui.');
-          if (UI.tela === 'conta') ir('menu'); else render();
+          toast(ehWeb()
+            ? 'Você saiu da conta. Entre de novo p/ continuar sua carreira.'
+            : 'Você saiu da conta. Seus saves deste aparelho continuam aqui.');
+          if (ehWeb() || UI.tela === 'conta') ir('menu'); else render();
         });
       }, 'Sair da conta');
   },
@@ -36116,6 +36190,7 @@ var api = { UI: UI, TELAS: TELAS, ACOES: ACOES, dinheiro: dinheiro, render: rend
   semGkAptoParaCorrigir: semGkAptoParaCorrigir, /* v7.9 teste */
   diag: diag, diagTexto: diagTexto, diagLimpar: diagLimpar, /* v8.0 teste */
   compartilharJogo: compartilharJogo, MSG_COMPARTILHAR: MSG_COMPARTILHAR, /* v8.1 teste */
+  ehWeb: ehWeb, webSemConta: webSemConta, exigirContaWeb: exigirContaWeb, /* v8.2 teste */
   MUDANCAS: MUDANCAS };
 if (typeof window !== 'undefined') { window.TB3 = window.TB3 || {}; window.TB3.Telas = api; }
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
