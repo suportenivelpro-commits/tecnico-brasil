@@ -1865,6 +1865,15 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
   .menu-centro .grid-2>.btn{font-size:13.5px}
 }
 
+/* v8.3 Fase A: xG ao vivo, leitura pos-jogo, relatorio do adversario */
+.xg-linha{margin:2px 0 0;text-align:center;font-size:12.5px;font-weight:700;
+  color:#e8c85a;line-height:1.25}
+.leitura-xg{margin:8px 2px 2px;font-size:13.5px;line-height:1.35;color:#eef6ef}
+button.proximo-jogo-btn{width:100%;text-align:left;font:inherit;color:inherit;
+  cursor:pointer;min-height:44px}
+.relatorio-setores td{white-space:nowrap}
+.sugestao-tatica{font-weight:700;color:#e8c85a}
+
 </style>
 </head>
 <body>
@@ -8840,6 +8849,43 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
     void tatica; void clube;
     return 'jogada';
   }
+  /* v8.3 Fase A: xG e leitura do jogo. xG de cada chute = a propria
+     probabilidade de conversao que o motor ja usa (origem/autor/
+     goleiro), entao a soma acompanha o lambda sem mudar sorteio nem
+     placar: e leitura, nao uma segunda sorte. */
+  function leituraXG(placar, xg) {
+    var g0 = num(placar && placar[0]), g1 = num(placar && placar[1]);
+    var x0 = num(xg && xg[0]), x1 = num(xg && xg[1]);
+    var difGol = g0 - g1, difXg = x0 - x1;
+    var fmt = function (v) { return v.toFixed(2).replace('.', ','); };
+    var base = 'xG ' + fmt(x0) + ' x ' + fmt(x1) + '. ';
+    if (Math.abs(difXg) < 0.35) {
+      if (difGol === 0) return { codigo: 'equilibrado', texto: base + 'Jogo equilibrado nas chances: o empate faz sentido.' };
+      return { codigo: 'detalhe', texto: base + 'Chances parelhas: o jogo foi decidido no detalhe.' };
+    }
+    var melhor = difXg > 0 ? 0 : 1;
+    if (difGol === 0)
+      return { codigo: 'empate_injusto', ladoMerecedor: melhor,
+        texto: base + 'Quem criou mais não venceu: empate com gosto de injustiça.' };
+    var vencedor = difGol > 0 ? 0 : 1;
+    if (vencedor === melhor) {
+      return Math.abs(difXg) >= 1.2
+        ? { codigo: 'vitoria_merecida', ladoMerecedor: melhor, texto: base + 'Vitória merecida: quem criou mais, venceu.' }
+        : { codigo: 'vitoria_justa', ladoMerecedor: melhor, texto: base + 'Vitória justa pelo que foi criado.' };
+    }
+    return { codigo: 'placar_injusto', ladoMerecedor: melhor,
+      texto: base + 'Placar injusto: quem venceu criou menos chances.' };
+  }
+  /* v8.3: acrescimos realistas por tempo (1-6) a partir do que
+     parou o jogo: gols, cartoes, lesoes e substituicoes do tempo.
+     Deterministico nas contagens (sem sorteio novo). */
+  function acrescimosDoTempo(contagens) {
+    contagens = contagens || {};
+    var base = 1 + num(contagens.gols) * 0.7 + num(contagens.cartoes) * 0.35 +
+      num(contagens.lesoes) * 1.1 + num(contagens.substituicoes) * 0.35 +
+      num(contagens.faltas) * 0.04;
+    return Math.max(1, Math.min(6, Math.round(base)));
+  }
   /*
    * Aplica um resultado fechado ao estado: stats dos jogadores, energia,
    * cartões/suspensão, lesões, confiança, moral, renda. Usado pelo jogo
@@ -8856,7 +8902,7 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
     var detalhe = Object.assign({
       gols: [], cartoes: [], lesoes: [], notas: {}, escalacoes: [[], []], eventos: [],
       stats: { posse: [50, 50], finalizacoes: [0, 0], finalizacoesGol: [0, 0], roubadas: [0, 0],
-        faltas: [0, 0], faltasPerigosas: [0, 0], escanteios: [0, 0] },
+        faltas: [0, 0], faltasPerigosas: [0, 0], escanteios: [0, 0], xg: [0, 0] },
       publico: publicoInfo.publico, renda: publicoInfo.renda, setores: publicoInfo.setores,
       estadio: publicoInfo.estadio, vencedorId: null, penaltis: null
     }, detalheExtra || {});
@@ -8868,7 +8914,7 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
     });
     detalhe.stats = Object.assign({
       posse: [50, 50], finalizacoes: [0, 0], finalizacoesGol: [0, 0], roubadas: [0, 0],
-      faltas: [0, 0], faltasPerigosas: [0, 0], escanteios: [0, 0]
+      faltas: [0, 0], faltasPerigosas: [0, 0], escanteios: [0, 0], xg: [0, 0]
     }, detalhe.stats || {});
     /* v7.2 QA3-3: detalhe nunca anuncia mais gols que o placar
        (W.O. administrativo truncava placar mas nao feed/artilharia). */
@@ -9014,10 +9060,43 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
         var baseFaltas = { leve: 5.2, normal: 6.2, pesada: 7.2, muito_pesada: 8.2 }
           [lado.tatica.marcacao] || 6.2;
         detalhe.stats.faltas[li] = Math.max(1, Math.round(baseFaltas + (rng() - 0.5) * 4));
+        /* v8.3 xG rapido: soma das chances ~ lambda do lado (mesma
+           escala do ao vivo, onde xG do chute = conversao). */
+        var mediaXg = fin > 0 ? num(lado.lambda, 1.2) / fin : 0;
+        var somaXg = 0;
+        for (var ix = 0; ix < fin; ix++)
+          somaXg += Math.min(0.85, mediaXg * (0.3 + rng() * 1.4));
+        detalhe.stats.xg[li] = Math.round(somaXg * 100) / 100;
       });
       var posseCasa = clamp(Math.round(50 + (lados[0].ratings.meio - lados[1].ratings.meio) * 0.9 + ((lados[0].ratings.jogadoresEmCampo||11) - (lados[1].ratings.jogadoresEmCampo||11)) * 4 + (rng() - 0.5) * 8), 20, 80); /* v6.9 QA3-1 */
       detalhe.stats.posse = [posseCasa, 100 - posseCasa];
     }
+    /* v8.3: acrescimos do detalhe (ao vivo ja vem pronto) e leitura
+       xG gravada p/ o pos-jogo. Gol rapido aos 45/90 vira 45+/90+. */
+    if (!Array.isArray(detalhe.acrescimos)) {
+      var contTempo = [{ gols: 0, cartoes: 0, lesoes: 0, substituicoes: 2, faltas: 0 },
+                       { gols: 0, cartoes: 0, lesoes: 0, substituicoes: 4, faltas: 0 }];
+      detalhe.gols.forEach(function (g) { contTempo[g.minuto <= 45 ? 0 : 1].gols++; });
+      lados.forEach(function (lado) {
+        (lado.cartoes || []).forEach(function (c) {
+          contTempo[num(c.minuto, 46) <= 45 ? 0 : 1].cartoes++; });
+        (lado.lesoes || []).forEach(function (l) {
+          contTempo[num(l.minuto, 46) <= 45 ? 0 : 1].lesoes++; });
+      });
+      contTempo[0].faltas = Math.round(num(detalhe.stats.faltas[0]) / 2 +
+        num(detalhe.stats.faltas[1]) / 2);
+      contTempo[1].faltas = contTempo[0].faltas;
+      detalhe.acrescimos = [acrescimosDoTempo(contTempo[0]),
+                            acrescimosDoTempo(contTempo[1])];
+      detalhe.gols.forEach(function (g) {
+        if (g.acrescimo) return;
+        if (g.minuto === 45) g.acrescimo = 1 + (String(g.nome || '').length % detalhe.acrescimos[0]);
+        else if (g.minuto === 90) g.acrescimo = 1 + (String(g.nome || '').length % detalhe.acrescimos[1]);
+      });
+    }
+    detalhe.stats.xg = [Math.round(num(detalhe.stats.xg && detalhe.stats.xg[0]) * 100) / 100,
+                        Math.round(num(detalhe.stats.xg && detalhe.stats.xg[1]) * 100) / 100];
+    detalhe.leituraXG = leituraXG([lados[0].gols, lados[1].gols], detalhe.stats.xg).texto;
     // Jogadores: gols, notas, energia, cartões, lesões
     lados.forEach(function (lado, li) {
       var mapa = mapaElenco(lado.clube);
@@ -9330,6 +9409,187 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
     });
     return melhor;
   }
+  /* ------------------------------------------------ v8.3 Fase A */
+  function forcaSetoresClube(clube) {
+    var grupos = { gol: ['G'], defesa: ['LD', 'LE', 'ZD', 'ZE'],
+      meio: ['VOL', 'ME', 'MD'], ataque: ['AD', 'AE', 'CA'] };
+    var tetos = { gol: 1, defesa: 4, meio: 4, ataque: 3 };
+    var saida = {};
+    Object.keys(grupos).forEach(function (setor) {
+      var lista = (clube.elenco || [])
+        .filter(function (j) { return grupos[setor].indexOf(j.pos) >= 0; })
+        .sort(function (a, b) { return num(b.forca) - num(a.forca); })
+        .slice(0, tetos[setor]);
+      saida[setor] = lista.length
+        ? Math.round(lista.reduce(function (t, j) { return t + num(j.forca); }, 0) /
+            lista.length * 10) / 10
+        : 0;
+    });
+    var titulares = (clube.elenco || []).slice()
+      .sort(function (a, b) { return num(b.forca) - num(a.forca); }).slice(0, 11);
+    saida.geral = titulares.length
+      ? Math.round(titulares.reduce(function (t, j) { return t + num(j.forca); }, 0) /
+          titulares.length * 10) / 10 : 0;
+    return saida;
+  }
+  /* Relatorio do proximo adversario (hub pre-jogo): tudo derivado do
+     estado real, sem mutar nada. Clube pequeno/sem jogos nao quebra. */
+  function relatorioProximoAdversario(estado) {
+    if (!estado || !estado.tecnico || !estado.tecnico.clubeId) return null;
+    var prox = proximoJogoDoUsuario(estado);
+    if (!prox) return null;
+    var comp = estado.competicoes.find(function (c) { return c.id === prox.competicaoId; });
+    var jogo = comp && comp.rodadas[prox.rodadaIdx] &&
+      comp.rodadas[prox.rodadaIdx][prox.jogoIdx];
+    if (!jogo) return null;
+    var meuId = estado.tecnico.clubeId;
+    var casa = jogo.casa === meuId;
+    var adv = estado.clubes[casa ? jogo.fora : jogo.casa];
+    var meu = estado.clubes[meuId];
+    if (!adv || !meu) return null;
+    var tat = adv.tatica || {};
+    var setoresAdv = forcaSetoresClube(adv), setoresMeu = forcaSetoresClube(meu);
+    /* forma: ultimos 5 jogos disputados em qualquer competicao */
+    var recentes = [];
+    estado.competicoes.forEach(function (c2) {
+      (c2.rodadas || []).forEach(function (rodada) {
+        (rodada || []).forEach(function (j2) {
+          if (!j2.jogado || (j2.casa !== adv.id && j2.fora !== adv.id)) return;
+          var gf = j2.casa === adv.id ? num(j2.golsCasa) : num(j2.golsFora);
+          var gc = j2.casa === adv.id ? num(j2.golsFora) : num(j2.golsCasa);
+          recentes.push({ dataISO: j2.dataISO, gf: gf, gc: gc,
+            resultado: gf > gc ? 'V' : gf === gc ? 'E' : 'D',
+            adversarioId: j2.casa === adv.id ? j2.fora : j2.casa });
+        });
+      });
+    });
+    recentes.sort(function (a, b) { return a.dataISO < b.dataISO ? 1 : -1; });
+    var forma = recentes.slice(0, 5);
+    var elenco = (adv.elenco || []).slice();
+    function destaque(campo) {
+      return elenco.slice().sort(function (a, b) {
+        return num(b[campo]) - num(a[campo]) || num(b.forca) - num(a.forca);
+      })[0] || null;
+    }
+    var artilheiro = destaque('golsTemporada');
+    if (artilheiro && num(artilheiro.golsTemporada) <= 0) artilheiro = null;
+    var estrela = destaque('forca');
+    var assistente = destaque('assistenciasTemporada');
+    if (assistente && num(assistente.assistenciasTemporada) <= 0) assistente = null;
+    var rotulos = { gol: 'goleiro', defesa: 'defesa', meio: 'meio-campo', ataque: 'ataque' };
+    var diffs = ['gol', 'defesa', 'meio', 'ataque'].map(function (setor) {
+      return { setor: setor, rotulo: rotulos[setor],
+        diff: Math.round((setoresAdv[setor] - setoresMeu[setor]) * 10) / 10 };
+    }).sort(function (a, b) { return b.diff - a.diff; });
+    var fortes = diffs.filter(function (d) { return d.diff >= 1.5; }).slice(0, 2)
+      .map(function (d) { return d.rotulo + ' forte (' + d.diff.toFixed(1).replace('.', ',') + ' acima do seu)'; });
+    var fracos = diffs.slice().reverse()
+      .filter(function (d) { return d.diff <= -1.5; }).slice(0, 2)
+      .map(function (d) { return d.rotulo + ' vulnerável (' + Math.abs(d.diff).toFixed(1).replace('.', ',') + ' abaixo do seu)'; });
+    if (!fortes.length) fortes = ['sem setor claramente acima do seu time'];
+    if (!fracos.length) fracos = ['sem setor claramente abaixo do seu time'];
+    var sugestao;
+    var piorAdv = diffs[diffs.length - 1], melhorAdv = diffs[0];
+    if (tat.estilo === 'ataque_total')
+      sugestao = 'Eles vêm pra cima: contra-ataque e marcação firme podem punir o espaço nas costas.';
+    else if (tat.estilo === 'contra_ataque')
+      sugestao = 'Eles esperam o erro: paciência na posse e não exponha a defesa.';
+    else if (diffs.some(function (d) {
+        return (d.setor === 'defesa' || d.setor === 'gol') && d.diff <= -2; }))
+      sugestao = 'A defesa deles é o ponto fraco: pressione a saída de bola e finalize sem medo.';
+    else if (melhorAdv.diff >= 2.5)
+      sugestao = 'Cuidado com o ' + melhorAdv.rotulo + ' deles: reforce a marcação nesse setor.';
+    else if (setoresMeu.geral >= setoresAdv.geral + 2)
+      sugestao = 'Você é favorito no papel: imponha o ritmo desde o início.';
+    else if (setoresAdv.geral >= setoresMeu.geral + 2)
+      sugestao = 'Eles são favoritos no papel: compacte, dispute o meio e aproveite a bola parada.';
+    else
+      sugestao = 'Forças parelhas: detalhe e bola parada tendem a decidir.';
+    return {
+      competicaoId: comp.id, rodadaIdx: prox.rodadaIdx, jogoIdx: prox.jogoIdx,
+      dataISO: jogo.dataISO, casa: casa, adversarioId: adv.id,
+      adversarioNome: adv.nome, meuClubeId: meuId,
+      formacao: tat.livre ? 'Livre' : (tat.formacao || '4-4-2'),
+      estilo: tat.estilo || 'equilibrado', marcacao: tat.marcacao || 'normal',
+      concentrar: tat.concentrar || 'meio',
+      setores: setoresAdv, setoresMeu: setoresMeu,
+      forma: forma, formaTexto: forma.length
+        ? forma.map(function (f) { return f.resultado; }).join(' ') : 'sem jogos ainda',
+      golsProRecentes: forma.reduce(function (t, f) { return t + f.gf; }, 0),
+      golsContraRecentes: forma.reduce(function (t, f) { return t + f.gc; }, 0),
+      artilheiro: artilheiro ? { id: artilheiro.id, nome: artilheiro.nome,
+        pos: artilheiro.pos, gols: num(artilheiro.golsTemporada) } : null,
+      estrela: estrela ? { id: estrela.id, nome: estrela.nome,
+        pos: estrela.pos, forca: Math.round(num(estrela.forca)) } : null,
+      assistente: assistente ? { id: assistente.id, nome: assistente.nome,
+        pos: assistente.pos, assistencias: num(assistente.assistenciasTemporada) } : null,
+      pontosFortes: fortes, pontosFracos: fracos, sugestao: sugestao
+    };
+  }
+  /* Rumores de mercado (v8.3): sondagem gerada do mercado real
+     (listados + clube que precisa da posicao), marcada como rumor e
+     SEM proposta. Importante so se envolve o clube do Felipe. */
+  function gerarRumoresMercado(estado, dataISO) {
+    var ref = dataISO || estado.dataISO;
+    var semana = String(ref || '').slice(0, 10);
+    if ((estado.noticias || []).some(function (n) {
+      return n.tipo === 'rumor_mercado' && n.dataISO === ref;
+    })) return { ok: true, rumores: 0, motivo: 'ja houve rumor nesta rodada' };
+    var meuId = estado.tecnico && estado.tecnico.clubeId;
+    var listados = [];
+    Object.values(estado.clubes || {}).forEach(function (clube) {
+      (clube.elenco || []).forEach(function (j) {
+        if (j.aVenda || j.emprestimoDisponivel)
+          listados.push({ clube: clube, jogador: j });
+      });
+    });
+    if (!listados.length) return { ok: true, rumores: 0 };
+    function interessadoPara(item, excluirMeu) {
+      var candidatos = Object.values(estado.clubes || {}).filter(function (c) {
+        if (c.id === item.clube.id) return false;
+        if (excluirMeu && c.id === meuId) return false;
+        var naPos = (c.elenco || []).filter(function (j) {
+          return j.pos === item.jogador.pos; }).length;
+        return naPos <= 3 && num(c.caixa) > num(item.jogador.valor) * 0.4;
+      });
+      if (!candidatos.length) return null;
+      var h = hashSeed(semana + '|rumor|' + item.jogador.id);
+      return candidatos[h % candidatos.length];
+    }
+    function publicar(item, interessado, envolveMeu) {
+      if (!item || !interessado) return false;
+      var j = item.jogador;
+      var emprestimo = !j.aVenda && j.emprestimoDisponivel;
+      var n = adicionarNoticia(estado, {
+        tipo: 'rumor_mercado', dataISO: ref,
+        titulo: '👀 Rumor: ' + interessado.nome + ' de olho em ' + j.nome,
+        texto: 'A imprensa especula que o ' + interessado.nome + ' sondou a situação de ' +
+          j.nome + ' (' + j.pos + ', ' + item.clube.nome + ')' +
+          (emprestimo ? ', disponível para empréstimo' : ', listado para venda') +
+          '. É só rumor: nenhuma proposta oficial foi feita.',
+        chave: 'rumor|' + semana + '|' + j.id + '|' + interessado.id,
+        acao: { tela: 'procura', clubeId: envolveMeu ? meuId : interessado.id,
+          jogadorId: j.id }
+      });
+      return !!n;
+    }
+    var gerados = 0;
+    /* 1) sondagem sobre jogador meu (importante) */
+    var meusListados = listados.filter(function (x) { return x.clube.id === meuId; });
+    if (meusListados.length) {
+      var hMeu = hashSeed(semana + '|rumor-meu');
+      var itemMeu = meusListados[hMeu % meusListados.length];
+      if (publicar(itemMeu, interessadoPara(itemMeu, true), true)) gerados++;
+    }
+    /* 2) rumores do mundo (nao importantes) */
+    var mundo = listados.filter(function (x) { return x.clube.id !== meuId; });
+    for (var i = 0; i < mundo.length && gerados < 3; i++) {
+      var h = hashSeed(semana + '|rumor-mundo|' + i);
+      var item = mundo[h % mundo.length];
+      if (publicar(item, interessadoPara(item, false), false)) gerados++;
+    }
+    return { ok: true, rumores: gerados };
+  }
   /* v8.0: encerramento de temporada em lotes — as funcoes pesadas
      viraram generators que cedem (yield) progresso real em unidades
      pre-contadas; os wrappers sincronos drenam o generator e mantem
@@ -9601,9 +9861,17 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
       competicaoId: compId, rodadaIdx: rodadaIdx, jogoIdx: jogoIdx,
       minuto: 0, tempo: 1, placar: [0, 0], gols: [], encerrada: false, finalizada: false,
       stats: { posse: [50, 50], finalizacoes: [0, 0], finalizacoesGol: [0, 0], roubadas: [0, 0],
-        faltas: [0, 0], faltasPerigosas: [0, 0], escanteios: [0, 0] },
-      lados: lados, outrosJogos: [], eventos: []
+        faltas: [0, 0], faltasPerigosas: [0, 0], escanteios: [0, 0], xg: [0, 0] },
+      lados: lados, outrosJogos: [], eventos: [],
+      /* v8.3: acrescimos por tempo; minuto fica 45/90 e
+         acrescimoAtual marca 45+1, 45+2... (0 = tempo normal) */
+      acrescimos: [null, null], acrescimoAtual: 0
     };
+    var acrescimoRestante = 0, subsAteIntervalo = 0, faltasAteIntervalo = 0;
+    /* Probabilidades por tick escaladas p/ os ~8 ticks de acrescimo
+       nao inflarem gols/cartoes: total esperado = o de antes. */
+    var FATOR_TEMPO = 90 / 98;
+    partida.acrescimoPendente = function () { return acrescimoRestante > 0; };
     /*
      * Feed de eventos (contrato com a UI — ela só exibe `texto`):
      * {id, minuto, tempo, tipo, lado, clubeId, jogadorId, nome, jogador2Id,
@@ -9644,6 +9912,9 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
         texto: opts.texto || ''
       };
       if (opts.dias != null) evento.dias = opts.dias;
+      var acrEv = opts.acrescimo != null ? opts.acrescimo : partida.acrescimoAtual;
+      if (acrEv > 0) evento.acrescimo = acrEv; /* v8.3 45+2' */
+      if (opts.xg != null) evento.xg = Math.round(opts.xg * 1000) / 1000;
       partida.eventos.push(evento);
       return evento;
     }
@@ -10173,11 +10444,14 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
         conversao = clamp(conversao * fatorAutor, 0.005, 0.92);
       }
       partida.stats.finalizacoes[li]++;
+      partida.stats.xg[li] += conversao; /* v8.3 xG = conversao do lance */
       if (rng() < conversao) {
         partida.stats.finalizacoesGol[li]++;
         partida.placar[li]++;
         var assistente = escolherAssistencia(rng, entradas, lado.tatica, lado.clube, autor.id, origem);
         partida.gols.push({ minuto: partida.minuto, tempo: partida.tempo, lado: li,
+          acrescimo: partida.acrescimoAtual || 0,
+          xg: Math.round(conversao * 1000) / 1000,
           jogadorId: autor.id, nome: autor.nome, tipo: origem, origem: origem,
           jogador2Id: assistente ? assistente.id : null,
           nome2: assistente ? assistente.nome : null });
@@ -10207,7 +10481,8 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
         if (assistente) textoGol += ' Assistência de ' + assistente.nome + '.';
         textoGol += ' Agora: ' + textoPlacar() + '.';
         emitir('gol', li, {
-          jogador: autor, jogador2: assistente, resultado: 'gol', origem: origem, texto: textoGol
+          jogador: autor, jogador2: assistente, resultado: 'gol', origem: origem, texto: textoGol,
+          xg: conversao
         });
         return;
       }
@@ -10266,7 +10541,8 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
             ]);
       }
       emitir('chute', li, {
-        jogador: autor, jogador2: jogador2Chute, resultado: resultado, origem: origem, texto: textoChute
+        jogador: autor, jogador2: jogador2Chute, resultado: resultado, origem: origem, texto: textoChute,
+        xg: conversao
       });
     }
     // Escanteio/falta perigosa que não viram finalização (afastados pela defesa).
@@ -10276,7 +10552,7 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
       if (!entradas.length) return;
       var pEscanteio = 0.034 + (lado.tatica.estilo === 'ataque_total' ? 0.010 : 0) +
         (lado.tatica.concentrar === 'laterais' ? 0.008 : 0);
-      if (rng() < pEscanteio) {
+      if (rng() < pEscanteio * FATOR_TEMPO) {
         var cobrador = escolherCobrador(rng, entradas, lado.tatica, 'batedorEscanteiosId');
         partida.stats.escanteios[li]++;
         emitir('escanteio', li, {
@@ -10291,7 +10567,7 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
       }
       var marcAdv = adv.tatica.marcacao;
       var pFalta = marcAdv === 'muito_pesada' ? 0.019 : marcAdv === 'pesada' ? 0.014 : 0.009;
-      if (rng() < pFalta) {
+      if (rng() < pFalta * FATOR_TEMPO) {
         var cobradorFalta = escolherCobrador(rng, entradas, lado.tatica, 'batedorFaltasId');
         var infrator = escolherDefensor(rng, atual.entradas[1 - li]);
         partida.stats.faltas[1 - li]++; partida.stats.faltasPerigosas[li]++; /* v7.0 QA3-3 */
@@ -10332,13 +10608,13 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
       var pAmarelo = (lado.tatica.marcacao === 'muito_pesada' ? 0.039
         : lado.tatica.marcacao === 'pesada' ? 0.029
         : lado.tatica.marcacao === 'leve' ? 0.0175 : 0.021) * fatorCartoesClube(lado.clube); /* v6.9: medido 5,28 -> ~4,8 */
-      if (rng() < pAmarelo) {
+      if (rng() < pAmarelo * FATOR_TEMPO) {
         var alvo = alvoCartao();
         if (!alvo) return;
         var jaAmarelo = lado.cartoes.some(function (c) {
           return c.jogadorId === alvo.id && c.tipo === 'amarelo';
         });
-        lado.cartoes.push({ jogadorId: alvo.id, tipo: 'amarelo', minuto: partida.minuto });
+        lado.cartoes.push({ jogadorId: alvo.id, tipo: 'amarelo', minuto: partida.minuto, acrescimo: partida.acrescimoAtual || 0 });
         emitir('cartao_amarelo', li, {
           jogador: alvo, resultado: jaAmarelo ? 'segundo_amarelo' : null,
           texto: jaAmarelo
@@ -10350,7 +10626,7 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
               ])
         });
         if (jaAmarelo) {
-          lado.cartoes.push({ jogadorId: alvo.id, tipo: 'vermelho', minuto: partida.minuto });
+          lado.cartoes.push({ jogadorId: alvo.id, tipo: 'vermelho', minuto: partida.minuto, acrescimo: partida.acrescimoAtual || 0 });
           lado.expulsos.push(alvo.id);
           emitir('cartao_vermelho', li, {
             jogador: alvo, resultado: 'segundo_amarelo',
@@ -10361,10 +10637,10 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
         return;
       }
       var pVermelhoDireto = lado.tatica.marcacao === 'muito_pesada' ? 0.0007 : 0.00045; /* v7.3 QA3-2 vermelho vivo 0,17->~0,23 */
-      if (rng() < pVermelhoDireto) {
+      if (rng() < pVermelhoDireto * FATOR_TEMPO) {
         var alvoDireto = alvoCartao();
         if (!alvoDireto) return;
-        lado.cartoes.push({ jogadorId: alvoDireto.id, tipo: 'vermelho', minuto: partida.minuto });
+        lado.cartoes.push({ jogadorId: alvoDireto.id, tipo: 'vermelho', minuto: partida.minuto, acrescimo: partida.acrescimoAtual || 0 });
         lado.expulsos.push(alvoDireto.id);
         emitir('cartao_vermelho', li, {
           jogador: alvoDireto, resultado: 'direto',
@@ -10380,7 +10656,7 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
       // v6.5: lesão que tira do jogo em fração visível das partidas (~0,3/jogo)
       var pLesao = 0.0015 * /* v7.0 QA3-1 */ (adv.tatica.marcacao === 'muito_pesada' ? 1.5
         : adv.tatica.marcacao === 'pesada' ? 1.25 : 1);
-      if (rng() >= pLesao) return;
+      if (rng() >= pLesao * FATOR_TEMPO) return;
       var candidatos = entradas.filter(function (e) {
         // entradas é do início do tick: quem foi expulso neste tick já saiu
         return lado.expulsos.indexOf(e.jogador.id) < 0 &&
@@ -10399,7 +10675,7 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
       if (!escolhido) return;
       var jogador = escolhido.jogador;
       var dias = Math.max(3, Math.round(diasLesaoSorteados(rng) * (1 - bonusCargo(lado.clube, 'medico')))); // v6.6 maioria leve, cauda 45
-      lado.lesoes.push({ jogadorId: jogador.id, dias: dias, minuto: partida.minuto, medicoAplicado: true });
+      lado.lesoes.push({ jogadorId: jogador.id, dias: dias, minuto: partida.minuto, acrescimo: partida.acrescimoAtual || 0, medicoAplicado: true });
       lado.lesionadosEmCampo.push(jogador.id);
       emitir('lesao', li, {
         jogador: jogador, resultado: dias, dias: dias,
@@ -10414,8 +10690,53 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
       // (enquanto isso o jogador fica fora de ação, sem render).
       iaSubstituirLesionado(li);
     }
+    /* v8.3: acrescimos calculados do que parou o tempo. */
+    function calcularAcrescimos(tempo) {
+      var cont = { gols: 0, cartoes: 0, lesoes: 0, substituicoes: 0, faltas: 0 };
+      partida.gols.forEach(function (g) { if (num(g.tempo, 1) === tempo) cont.gols++; });
+      lados.forEach(function (lado) {
+        (lado.cartoes || []).forEach(function (c) {
+          if ((num(c.minuto) <= 45 ? 1 : 2) === tempo) cont.cartoes++; });
+        (lado.lesoes || []).forEach(function (l) {
+          if ((num(l.minuto) <= 45 ? 1 : 2) === tempo) cont.lesoes++; });
+        cont.substituicoes += lado.substituicoesFeitas || 0;
+      });
+      var faltasTotal = num(partida.stats.faltas[0]) + num(partida.stats.faltas[1]);
+      if (tempo === 1) {
+        subsAteIntervalo = cont.substituicoes;
+        faltasAteIntervalo = faltasTotal;
+        cont.faltas = faltasTotal;
+      } else {
+        cont.substituicoes = Math.max(0, cont.substituicoes - subsAteIntervalo);
+        cont.faltas = Math.max(0, faltasTotal - faltasAteIntervalo);
+      }
+      return acrescimosDoTempo(cont);
+    }
     partida.tick = function () {
       if (partida.encerrada) return partida;
+      /* Tick de acrescimo: minuto fica 45/90, acrescimoAtual anda. */
+      if (acrescimoRestante > 0) {
+        var totalAcr = partida.acrescimos[partida.tempo - 1] || 0;
+        partida.acrescimoAtual = totalAcr - acrescimoRestante + 1;
+        acrescimoRestante--;
+        processarMinuto();
+        if (!partida.encerrada && acrescimoRestante === 0) {
+          if (partida.tempo === 1) {
+            emitirMarco('fim_primeiro_tempo', 45, 1, escolherTexto([
+              'Fim do primeiro tempo: ' + textoPlacar() + '.',
+              'Intervalo! ' + textoPlacar() + '.'
+            ]));
+          } else {
+            emitirMarco('fim', 90, 2, escolherTexto([
+              'Fim de jogo: ' + textoPlacar() + '!',
+              'Apita o árbitro! Resultado final: ' + textoPlacar() + '.'
+            ]));
+            partida.encerrada = true;
+          }
+        }
+        return partida;
+      }
+      partida.acrescimoAtual = 0;
       partida.minuto++;
       partida.tempo = partida.minuto <= 45 ? 1 : 2;
       if (partida.minuto === 46) {
@@ -10424,6 +10745,19 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
           'Bola rolando para a etapa final: ' + textoPlacar() + '.'
         ]));
       }
+      processarMinuto();
+      if (!partida.encerrada && (partida.minuto === 45 || partida.minuto === 90)) {
+        var tempoAcr = partida.minuto === 45 ? 1 : 2;
+        partida.acrescimos[tempoAcr - 1] = calcularAcrescimos(tempoAcr);
+        acrescimoRestante = partida.acrescimos[tempoAcr - 1];
+        emitir('acrescimos', null, { minuto: partida.minuto, tempo: tempoAcr,
+          acrescimo: 0,
+          texto: '⏱ Acréscimos: +' + acrescimoRestante +
+            (acrescimoRestante === 1 ? ' minuto' : ' minutos') + ' neste tempo.' });
+      }
+      return partida;
+    };
+    function processarMinuto() {
       var atual = lambdasAtuais();
       // Posse pelo meio-campo
       var posseCasa = clamp(50 + (atual.ratings[0].meio - atual.ratings[1].meio) * 0.9 + ((atual.ratings[0].jogadoresEmCampo||11) - (atual.ratings[1].jogadoresEmCampo||11)) * 4, 22, 78); /* v6.9 QA3-1 */
@@ -10440,28 +10774,28 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
           var dreno = desgasteJogador(j,
             slotsTick[idxTit] ? slotsTick[idxTit].funcao : null,
             lado.tatica, lado.clube, 1);
-          lado.energiaEmCampo[id] = clamp((lado.energiaEmCampo[id] == null ? 100 : lado.energiaEmCampo[id]) - dreno, 5, 100);
+          lado.energiaEmCampo[id] = clamp((lado.energiaEmCampo[id] == null ? 100 : lado.energiaEmCampo[id]) - dreno * FATOR_TEMPO, 5, 100);
         });
         // Finalizações e gol: volume pelo lambda, ajustado por placar e relógio.
         var dif = partida.placar[li] - partida.placar[1 - li];
         var urgencia = partida.minuto > 70 ? (dif < 0 ? 1.18 : dif > 0 ? 0.88 : 1.05) : 1;
         var chutesEsperados = (6 + atual.lambdas[li] * 3.4) * 1.08 * urgencia; /* v7.1 QA3-3 +8% chutes, conversao cai na mesma proporcao */
-        if (rng() < chutesEsperados / 90) processarChute(li, atual, chutesEsperados / urgencia);
+        if (rng() < chutesEsperados / 90 * FATOR_TEMPO) processarChute(li, atual, chutesEsperados / urgencia);
         else processarBolaParadaSemChute(li, atual);
-        if (rng() < 0.085 + (lado.tatica.marcacao === 'leve' ? 0 : 0.035)) partida.stats.roubadas[li]++; /* v7.3 QA3-2 roubadas 24->~21 */
+        if (rng() < (0.085 + (lado.tatica.marcacao === 'leve' ? 0 : 0.035)) * FATOR_TEMPO) partida.stats.roubadas[li]++; /* v7.3 QA3-2 roubadas 24->~21 */
         /* v6.9 QA3-3: falta comum (stat, sem evento/cartao): ~4-6/time
            conforme marcacao; somada as perigosas fecha ~12-14/jogo. */
         var pFaltaComum = lado.tatica.marcacao === 'muito_pesada' ? 0.068
           : lado.tatica.marcacao === 'pesada' ? 0.058
           : lado.tatica.marcacao === 'leve' ? 0.040 : 0.048;
-        if (rng() < pFaltaComum) partida.stats.faltas[li]++;
+        if (rng() < pFaltaComum * FATOR_TEMPO) partida.stats.faltas[li]++;
         processarCartoes(li, atual);
         processarLesao(li, atual);
       });
       // Outros jogos da rodada (sem vazar para o feed desta partida)
       partida.outrosJogos.forEach(function (outro) {
         [0, 1].forEach(function (li) {
-          if (rng() < outro.lambdas[li] / 90) {
+          if (rng() < outro.lambdas[li] / 90 * FATOR_TEMPO) {
             outro.placar[li]++;
             var ladoPrep = outro.ladosPreparados[li];
             var tipoOutro = tipoDeGol(rng, ladoPrep.tatica, ladoPrep.clube);
@@ -10469,18 +10803,13 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
             var assistOutro = autorOutro ? escolherAssistencia(
               rng, ladoPrep.entradas, ladoPrep.tatica, ladoPrep.clube, autorOutro.id, tipoOutro) : null;
             outro.gols.push({ minuto: partida.minuto, tempo: partida.tempo, lado: li,
+              acrescimo: partida.acrescimoAtual || 0,
               jogadorId: autorOutro.id, nome: autorOutro.nome, tipo: tipoOutro, origem: tipoOutro,
               jogador2Id: assistOutro ? assistOutro.id : null,
               nome2: assistOutro ? assistOutro.nome : null });
           }
         });
       });
-      if (partida.minuto === 45) {
-        emitirMarco('fim_primeiro_tempo', 45, 1, escolherTexto([
-          'Fim do primeiro tempo: ' + textoPlacar() + '.',
-          'Intervalo! ' + textoPlacar() + '.'
-        ]));
-      }
       /* v7.1 QA3-8: abaixo de 7 vivos o jogo acaba por W.O. (regra
          real) — vitoria do adversario por 3 a 0 no minimo. */
       for (var liWO = 0; liWO < 2 && !partida.encerrada; liWO++) {
@@ -10521,20 +10850,13 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
       }
       if (partida.encerrada) return partida;
       iaSubstituirLesionado(0); iaSubstituirLesionado(1);
-      if (partida.minuto >= 45 && partida.minuto <= 88 && rng() < 0.38) { iaReagir(0); iaReagir(1); } /* v7.0 QA3-4 relogio sorteado */
+      if (!partida.acrescimoAtual && partida.minuto >= 45 && partida.minuto <= 88 && rng() < 0.38) { iaReagir(0); iaReagir(1); } /* v7.0 QA3-4 relogio sorteado */
       /* v7.6 QA2 A4: reposicao de GK expulso/lesionado da IA nao
          espera os 45' — a cada tick fora da janela, so esse conserto
          (subs normais seguem na janela 45-88). */
       else if (partida.minuto < 90) { iaReporGoleiro(0); iaReporGoleiro(1); }
-      if (partida.minuto >= 90) {
-        emitirMarco('fim', 90, 2, escolherTexto([
-          'Fim de jogo: ' + textoPlacar() + '!',
-          'Apita o árbitro! Resultado final: ' + textoPlacar() + '.'
-        ]));
-        partida.encerrada = true;
-      }
       return partida;
-    };
+    }
     partida.finalizar = function () {
       if (partida.finalizada) return jogo.detalhe;
       while (!partida.encerrada) partida.tick();
@@ -10557,7 +10879,9 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
       });
       var detalhe = aplicarResultado(estado, comp, jogo, ladosFinais, {
         gols: clone(partida.gols), stats: clone(partida.stats),
-        eventos: clone(partida.eventos)
+        eventos: clone(partida.eventos),
+        acrescimos: partida.acrescimos.every(function (a) { return a != null; })
+          ? partida.acrescimos.slice() : undefined
       });
       // Se houve disputa de pênaltis, o resumo entrou no detalhe: sincroniza.
       if (detalhe.eventos.length !== partida.eventos.length) {
@@ -10613,6 +10937,9 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
       return clone({
         v: 1, competicaoId: compId, rodadaIdx: rodadaIdx, jogoIdx: jogoIdx,
         minuto: partida.minuto, tempo: partida.tempo, placar: partida.placar,
+        acrescimos: partida.acrescimos, acrescimoAtual: partida.acrescimoAtual,
+        acrescimoRestante: acrescimoRestante,
+        subsAteIntervalo: subsAteIntervalo, faltasAteIntervalo: faltasAteIntervalo,
         gols: partida.gols, stats: partida.stats, eventos: partida.eventos,
         encerrada: !!partida.encerrada,
         lados: lados.map(function (lado) {
@@ -10650,6 +10977,19 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
       }
       partida.minuto = clamp(Math.round(num(snap.minuto)), 0, 90);
       partida.tempo = partida.minuto <= 45 ? 1 : 2;
+      /* v8.3 acrescimos no snapshot; snapshot antigo (sem os campos)
+         retoma sem acrescimo pendente, como antes. */
+      partida.acrescimos = [0, 1].map(function (i) {
+        var a = snap.acrescimos && snap.acrescimos[i];
+        return a == null ? null : clamp(Math.round(num(a)), 1, 6);
+      });
+      partida.acrescimoAtual = clamp(Math.round(num(snap.acrescimoAtual)), 0, 6);
+      acrescimoRestante = clamp(Math.round(num(snap.acrescimoRestante)), 0, 6);
+      subsAteIntervalo = Math.max(0, Math.round(num(snap.subsAteIntervalo)));
+      faltasAteIntervalo = Math.max(0, Math.round(num(snap.faltasAteIntervalo)));
+      if (partida.acrescimos[partida.tempo - 1] == null) {
+        acrescimoRestante = 0; partida.acrescimoAtual = 0;
+      }
       partida.placar = [Math.max(0, Math.round(num(snap.placar && snap.placar[0]))),
         Math.max(0, Math.round(num(snap.placar && snap.placar[1])))];
       partida.gols = clone(Array.isArray(snap.gols) ? snap.gols : [])
@@ -10665,7 +11005,8 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
         else if (typeof v === 'number') partida.stats[k] = Math.max(0, v);
       });
       partida.eventos = clone(Array.isArray(snap.eventos) ? snap.eventos : []);
-      partida.encerrada = !!snap.encerrada || partida.minuto >= 90;
+      partida.encerrada = !!snap.encerrada ||
+        (partida.minuto >= 90 && !acrescimoRestante && !snap.acrescimos);
       seqEvento = partida.eventos.reduce(function (m, e) {
         return Math.max(m, Math.round(num(e && e.id)));
       }, 0);
@@ -10693,7 +11034,7 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
         });
         lado.minutos = clone(sl.minutos || {});
         Object.keys(lado.minutos).forEach(function (id) {
-          lado.minutos[id] = clamp(num(lado.minutos[id]), 0, 90);
+          lado.minutos[id] = clamp(num(lado.minutos[id]), 0, 100); /* v8.3 acrescimos */
         });
         lado.funcoes = clone(sl.funcoes || {});
         lado.cartoes = clone(Array.isArray(sl.cartoes) ? sl.cartoes : []);
@@ -11467,7 +11808,9 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
     if (mercado.ultimaAvaliacao && diffDias(mercado.ultimaAvaliacao, dataISO) < 7) {
       return devolverEmprestadosVencidos(estado, dataISO);
     }
-    return avaliarMercado(estado, { dataISO: dataISO, motivo: 'semanal' });
+    var resultadoSemanal = avaliarMercado(estado, { dataISO: dataISO, motivo: 'semanal' });
+    try { gerarRumoresMercado(estado, dataISO); } catch (e) { diagNucleo('rumores', e); }
+    return resultadoSemanal;
   }
 
   function resumoMercado(estado) {
@@ -14927,9 +15270,15 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
           entrada.push(autor[0] === -2 ? (g.nome || null) : null,
             assist[0] === -2 ? (g.nome2 || null) : null);
         }
+        if (g.acrescimo) entrada.push(Math.round(num(g.acrescimo))); /* v8.3 45+2' */
         return entrada;
       }),
-      detalhe.penaltis || null
+      detalhe.penaltis || null,
+      /* v8.3: [xgCasa*100, xgFora*100, acrescimo1, acrescimo2] */
+      [Math.round(num(detalhe.stats && detalhe.stats.xg && detalhe.stats.xg[0]) * 100),
+       Math.round(num(detalhe.stats && detalhe.stats.xg && detalhe.stats.xg[1]) * 100),
+       Math.round(num(detalhe.acrescimos && detalhe.acrescimos[0])),
+       Math.round(num(detalhe.acrescimos && detalhe.acrescimos[1]))]
     ];
   }
   function tuplaParaDetalhe(t, ordemClubes, estadio, clubes, vencedorId) {
@@ -14960,14 +15309,20 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
           g[3] >= 0 ? g[3] % 64 : 0, g[5]);
         var tipo = TIPOS_GOL_SAVE[g[2]] || 'jogada';
         var minuto = Math.floor(g[0] / 2);
+        var acrGol = typeof g[g.length - 1] === 'number' && g.length >= 5
+          ? g[g.length - 1] : 0; /* v8.3 */
         return { minuto: minuto, tempo: minuto <= 45 ? 1 : 2, lado: g[0] % 2,
+          acrescimo: acrGol,
           jogadorId: autor[0], nome: autor[1], tipo: tipo, origem: tipo,
           jogador2Id: assist[0], nome2: assist[1] };
       }),
       cartoes: [], lesoes: [],
       notas: {}, escalacoes: [[], []], eventos: [],
       stats: { posse: [50, 50], finalizacoes: [0, 0], finalizacoesGol: [0, 0],
-        roubadas: [0, 0], faltas: [0, 0], faltasPerigosas: [0, 0], escanteios: [0, 0] },
+        roubadas: [0, 0], faltas: [0, 0], faltasPerigosas: [0, 0], escanteios: [0, 0],
+        xg: Array.isArray(t[2]) ? [num(t[2][0]) / 100, num(t[2][1]) / 100] : [0, 0] },
+      acrescimos: Array.isArray(t[2]) && (t[2][2] || t[2][3])
+        ? [Math.round(num(t[2][2])), Math.round(num(t[2][3]))] : undefined,
       publico: 0, renda: 0, setores: {}, estadio: estadio || null,
       vencedorId: vencedorId || null, penaltis: t[1] || null
     };
@@ -15473,7 +15828,7 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
           if (!Array.isArray(jogo.detalhe.eventos)) jogo.detalhe.eventos = [];
           jogo.detalhe.stats = Object.assign({
             posse: [50, 50], finalizacoes: [0, 0], finalizacoesGol: [0, 0], roubadas: [0, 0],
-            faltas: [0, 0], faltasPerigosas: [0, 0], escanteios: [0, 0]
+            faltas: [0, 0], faltasPerigosas: [0, 0], escanteios: [0, 0], xg: [0, 0]
           }, jogo.detalhe.stats || {});
         });
       });
@@ -17580,6 +17935,9 @@ body.tela-intervalo .toast,body.tela-escalacao .toast{
     presentearFuncionario: presentearFuncionario,
     alternarFavoritoFuncionario: alternarFavoritoFuncionario,
     adicionarNoticia: adicionarNoticia,
+    leituraXG: leituraXG, acrescimosDoTempo: acrescimosDoTempo, /* v8.3 Fase A */
+    relatorioProximoAdversario: relatorioProximoAdversario,
+    gerarRumoresMercado: gerarRumoresMercado,
     escopoNoticia: escopoNoticia,
     noticiaNoFiltro: noticiaNoFiltro,
     marcarNoticiaLida: marcarNoticiaLida,
@@ -17973,7 +18331,7 @@ function toast(msg) {
    Tela em Opcoes -> Diagnostico (Copiar/Limpar), sem envio automatico.
    Regra p/ catch novo: vazio so p/ cosmetico/audio/feature-detect;
    quem muda estado, persiste, sincroniza ou degrada regra registra. */
-var VERSAO_DIAG = '8.2'; /* acompanhar a versao do Sobre */
+var VERSAO_DIAG = '8.3'; /* acompanhar a versao do Sobre */
 var DIAG_KEY = 'tb3-diagnostico-v1', DIAG_MAX = 50, DIAG_MAX_CHARS = 30000;
 var _diag = { lista: null, timer: null };
 function diagLimparTexto(txt) {
@@ -24430,7 +24788,7 @@ TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   var clubesBrasil = clubesBrasilDados().length; /* v7.6 UX5-5 contagem calculada */
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 8.2</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 8.3</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     (ehWeb()
       ? 'Na web, você joga logado com seu e-mail e a carreira fica ' +
@@ -24439,6 +24797,14 @@ TELAS.sobre = function () {
         'na nuvem e a mesma carreira continua no navegador e no APK. ') +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v8.3 — Fase A (inspirado no FM Mobile):</b> ' +
+    'xG (gols esperados) ao vivo e no pós-jogo, com a leitura ' +
+    '“mereceu vencer?” comparando chances criadas e placar; ' +
+    'relatório do próximo adversário tocando no card do próximo ' +
+    'jogo (formação provável, força por setor, forma, craque e ' +
+    'sugestão do olheiro); acréscimos de verdade no fim de cada ' +
+    'tempo (45+2’, 90+4’ — gol pode sair neles); e rumores de ' +
+    'mercado nas notícias, marcados como rumor, sem virar proposta.</p>' +
     '<p class="muted"><b>v8.2 — convite com capa + web logada:</b> ' +
     'o link do Compartilhar com amigos ganhou o final ?jogar=1 ' +
     'para o WhatsApp buscar a prévia nova, com a capa do jogo, ' +
@@ -25042,8 +25408,10 @@ TELAS.principal = function () {
   if (info && info.jogo) {
     var casa = info.jogo.casa === c.id;
     var adv = clube(casa ? info.jogo.fora : info.jogo.casa);
-    proximoHtml = '<div class="card destaque card-compacto proximo-jogo' +
-      ((leilao && propostas) ? ' proximo-apertado' : '') + '">' + /* v7.1 UX1 B1 */
+    proximoHtml = '<button type="button" class="card destaque card-compacto proximo-jogo proximo-jogo-btn' +
+      ((leilao && propostas) ? ' proximo-apertado' : '') +
+      '" data-action="menu-ir" data-id="relatorio-adversario" aria-label="' +
+      esc('Relatório do adversário: ' + adv.nome) + '">' + /* v8.3 hub pre-jogo */
       '<div class="row">' + escudoHtml(adv, 'pequeno') +
       '<div class="grow"><div class="small">Próximo jogo · ' +
       fmtData(prox.dataISO || info.jogo.dataISO) + ' · ' +
@@ -25056,7 +25424,7 @@ TELAS.principal = function () {
       ((adv.pais || 'BRA') !== (c.pais || 'BRA') &&
         info.comp.tipo !== 'continental' && info.comp.tipo !== 'mundial'
         ? ' · ' + bandeiraPais(adv.pais) : '') + /* v7.8 UX1 I5 */
-      '</div></div></div></div>';
+      ' · 📋 relatório</div></div></div></button>';
   } else if (!competicoes().some(function (comp) {
       return (comp.rodadas || []).some(function (rodada) {
         return rodada.some(function (j) {
@@ -25321,6 +25689,61 @@ function verificarDemissao() {
   }
   return false;
 }
+/* v8.3 Fase A: hub pre-jogo — relatorio do proximo adversario. */
+TELAS['relatorio-adversario'] = function () {
+  var c = meuClube(); if (!c) return TELAS['sem-clube']();
+  var rel = null;
+  try { rel = Nucleo.relatorioProximoAdversario(UI.estado); } catch (e) {}
+  if (!rel) return telaHtml(tituloTela('Relatório do adversário', 'principal'),
+    '<div class="card">Nenhum próximo jogo para analisar agora.</div>',
+    '<button class="btn primario bloco grande" data-action="principal">← Voltar</button>');
+  var adv = clube(rel.adversarioId);
+  function linhaSetor(rotulo, valor, meuValor) {
+    var dif = Math.round((num(valor) - num(meuValor)) * 10) / 10;
+    return '<tr><td>' + fmtXg(valor) + '</td><td>' + rotulo + '</td><td>' +
+      fmtXg(meuValor) + '</td><td>' + (dif > 0 ? '+' : '') +
+      dif.toFixed(1).replace('.', ',') + '</td></tr>';
+  }
+  var destaques = '';
+  if (rel.estrela) destaques += '<p>⭐ Craque: <b>' + esc(rel.estrela.nome) +
+    '</b> (' + esc(rel.estrela.pos) + ' · força ' + rel.estrela.forca + ')</p>';
+  if (rel.artilheiro) destaques += '<p>⚽ Artilheiro: <b>' + esc(rel.artilheiro.nome) +
+    '</b> (' + esc(rel.artilheiro.pos) + ' · ' +
+    plural(rel.artilheiro.gols, 'gol', 'gols') + ' na temporada)</p>';
+  if (rel.assistente) destaques += '<p>🎯 Garçom: <b>' + esc(rel.assistente.nome) +
+    '</b> (' + esc(rel.assistente.pos) + ' · ' +
+    plural(rel.assistente.assistencias, 'assistência', 'assistências') + ')</p>';
+  var corpo =
+    '<div class="card destaque"><div class="row">' + escudoHtml(adv, 'pequeno') +
+    '<div class="grow"><b>' + esc(rel.adversarioNome) + '</b>' +
+    '<div class="small">' + fmtData(rel.dataISO) + ' · ' +
+    (rel.casa ? 'Em casa' : 'Fora') + ' · formação provável ' +
+    esc(rel.formacao) + '</div>' +
+    '<div class="small">Estilo ' + esc(rotuloTatica(rel.estilo)) +
+    ' · marcação ' + esc(rotuloTatica(rel.marcacao).toLowerCase()) +
+    ' · ataques ' + esc(rotuloTatica(rel.concentrar).toLowerCase()) +
+    '</div></div></div></div>' +
+    '<div class="card"><h3>Força por setor (eles × você)</h3>' +
+    '<table class="fin relatorio-setores">' +
+    linhaSetor('Goleiro', rel.setores.gol, rel.setoresMeu.gol) +
+    linhaSetor('Defesa', rel.setores.defesa, rel.setoresMeu.defesa) +
+    linhaSetor('Meio-campo', rel.setores.meio, rel.setoresMeu.meio) +
+    linhaSetor('Ataque', rel.setores.ataque, rel.setoresMeu.ataque) +
+    linhaSetor('Geral', rel.setores.geral, rel.setoresMeu.geral) +
+    '</table>' +
+    '<p class="small">Forma recente: <b>' + esc(rel.formaTexto) + '</b>' +
+    (rel.forma.length ? ' · ' + rel.golsProRecentes + ' gols feitos, ' +
+      rel.golsContraRecentes + ' sofridos nos últimos ' +
+      plural(rel.forma.length, 'jogo', 'jogos') : '') + '</p></div>' +
+    (destaques ? '<div class="card"><h3>Quem decide</h3>' + destaques + '</div>' : '') +
+    '<div class="card"><h3>Leitura do olheiro</h3>' +
+    '<p>💪 ' + esc(rel.pontosFortes.join('; ')) + '.</p>' +
+    '<p>🎯 ' + esc(rel.pontosFracos.join('; ')) + '.</p>' +
+    '<p class="sugestao-tatica">🧠 ' + esc(rel.sugestao) + '</p></div>';
+  return telaHtml(tituloTela('Relatório do adversário', 'principal'), corpo,
+    '<div class="grid-2"><button class="btn" data-action="escalacao">📋 Escalação</button>' +
+    '<button class="btn primario grande" data-action="ir-pro-jogo">Ir pro jogo ▶</button></div>');
+};
 TELAS['sem-clube'] = function (params) {
   var propostas = UI.estado ? propostasPendentes() : [];
   var destinoSemClube = { estadio: 'Estádio', juniores: 'Juniores',
@@ -26880,7 +27303,8 @@ var EVENTO_META = {
   lesao: { icone: '✚', rotulo: 'Lesão', classe: 'lesao' },
   fim_primeiro_tempo: { icone: '⏸', rotulo: 'Intervalo', classe: 'intervalo' },
   inicio_segundo_tempo: { icone: '▶', rotulo: 'Segundo tempo', classe: 'inicio' },
-  fim: { icone: '🏁', rotulo: 'Fim de jogo', classe: 'fim' }
+  fim: { icone: '🏁', rotulo: 'Fim de jogo', classe: 'fim' },
+  acrescimos: { icone: '⏱', rotulo: 'Acréscimos', classe: 'inicio' } /* v8.3 */
 };
 function metaEvento(tipo) {
   return EVENTO_META[tipo] || { icone: '•', rotulo: 'Acontecimento', classe: 'generico' };
@@ -26920,8 +27344,14 @@ function textoEvento(ev) {
 }
 function minutoEvento(ev) {
   if (!ev || ev.minuto == null || ev.minuto === '') return '—';
-  return Math.max(0, Math.floor(num(ev.minuto))) + "'";
+  var baseMin = Math.max(0, Math.floor(num(ev.minuto)));
+  return baseMin + (num(ev.acrescimo) > 0 ? '+' + Math.floor(num(ev.acrescimo)) : '') + "'";
+} /* v8.3 45+2' */
+function rotuloMinutoGol(g) {
+  return Math.max(0, Math.floor(num(g && g.minuto))) +
+    (num(g && g.acrescimo) > 0 ? '+' + Math.floor(num(g.acrescimo)) : '') + "'";
 }
+function fmtXg(v) { return num(v).toFixed(2).replace('.', ','); }
 function clubeDoEvento(ev, ctx) {
   if (!ev) return null;
   if (ev.clubeId) return clube(ev.clubeId);
@@ -27171,7 +27601,7 @@ TELAS.partida = function () {
   var golsPorLadoHtml = [[], []];
   (p.gols || []).forEach(function (g) {
     golsPorLadoHtml[(g.lado === 1 || g.lado === 'fora') ? 1 : 0]
-      .push((g.nome || 'Gol') + ' ' + num(g.minuto) + "'");
+      .push((g.nome || 'Gol') + ' ' + rotuloMinutoGol(g));
   });
   for (var i = 0; i < 3; i++) {
     var ultCasa = golsPorLadoHtml[0].slice(-2), ultFora = golsPorLadoHtml[1].slice(-2);
@@ -27202,6 +27632,8 @@ TELAS.partida = function () {
     esc(siglaClube(fora).sigla) + '<span class="nome-time-inteiro">' +
     esc(fora.nome) + '</span></div></div></div>' +
     '<div class="gols-lista">' + linhasGols + '</div>' +
+    '<p class="xg-linha" id="p-xg" aria-label="Gols esperados (xG)">' +
+    esc(textoXgPartida(p)) + '</p>' + /* v8.3 */
     '<div class="controles-partida">' +
     /* v7.9 QA3-2 encerrada nao oferece Pausar/Intervir */
     '<button class="btn" data-action="partida-pausar" id="p-btn-pausa"' +
@@ -27268,7 +27700,7 @@ function capturarRefsPartida() {
     atualizarPartidaDom();
     return;
   }
-  var refs = { relogio: $('p-relogio'), golsCasa: $('p-gols-casa'), golsFora: $('p-gols-fora'),
+  var refs = { relogio: $('p-relogio'), golsCasa: $('p-gols-casa'), golsFora: $('p-gols-fora'), xg: $('p-xg'),
     avisoCampo: $('p-aviso-campo'),
     btnPausa: $('p-btn-pausa'), outros: [], golsLinhas: [[], []],
     feed: $('p-feed'), feedVazio: $('p-feed-vazio'), btnNovos: $('p-btn-novos'),
@@ -27291,11 +27723,17 @@ function capturarRefsPartida() {
   UI.partidaRefs = refs;
   atualizarPartidaDom();
 }
+function textoXgPartida(p) {
+  var xg = (p && p.stats && p.stats.xg) || [0, 0];
+  return 'xG ' + fmtXg(xg[0]) + ' × ' + fmtXg(xg[1]);
+}
 function textoRelogio(p) {
   var tempo = num(p.tempo, num(p.minuto) > 45 ? 2 : 1);
   if (num(p.minuto) >= 45 && UI.intervaloMostrado) tempo = 2; /* v6.7 UX3 */
-  return tempo + 'ºT ' + Math.min(90, Math.max(0, Math.floor(num(p.minuto)))) + "'";
-}
+  var acr = num(p.acrescimoAtual);
+  return tempo + 'ºT ' + Math.min(90, Math.max(0, Math.floor(num(p.minuto)))) +
+    (acr > 0 ? '+' + Math.floor(acr) : '') + "'";
+} /* v8.3 */
 /* v7.2 QA3-5: aviso persistente quando o usuario esta sem goleiro
    vivo ou com lesionado em campo (feed so nao basta em 4x). */
 function avisoCampoPartidaTexto() {
@@ -27334,13 +27772,14 @@ function atualizarPartidaDom() {
   /* SÓ textContent + appendChild de acontecimentos novos daqui para
      baixo — nada de innerHTML por tick (zero piscada) */
   if (refs.relogio) refs.relogio.textContent = textoRelogio(p);
+  if (refs.xg) refs.xg.textContent = textoXgPartida(p); /* v8.3 */
   var placar = p.placar || [0, 0];
   if (refs.golsCasa) refs.golsCasa.textContent = String(num(placar[0]));
   if (refs.golsFora) refs.golsFora.textContent = String(num(placar[1]));
   var porLado = [[], []];
   (p.gols || []).forEach(function (g) {
     var lado = (g.lado === 1 || g.lado === 'fora') ? 1 : 0;
-    porLado[lado].push((g.nome || 'Gol') + ' ' + num(g.minuto) + "'" +
+    porLado[lado].push((g.nome || 'Gol') + ' ' + rotuloMinutoGol(g) +
       (num(g.tempo, 1) > 1 ? ' (2ºT)' : ''));
   });
   for (var lado = 0; lado < 2; lado++) {
@@ -27384,14 +27823,15 @@ function tickPartida() {
   var p = UI.partida, ctx = UI.partidaCtx;
   if (!p || !ctx || ctx.finalizada) return;
   /* v7.9 QA3-2 pausa nao congela finalizacao de encerrada/W.O. */
-  if (p.encerrada || num(p.minuto) >= 90) { finalizarPartida(); return; }
+  if (p.encerrada) { finalizarPartida(); return; } /* v8.3 90+ ainda joga */
   if (UI.partidaPausada) return;
   try { if (p.tick) p.tick(); }
   catch (e) { toast('A partida foi encerrada por um erro interno.'); finalizarPartida(); return; }
   atualizarPartidaDom();
   var minuto = num(p.minuto), tempo = num(p.tempo, minuto > 45 ? 2 : 1);
   if (minuto > 0 && minuto % 15 === 0) salvarAuto(); /* v7.8 QA3-3 snapshot periodico */
-  if (!UI.intervaloMostrado && tempo === 1 && minuto >= 45) {
+  if (!UI.intervaloMostrado && tempo === 1 && minuto >= 45 &&
+      !(p.acrescimoPendente && p.acrescimoPendente())) { /* v8.3 espera 45+ */
     UI.intervaloMostrado = true;
     UI.pausaAntesInterv = !!UI.partidaPausada; /* v6.5 QA3 N1 */
     pararTimerPartida();
@@ -27400,7 +27840,7 @@ function tickPartida() {
     ir('intervalo'); /* v7.2 UX3 B1: tela ja diz Intervalo; toast cobria o botao */
     return;
   }
-  if (minuto >= 90 || p.encerrada || p.finalizada || tempo > 2) finalizarPartida();
+  if (p.encerrada || p.finalizada || tempo > 2) finalizarPartida(); /* v8.3 */
 }
 function finalizarPartida() {
   var ctx = UI.partidaCtx;
@@ -27686,7 +28126,8 @@ TELAS.intervalo = function () {
   var temPendencia = rasc ? rascunhoTemPendencia(rasc) : false;
   var subsTxt = plural(restantes, 'sub restante', 'subs restantes');
   var topo = '<div class="topo-intervalo"><h1>' +
-    (num(p.minuto) >= 45 && num(p.tempo, 1) === 1 ? 'Intervalo' : 'Intervenção') + '</h1>' +
+    (num(p.minuto) >= 45 && num(p.tempo, 1) === 1 &&
+      !(p.acrescimoPendente && p.acrescimoPendente()) ? 'Intervalo' : 'Intervenção') + '</h1>' +
     '<span class="relogio relogio-compacto">' + textoRelogio(p) + '</span>' +
     '<p class="topo-intervalo-placar" aria-label="' +
     esc(clube(ctx.jogo.casa).nome) + ' ' + num(placar[0]) + ' a ' + num(placar[1]) +
@@ -27727,7 +28168,7 @@ TELAS.intervalo = function () {
         })());
   var corpo = '', classeCorpo = '', acoesExtra = '';
   if (UI.abaIntervalo === 'info') {
-    corpo = infoPartidaHtml(p.stats, p.gols, ctx);
+    corpo = infoPartidaHtml(p.stats, p.gols, ctx, p.placar);
   } else if (UI.abaIntervalo === 'adv') {
     var advPorId = {}; (adv.elenco || []).forEach(function (j) { advPorId[j.id] = j; });
     corpo = '<h3 title="Escalação do ' + esc(adv.nome) + '">Escalação do ' +
@@ -27800,7 +28241,7 @@ TELAS.intervalo = function () {
         (UI.pausaAntesInterv ? 'Voltar (segue pausado) ▶' : 'Voltar ao jogo ▶') + '</button>'),
     classeCorpo);
 };
-function infoPartidaHtml(stats, gols, ctx) {
+function infoPartidaHtml(stats, gols, ctx, placar) {
   stats = stats || {};
   /* Par casa/fora aceita [casa, fora], número solto ou stats.casa/fora
      por chave — stats antigas sem o campo simplesmente não mostram a
@@ -27816,6 +28257,7 @@ function infoPartidaHtml(stats, gols, ctx) {
     }
     return null;
   }
+  var xgPar = parStat(['xg']);
   var posse = parStat(['posse']) || [0, 0], fin = parStat(['finalizacoes']) || [0, 0],
       finGol = parStat(['finalizacoesGol', 'finalizacoesNoGol']) || [0, 0],
       roub = parStat(['roubadas']) || [0, 0];
@@ -27834,17 +28276,23 @@ function infoPartidaHtml(stats, gols, ctx) {
   var listaGols = (gols || []).map(function (g) {
     var rotGol = '⚽ ' + (g.nome || 'Gol') + ' (' +
       clube((g.lado === 1 || g.lado === 'fora') ? ctx.jogo.fora : ctx.jogo.casa).nome + ')';
-    return '<div class="jogo-linha"><span class="placar">' + num(g.minuto) + "'</span>" +
+    return '<div class="jogo-linha"><span class="placar">' + rotuloMinutoGol(g) + '</span>' +
       '<span class="lado" title="' + esc(rotGol) + '" aria-label="' +
-      esc(rotGol + ', aos ' + num(g.minuto) + ' minutos') + '">' +
+      esc(rotGol + ', aos ' + rotuloMinutoGol(g) + ' minutos') + '">' +
       esc(rotGol) + '</span></div>'; /* v7.9 UX3 title completo */
   }).join('');
+  var leitura = '';
+  if (xgPar && placar && Nucleo.leituraXG) {
+    try { leitura = Nucleo.leituraXG(placar, xgPar).texto; } catch (e) {}
+  }
   return '<div class="card"><table class="fin">' +
+    (xgPar ? linha('xG (gols esperados)', fmtXg(xgPar[0]), fmtXg(xgPar[1])) : '') +
     linha('Posse de bola', Math.round(num(posse[0])), Math.round(num(posse[1])), '%') +
     linha('Finalizações', num(fin[0]), num(fin[1])) +
     linha('Finalizações no gol', num(finGol[0]), num(finGol[1])) +
     linha('Roubadas de bola', num(roub[0]), num(roub[1])) + linhasExtras +
-    '</table></div>' + (listaGols ? '<h3>Gols</h3>' + listaGols : '<p class="muted">Nenhum gol até aqui.</p>');
+    '</table>' + (leitura ? '<p class="leitura-xg">📊 ' + esc(leitura) + '</p>' : '') +
+    '</div>' + (listaGols ? '<h3>Gols</h3>' + listaGols : '<p class="muted">Nenhum gol até aqui.</p>');
 }
 
 /* ---------------- pós-jogo ---------------- */
@@ -28025,13 +28473,13 @@ function eventosDerivadosDetalhe(detalhe, gols) {
   var evs = [];
   function ladoDe(x) { return (x && (x.lado === 1 || x.lado === 'fora')) ? 1 : 0; }
   (gols || []).forEach(function (g) {
-    evs.push({ minuto: g.minuto, tempo: g.tempo, tipo: 'gol', lado: ladoDe(g),
+    evs.push({ minuto: g.minuto, acrescimo: g.acrescimo, tempo: g.tempo, tipo: 'gol', lado: ladoDe(g),
       clubeId: g.clubeId || null, nome: g.nome || '' });
   });
   function cartao(c, tipoForcado) {
     var bruto = String((c && (c.tipo || c.cor)) || '');
     var tipo = tipoForcado || (bruto.indexOf('vermelh') >= 0 ? 'cartao_vermelho' : 'cartao_amarelo');
-    evs.push({ minuto: c.minuto, tempo: c.tempo, tipo: tipo, lado: ladoDe(c),
+    evs.push({ minuto: c.minuto, acrescimo: c.acrescimo, tempo: c.tempo, tipo: tipo, lado: ladoDe(c),
       clubeId: c.clubeId || null, nome: c.nome || '' });
   }
   (Array.isArray(detalhe.cartoes) ? detalhe.cartoes : []).forEach(function (c) { cartao(c); });
@@ -28048,7 +28496,8 @@ function eventosDerivadosDetalhe(detalhe, gols) {
       clubeId: s.clubeId || null, nome: s.nome || '', nome2: s.nome2 || '', texto: texto });
   });
   evs.sort(function (a, b) {
-    return num(a.tempo, 1) - num(b.tempo, 1) || num(a.minuto) - num(b.minuto);
+    return num(a.tempo, 1) - num(b.tempo, 1) || num(a.minuto) - num(b.minuto) ||
+      num(a.acrescimo) - num(b.acrescimo);
   });
   return evs;
 }
@@ -28163,7 +28612,7 @@ TELAS['pos-jogo'] = function (params) {
         '<br>Público: <b>' + fmtMilhar(detalhe.publico) + '</b>' +
         ' · Renda: <b>' + dinheiro(detalhe.renda) + '</b>' +
         (pensPos ? '<br><b>' + esc(pensPos) + '</b>' : '') + '</p></div>' +
-        infoPartidaHtml(stats, gols, ctx);
+        infoPartidaHtml(stats, gols, ctx, [num(ctx.jogo.golsCasa), num(ctx.jogo.golsFora)]);
   return telaHtml(topoPos, corpoPos,
     '<div class="pos-acoes"><button class="btn" data-action="pos-tabela">📅 Tabela</button>' +
     '<button class="btn" data-action="principal">⚽ Elenco</button>' +
