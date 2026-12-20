@@ -1934,6 +1934,50 @@ table.fin td:first-child{text-align:left;font-weight:400}
 .campo3d{background:#07130c}
 .abas-partida button{font-size:13px;padding:6px 1px}
 
+/* v8.7 transmissao 3D: canvas 4:3, lower-third sempre visivel sob o
+   campo (max 2 linhas, sem cobrir controles), mini-feed em tela alta,
+   plaquinha de nome, fade de corte, vinheta de penalti, selo de novos. */
+.painel-transmissao{gap:6px}
+.transmissao-wrap{position:relative;flex:none;width:100%;aspect-ratio:4/3;
+  max-height:100%;margin:0 auto}
+.campo3d{width:100%;height:100%;display:block;border-radius:14px;
+  border:1px solid #2c5740;background:#07130c;touch-action:pan-y}
+.lower-third{display:flex;align-items:center;gap:8px;min-height:44px;
+  background:linear-gradient(90deg,#0d2b18,#123a20);border:1px solid #2c5740;
+  border-left:4px solid #e8c85a;border-radius:10px;padding:5px 10px}
+.lower-selo{flex:none;font-size:16px}
+.legenda-transmissao{margin:0;font-size:13.5px;line-height:1.3;color:#eef6ef;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden}
+.mini-feed{display:none;font-size:11.5px;color:#9db3a4;line-height:1.3;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:15px}
+@media (min-height:760px){.mini-feed{display:block}}
+.plaquinha-nome{position:absolute;transform:translate(-50%,-100%);
+  background:rgba(7,19,12,.88);color:#fff;font-size:11px;font-weight:700;
+  padding:2px 7px;border-radius:7px;pointer-events:none;white-space:nowrap;
+  max-width:46%;overflow:hidden;text-overflow:ellipsis}
+.fade-corte{position:absolute;inset:0;background:#000;opacity:0;
+  pointer-events:none;border-radius:14px}
+.btn-replay{position:absolute;right:8px;bottom:8px;min-height:44px;z-index:3}
+.vinheta-penalti .campo3d{box-shadow:inset 0 0 0 3px rgba(232,200,90,.65),
+  0 0 22px rgba(232,200,90,.35)}
+.selo-novos{display:inline-block;min-width:18px;height:18px;line-height:18px;
+  border-radius:9px;background:#e0311d;color:#fff;font-size:11px;
+  font-weight:800;margin-left:5px;padding:0 4px;vertical-align:2px}
+.abas-partida button{min-height:44px;font-size:13px;padding:6px 2px}
+.tela-partida-3d .gols-lista{display:none}
+.tela-partida-3d .placar-grande{margin:0}
+.tela-partida-3d .placar-grande .num{font-size:34px}
+.tela-partida-3d .escudo.grande{width:42px;height:48px;font-size:15px}
+.tela-partida-3d .placar-grande .nome-time{font-size:13px;margin-top:1px}
+.tela-partida-3d .relogio{font-size:15px;padding:3px 12px;margin:2px 0}
+.tela-partida-3d .controles-partida{margin:4px 0 2px}
+.tela-partida-3d .abas-partida{margin:4px 0}
+.tela-partida-3d .xg-linha{margin:0}
+.relogio-tensao{animation:pulso-relogio 1s ease-in-out infinite;color:#ffd94d}
+@keyframes pulso-relogio{0%,100%{transform:scale(1)}50%{transform:scale(1.09)}}
+@media (prefers-reduced-motion:reduce){.relogio-tensao{animation:none}}
+
 </style>
 </head>
 <body>
@@ -18416,7 +18460,7 @@ function toast(msg) {
    Tela em Opcoes -> Diagnostico (Copiar/Limpar), sem envio automatico.
    Regra p/ catch novo: vazio so p/ cosmetico/audio/feature-detect;
    quem muda estado, persiste, sincroniza ou degrada regra registra. */
-var VERSAO_DIAG = '8.6'; /* acompanhar a versao do Sobre */
+var VERSAO_DIAG = '8.7'; /* acompanhar a versao do Sobre */
 var DIAG_KEY = 'tb3-diagnostico-v1', DIAG_MAX = 50, DIAG_MAX_CHARS = 30000;
 var _diag = { lista: null, timer: null };
 function diagLimparTexto(txt) {
@@ -24883,7 +24927,7 @@ TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   var clubesBrasil = clubesBrasilDados().length; /* v7.6 UX5-5 contagem calculada */
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 8.6</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 8.7</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     (ehWeb()
       ? 'Na web, você joga logado com seu e-mail e a carreira fica ' +
@@ -24892,31 +24936,31 @@ TELAS.sobre = function () {
         'na nuvem e a mesma carreira continua no navegador e no APK. ') +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
-    '<p class="muted"><b>v8.6 — protótipo 3D de partidas:</b> ' +
-    'aba 🎥 3D na partida com bonecos nas cores dos clubes e ' +
-    'câmera de TV acompanhando a bola, encenando os mesmos ' +
-    'lances reais do 2D (jogada, escanteio, falta, pênalti, gol ' +
-    'com comemoração, cartão, lesão e substituição), sem mudar ' +
-    'resultado nenhum. É um protótipo p/ sentir no aparelho: ' +
-    'o padrão continua como estava e, se o aparelho não tiver ' +
-    'WebGL, o jogo volta sozinho p/ o 2D.</p>' +
+    '<p class="muted"><b>v8.7 — transmissão 3D de verdade:</b> ' +
+    'a partida virou transmissão de TV: estádio com torcida, placas e telão, ' +
+    'jogadores proporcionais com número nas costas e uniforme do clube, ' +
+    'corrida sem deslizar, chute, cabeceio, mergulho do goleiro, comemoração, ' +
+    'árbitro com cartão na mão e câmera que antecipa o lance. Embaixo do campo, ' +
+    'a descrição do lance sempre visível. Replay curto do gol (dá p/ pular e ' +
+    'desligar em Preferências). Corrigido o segundo tempo que não carregava ' +
+    'na transmissão. Se o aparelho não tiver WebGL, a partida abre nos ' +
+    'Acontecimentos com aviso — nunca tela preta.</p>' +
+    '<p class="muted"><b>v8.6 — câmera de TV:</b> bonecos nas cores dos ' +
+    'clubes encenando os lances reais da partida (jogada, escanteio, falta, ' +
+    'pênalti, gol com comemoração, cartão, lesão e substituição), sem mudar ' +
+    'resultado nenhum.</p>' +
     '<p class="muted"><b>v8.5 — faixa da escalação arrumada:</b> ' +
     'banco e demais jogadores agora ficam todos na mesma linha, ' +
     'sem cartão sobreposto ou cortado, com setas e toque em Demais ' +
-    'rolando a faixa. Campo 2D horizontal, maior e com movimentos ' +
-    'mais suaves; músicas agora são suaves (bossa e piano).</p>' +
-    '<p class="muted"><b>v8.4 — modo 2D de partidas:</b> ' +
-    'aba ⚽ 2D na partida com o campinho visto de cima — as 22 ' +
-    'bolinhas nas cores dos clubes e a bola encenando os lances ' +
-    'reais do jogo (jogada, escanteio, falta com barreira, ' +
-    'pênalti, cartão, lesão e substituição), sem mudar resultado ' +
-    'nenhum. Velocidades 1x/2x/4x, ⭐ Só lances importantes p/ ' +
-    'pular o tempo morto, finalizar direto e reduzir movimento ' +
-    'em Preferências. O padrão continua nos acontecimentos; ' +
-    'quem escolhe o 2D, o jogo lembra. Músicas novas de estúdio ' +
-    '(Kevin MacLeod, CC BY — créditos abaixo), escalação mostrando ' +
-    'o elenco todo na faixa (banco + demais) e pós-jogo com Tela ' +
-    'inicial como opção principal.</p>' +
+    'rolando a faixa. Músicas suaves (bossa e piano).</p>' +
+    '<p class="muted"><b>v8.4 — partida encenada:</b> os lances reais do ' +
+    'jogo ganharam encenação em campo (jogada, escanteio, falta com barreira, ' +
+    'pênalti, cartão, lesão e substituição), sem mudar resultado nenhum. ' +
+    'Velocidades 1x/2x/4x, ⭐ Só lances importantes p/ pular o tempo morto, ' +
+    'finalizar direto e reduzir movimento em Preferências. Músicas de estúdio ' +
+    '(Kevin MacLeod, CC BY — créditos abaixo), escalação mostrando o elenco ' +
+    'todo na faixa (banco + demais) e pós-jogo com Tela inicial como opção ' +
+    'principal.</p>' +
     '<p class="muted"><b>Músicas e créditos:</b> fundo sonoro suave de ' +
     'estúdio de <b>Kevin MacLeod (incompetech.com)</b>, licenciado ' +
     'sob <a href="https://creativecommons.org/licenses/by/4.0/" ' +
@@ -27458,7 +27502,7 @@ function iniciarPartida() {
   UI.abaIntervalo = 'meu';
   UI.rascunhoInterv = null;
   UI.cena2D = null; pararAnimacao2D(); /* v8.4 */
-  UI.abaPartida = prefsPartida2D().modo === '3d' ? '3d' : prefsPartida2D().modo === '2d' ? '2d' : 'acontecimentos';
+  UI.abaPartida = prefsPartida2D().modo === '3d' ? '3d' : 'acontecimentos'; /* v8.7 pref antiga migra p/ transmissao */
   ir('partida');
   comecarTimerPartida();
 }
@@ -27702,6 +27746,11 @@ function acrescentarEventosPartida() {
       if (!baselineSom) somCandidatos.push(ev);
     }
     feed.appendChild(criarNoEvento(ev, UI.partidaCtx));
+    if (UI.abaPartida !== 'acontecimentos') { /* v8.7 selo na aba */
+      refs.eventosNovos = (refs.eventosNovos || 0) + 1;
+      if (refs.seloNovos) { refs.seloNovos.textContent = String(refs.eventosNovos);
+        refs.seloNovos.hidden = false; }
+    }
     if (UI.cena2D && UI.cena2D.p === p) enfileirarEventos2D(UI.cena2D, [ev]); /* v8.4 */
     novos++;
     if (EVENTO_ANUNCIA[ev.tipo]) ultimoImportante = ev;
@@ -27763,34 +27812,36 @@ function acrescentarEventosPartida() {
    existentes — feed, scroll e placares sobrevivem à troca. */
 function aplicarAbaPartida() {
   var refs = UI.partidaRefs || {}, jogos = UI.abaPartida === 'jogos';
-  var eh2d = UI.abaPartida === '2d', eh3d = UI.abaPartida === '3d'; /* v8.4/v8.6 */
-  var ehCena = eh2d || eh3d;
+  var eh3d = UI.abaPartida === '3d'; /* v8.7 transmissao */
   if (jogos && refs.feed) {
     try {
       refs.feedScrollSalvo = num(refs.feed.scrollTop);
       refs.feedPertoFim = feedPertoDoFim(refs.feed);
     } catch (e) {}
   }
-  [['p-aba-3d', eh3d], ['p-aba-2d', eh2d],
-   ['p-aba-acontecimentos', !jogos && !ehCena],
+  [['p-aba-3d', eh3d],
+   ['p-aba-acontecimentos', !jogos && !eh3d],
    ['p-aba-jogos', jogos]].forEach(function (par) {
     var el = $(par[0]); if (!el) return;
     el.className = par[1] ? 'sel' : '';
     if (el.setAttribute) el.setAttribute('aria-selected', par[1] ? 'true' : 'false');
   });
   var painelEv = $('p-painel-acontecimentos'), painelJogos = $('p-painel-jogos');
-  var painel2d = $('p-painel-2d'), painel3d = $('p-painel-3d');
-  if (painelEv && painelEv.style) painelEv.style.display = (jogos || ehCena) ? 'none' : '';
+  var painel3d = $('p-painel-3d');
+  if (painelEv && painelEv.style) painelEv.style.display = (jogos || eh3d) ? 'none' : '';
   if (painelJogos && painelJogos.style) painelJogos.style.display = jogos ? '' : 'none';
-  if (painel2d && painel2d.style) painel2d.style.display = eh2d ? '' : 'none';
   if (painel3d && painel3d.style) painel3d.style.display = eh3d ? '' : 'none';
   try {
     var telaEl = document.querySelector ? document.querySelector('.tela') : null;
-    if (telaEl && telaEl.classList) telaEl.classList.toggle('tela-partida-2d', ehCena);
-  } catch (e) {} /* v8.5 topo compacto so no 2D */
-  if (ehCena) { garantirCena2D(); iniciarAnimacao2D(); }
-  else pararAnimacao2D();
-  if (!jogos && !ehCena && refs.feed) {
+    if (telaEl && telaEl.classList) telaEl.classList.toggle('tela-partida-3d', eh3d);
+  } catch (e) {} /* v8.7 topo compacto na transmissao */
+  if (!jogos && !eh3d) { /* abriu acontecimentos: zera o selo */
+    refs.eventosNovos = 0;
+    if (refs.seloNovos) refs.seloNovos.hidden = true;
+  }
+  if (eh3d) { garantirCena2D(); iniciarAnimacao2D(); }
+  else pararAnimacao2D(); /* nao libera WebGL: voltar p/ a aba reusa o canvas */
+  if (!jogos && !eh3d && refs.feed) {
     if (refs.feedPertoFim !== false) {
       rolarFeedAoFim(refs.feed);
       mostrarBtnNovosEventos(false);
@@ -27863,15 +27914,12 @@ TELAS.partida = function () {
     '<button type="button" id="p-aba-3d" role="tab" data-action="aba-partida" ' +
     'data-id="3d" aria-controls="p-painel-3d" aria-selected="' +
     (UI.abaPartida === '3d' ? 'true' : 'false') + '"' +
-    (UI.abaPartida === '3d' ? ' class="sel"' : '') + '>🎥 3D</button>' + /* v8.6 prototipo */
-    '<button type="button" id="p-aba-2d" role="tab" data-action="aba-partida" ' +
-    'data-id="2d" aria-controls="p-painel-2d" aria-selected="' +
-    (UI.abaPartida === '2d' ? 'true' : 'false') + '"' +
-    (UI.abaPartida === '2d' ? ' class="sel"' : '') + '>⚽ 2D</button>' + /* v8.4 */
+    (UI.abaPartida === '3d' ? ' class="sel"' : '') + '>🎥 Transmissão/3D</button>' +
     '<button type="button" id="p-aba-acontecimentos" role="tab" data-action="aba-partida" ' +
     'data-id="acontecimentos" aria-controls="p-painel-acontecimentos" aria-selected="' +
     (UI.abaPartida === 'acontecimentos' ? 'true' : 'false') + '"' +
-    (UI.abaPartida === 'acontecimentos' ? ' class="sel"' : '') + '>Acontecimentos</button>' +
+    (UI.abaPartida === 'acontecimentos' ? ' class="sel"' : '') +
+    '>Acontecimentos<span class="selo-novos" id="p-selo-novos" hidden></span></button>' +
     '<button type="button" id="p-aba-jogos" role="tab" data-action="aba-partida" ' +
     'data-id="jogos" aria-controls="p-painel-jogos" aria-selected="' +
     (UI.abaPartida === 'jogos' ? 'true' : 'false') + '"' +
@@ -27885,18 +27933,20 @@ TELAS.partida = function () {
     '<button type="button" class="btn" data-action="partida-finalizar"' +
     (p.encerrada ? ' disabled' : '') + '>⏭ Finalizar</button></div>';
   };
-  var corpo = '<section class="painel-partida painel-2d" id="p-painel-3d" role="tabpanel" aria-labelledby="p-aba-3d"' +
-    (UI.abaPartida !== '3d' ? ' style="display:none"' : '') + '>' + /* v8.6 prototipo */
-    '<div class="campo2d-wrap"><canvas id="p-canvas3d" class="campo2d campo3d" ' +
-    'role="img" aria-label="Campo 3D da partida (protótipo): bonecos dos dois times e a bola, encenando os lances do feed"></canvas></div>' +
-    '<p class="legenda2d" id="p-legenda3d" aria-live="off"></p>' +
+  var corpo = '<section class="painel-partida painel-transmissao" id="p-painel-3d" role="tabpanel" aria-labelledby="p-aba-3d"' +
+    (UI.abaPartida !== '3d' ? ' style="display:none"' : '') + '>' +
+    '<div class="transmissao-wrap" id="p-transmissao-wrap"><canvas id="p-canvas3d" class="campo3d" ' +
+    'role="img" aria-label="Transmissão 3D da partida: jogadores dos dois times e a bola, encenando os lances do feed"></canvas>' +
+    '<div class="plaquinha-nome" id="p-plaquinha" hidden></div>' +
+    '<div class="fade-corte" id="p-fade-corte"></div>' +
+    '<button type="button" class="btn dourado btn-replay" id="p-btn-replay" ' +
+    'data-action="partida-pular-replay" hidden>⏭ Pular replay</button></div>' +
+    /* v8.7 lower-third: descricao do lance sempre visivel sob o campo,
+       max. 2 linhas, mesma fonte do feed, sem spoiler antes do desfecho */
+    '<div class="lower-third" id="p-lower-third"><span class="lower-selo" id="p-lower-selo">🎥</span>' +
+    '<p class="legenda-transmissao" id="p-legenda3d" aria-live="off"></p></div>' +
+    '<div class="mini-feed" id="p-mini-feed" aria-hidden="true"></div>' +
     controlesCena('-3d') + '</section>' +
-    '<section class="painel-partida painel-2d" id="p-painel-2d" role="tabpanel" aria-labelledby="p-aba-2d"' +
-    (UI.abaPartida !== '2d' ? ' style="display:none"' : '') + '>' + /* v8.4 */
-    '<div class="campo2d-wrap"><canvas id="p-canvas2d" class="campo2d" ' +
-    'role="img" aria-label="Campo 2D da partida: bolinhas dos dois times e a bola, encenando os lances do feed"></canvas></div>' +
-    '<p class="legenda2d" id="p-legenda2d" aria-live="off"></p>' +
-    controlesCena('') + '</section>' +
     '<section class="painel-partida" id="p-painel-acontecimentos" role="tabpanel" aria-labelledby="p-aba-acontecimentos"' +
     (UI.abaPartida !== 'acontecimentos' ? ' style="display:none"' : '') + '>' +
     '<div class="feed-wrap"><div class="lista-eventos feed-eventos" id="p-feed" role="list" ' +
@@ -27930,7 +27980,7 @@ TELAS.partida = function () {
     }, 350);
   /* Topo (placar/controles/abas) fixo; só o painel visível rola. */
   return telaHtml(topo, corpo, '', 'tela-corpo-flex',
-    modoCenaAtivo() ? 'tela-partida-2d' : ''); /* v8.5 campo protagonista */
+    modoCenaAtivo() ? 'tela-partida-3d' : ''); /* v8.7 campo protagonista */
 };
 function capturarRefsPartida() {
   /* v6.7 UX3 A1: mesmo no de feed ja capturado = nao recapturar
@@ -27943,9 +27993,12 @@ function capturarRefsPartida() {
     avisoCampo: $('p-aviso-campo'),
     btnPausa: $('p-btn-pausa'), outros: [], golsLinhas: [[], []],
     feed: $('p-feed'), feedVazio: $('p-feed-vazio'), btnNovos: $('p-btn-novos'),
-    canvas2D: $('p-canvas2d'), legenda2D: $('p-legenda2d'),
     canvas3D: $('p-canvas3d'), legenda3D: $('p-legenda3d'),
-    btnImportantes: $('p-btn-importantes'),
+    lowerSelo: $('p-lower-selo'), miniFeed: $('p-mini-feed'),
+    plaquinha: $('p-plaquinha'), fadeCorte: $('p-fade-corte'),
+    btnReplay: $('p-btn-replay'), seloNovos: $('p-selo-novos'),
+    transmissaoWrap: $('p-transmissao-wrap'), eventosNovos: 0,
+    btnImportantes: $('p-btn-importantes-3d'),
     eventoLive: $('p-evento-live'), eventosVistos: {},
     feedPertoFim: true, feedScrollSalvo: 0 };
   if (refs.feed && refs.feed.addEventListener) {
@@ -28015,7 +28068,9 @@ function atualizarPartidaDom() {
   if (!p || !refs) return;
   /* SÓ textContent + appendChild de acontecimentos novos daqui para
      baixo — nada de innerHTML por tick (zero piscada) */
-  if (refs.relogio) refs.relogio.textContent = textoRelogio(p);
+  if (refs.relogio) { refs.relogio.textContent = textoRelogio(p);
+    try { refs.relogio.classList && refs.relogio.classList.toggle(
+      'relogio-tensao', num(p.minuto) >= 85 && !p.encerrada); } catch (e) {} }
   if (refs.xg) refs.xg.textContent = textoXgPartida(p); /* v8.3 */
   var placar = p.placar || [0, 0];
   if (refs.golsCasa) refs.golsCasa.textContent = String(num(placar[0]));
@@ -28055,20 +28110,22 @@ function atualizarPartidaDom() {
   /* acontecimentos: só appendChild dos novos (ver acrescentarEventosPartida) */
   acrescentarEventosPartida();
 }
-/* ---------------- modo 2D da partida (v8.4, Fase B) ----------------
-   Camada de APRESENTAÇÃO sobre o motor: nunca muda resultado, autor,
-   assistente, placar, stats, xG ou notas. O 2D encena os eventos que
-   o motor já sorteou (roteiro curto por lance) e preenche o entre-
-   eventos com posse plausível guiada por sinais reais (posse das
-   stats, concentrar, estilo, placar/minuto). Estado visual é
-   descartável: nasce do snapshot da partida (titulares/tática) e
-   some ao sair da tela — save/nuvem não carregam nada daqui.
-   Coordenadas normalizadas 0..100: casa defende embaixo (GK y~92,
-   como COORDS_CAMPO) e ataca para cima; fora espelhado. */
+/* ---------------- cena da transmissao (v8.7) ----------------
+   Camada de APRESENTACAO sobre o motor: nunca muda resultado, autor,
+   assistente, placar, stats, xG ou notas. A cena encena os eventos que
+   o motor ja sorteou (roteiro curto por lance) e preenche o entre-
+   eventos com posse plausivel (bloco compacto, pressao, conducao).
+   Estado visual descartavel: nasce do snapshot da partida e some ao
+   sair da tela — save/nuvem nao carregam nada daqui. Coordenadas
+   0..100: casa defende embaixo (GK y~92) e ataca p/ cima; fora
+   espelhado. Nomes internos antigos ficam por compatibilidade
+   de teste; a interface so tem Transmissao/3D. */
 function prefsPartida2D() {
   var pr = (UI.estado && UI.estado.preferencias) || {};
-  return { modo: pr.modoPartida === '3d' ? '3d' : pr.modoPartida === '2d' ? '2d' : 'feed',
+  /* v8.7: preferencia antiga '2d' migra p/ a transmissao 3D */
+  return { modo: (pr.modoPartida === '3d' || pr.modoPartida === '2d') ? '3d' : 'feed',
     soImportantes: !!pr.soImportantes,
+    replayGol: pr.replayGol !== false,
     reduzirMovimento: !!pr.reduzirMovimento };
 }
 function gravarPrefPartida(campo, valor) {
@@ -28077,8 +28134,8 @@ function gravarPrefPartida(campo, valor) {
   UI.estado.preferencias[campo] = valor;
   salvarAuto();
 }
-function modo2DAtivo() { return UI.abaPartida === '2d'; }
-/* Lances que o 2D encena com roteiro (e que seguram o relógio no
+/* v8.7: sem modo antigo na interface; cena alimenta so a transmissao */
+/* Lances que a cena encena com roteiro (e que seguram o relógio no
    modo só-importantes). Acrescimos/wo não têm encenação própria. */
 var CENA2D_ENCENA = { inicio: 1, chute: 1, gol: 1, penalti_marcado: 1,
   falta_perigosa: 1, escanteio: 1, cartao_amarelo: 1,
@@ -28111,9 +28168,12 @@ function criarCena2D(p, clubesInfo) {
     p: p, clubes: clubesInfo || [{}, {}],
     rng: rngCena2D((p.competicaoId || '') + '|' + p.rodadaIdx + '|' + p.jogoIdx),
     jogadores: {}, bola: { x: 50, y: 50, donoId: null, voo: null },
-    fila: [], roteiro: null, posse: 0, relogioPasse: 600,
-    encenados: {}, legenda: '', destaqueId: null, cartao: null,
-    tempo: 0, ultimoEventoId: 0
+    fila: [], roteiro: null, posse: 0, relogioPasse: 1600,
+    encenados: {}, legenda: 'A bola vai rolar…', legendaSelo: '🎥',
+    destaqueId: null, cartao: null,
+    tempo: 0, ultimoEventoId: 0, posseDesde: 0, passesNaPosse: 0,
+    comemoracao: null, replay: null, proximoNumero: [12, 12],
+    arbitro: { x: 38, y: 62 }, assistentes: [{ x: 2.5, y: 30 }, { x: 97.5, y: 70 }]
   };
   sincronizarCena2D(cena, true);
   var dono = escolherDonoInicial2D(cena);
@@ -28167,13 +28227,22 @@ function sincronizarCena2D(cena, inicial) {
           nome: mapa[a.id] ? mapa[a.id].nome : a.id,
           rotulo: iniciais2D(mapa[a.id] ? mapa[a.id].nome : ''),
           x: inicial ? ax : (li === 0 ? 2 : 98), /* entra pela lateral */
-          y: inicial ? ay : 50,
-          ancora: [ax, ay], saindo: 0, lesionado: false
+          y: inicial ? ay : 50, vx: 0, vy: 0,
+          ancora: [ax, ay], saindo: 0, lesionado: false,
+          /* v8.7 numero: titulares 1-11 pela ordem, reservas 12+ */
+          numero: inicial ? (cena._idxTitular = (cena._idxTitular || {}),
+            (cena._idxTitular[li] = (cena._idxTitular[li] || 0) + 1))
+            : cena.proximoNumero[li]++,
+          altura: mapa[a.id] && mapa[a.id].altura ? mapa[a.id].altura
+            : 172 + hashId2D(a.id) % 21,
+          pos: mapa[a.id] ? mapa[a.id].pos : null
         };
       }
       atual.lado = li; atual.gk = a.gk; atual.ancora = [ax, ay];
       atual.lesionado = lesionados.indexOf(a.id) >= 0;
-      if (mapa[a.id]) { atual.nome = mapa[a.id].nome; atual.rotulo = iniciais2D(atual.nome); }
+      if (mapa[a.id]) { atual.nome = mapa[a.id].nome; atual.rotulo = iniciais2D(atual.nome);
+        if (mapa[a.id].altura) atual.altura = mapa[a.id].altura;
+        atual.pos = mapa[a.id].pos; }
     });
   });
   Object.keys(cena.jogadores).forEach(function (id) {
@@ -28199,14 +28268,34 @@ function enfileirarEventos2D(cena, eventos) {
     var chave = ev.id != null ? 'id:' + ev.id : 'ev:' + ev.tipo + ':' + ev.minuto + ':' + (ev.nome || '');
     if (cena.encenados[chave]) return;
     cena.encenados[chave] = 1;
+    /* v8.7 subs simultaneas (mesmo minuto/lado) viram UM roteiro */
+    if (ev.tipo === 'substituicao') {
+      var ultima = cena.fila[cena.fila.length - 1];
+      var alvoSub = (ultima && ultima.tipo === 'substituicao' &&
+        ultima.minuto === ev.minuto && ultima.lado === ev.lado) ? ultima
+        : (cena.roteiro && cena.roteiro.ev.tipo === 'substituicao' &&
+          cena.roteiro.ev.minuto === ev.minuto &&
+          cena.roteiro.ev.lado === ev.lado && cena.roteiro.t < 400)
+          ? cena.roteiro.ev : null;
+      if (alvoSub) {
+        alvoSub._subs = alvoSub._subs || [{ sai: alvoSub.jogadorId, entra: alvoSub.jogador2Id }];
+        alvoSub._subs.push({ sai: ev.jogadorId, entra: ev.jogador2Id });
+        novos++; return;
+      }
+      ev = Object.assign({}, ev); /* nao muta o evento do motor */
+    }
     cena.fila.push(ev);
-    /* v8.4: quem ficou no feed não volta p/ uma fila do passado —
-       mantém os últimos lances, gol/pênalti nunca caem da fila. */
+    /* teto total da fila: mantem os ultimos lances; gol/penalti so
+       caem se a fila inteira for de lances grandes (teto duro 12). */
     while (cena.fila.length > 8) {
       var idxCai = cena.fila.findIndex(function (e) {
         return e.tipo !== 'gol' && e.tipo !== 'penalti_marcado';
       });
-      if (idxCai < 0) break;
+      if (idxCai < 0) {
+        if (cena.fila.length <= 12) break;
+        idxCai = cena.fila.findIndex(function (e) { return e.tipo !== 'gol'; });
+        if (idxCai < 0) idxCai = 0;
+      }
       cena.fila.splice(idxCai, 1);
     }
     novos++;
@@ -28214,7 +28303,7 @@ function enfileirarEventos2D(cena, eventos) {
   return novos;
 }
 function cena2DOcupada(cena) {
-  return !!(cena && (cena.roteiro || cena.fila.length));
+  return !!(cena && (cena.roteiro || cena.fila.length || cena.replay));
 }
 /* Ponto de ataque do lado li: casa ataca p/ cima (y baixo). */
 function yAtaque2D(li, dist) { return li === 0 ? dist : 100 - dist; }
@@ -28226,40 +28315,79 @@ function montarRoteiro2D(cena, ev) {
     return j.lado === 1 - li && j.gk && !j.saindo;
   })[0] || null;
   var rng = cena.rng;
-  var ladoX = 38 + rng() * 24; /* onde o lance acontece na área */
-  var rot = { ev: ev, t: 0, dur: 1600, bola: [], mover: {}, destaqueId: autor ? autor.id : null,
-    cartao: null, legenda: textoEvento(ev), posseDepois: li };
+  var ladoX = 38 + rng() * 24;
+  /* v8.7 legenda sem spoiler: generica ate o desfecho, final depois */
+  var rot = { ev: ev, t: 0, dur: 1600, bola: [], mover: {}, spawn: {},
+    destaqueId: autor ? autor.id : null, cartao: null,
+    legenda: legendaGenericaCena(ev, autor), legendaFinal: textoEvento(ev),
+    tLegenda: 0.82, posseDepois: li, chutePos: null, golPos: null };
   function pontoBola(t, x, y) { rot.bola.push({ t: t, x: x, y: y }); }
-  function moverPara(jog, x, y) { if (jog) rot.mover[jog.id] = [x, y]; }
+  function moverPara(jog, x, y) { if (jog) rot.mover[jog.id] = [clamp(x, 2, 98), clamp(y, 2, 98)]; }
+  /* elenco inteiro no lance: bloco compacto em volta do foco, linha
+     defensiva, apoio, rebote — ninguem fica plantado na ancora. */
+  function moverBloco(focoX, focoY, atacando) {
+    listaCena2D(cena).forEach(function (j) {
+      if (j.saindo || rot.mover[j.id]) return;
+      if (j.gk) { /* GK em arco conforme a bola */
+        var av = j.lado === li && atacando ? 7 : 3.5;
+        moverPara(j, 50 + (focoX - 50) * 0.30,
+          yAtaque2D(1 - j.lado, 100 - av) === undefined ? j.ancora[1]
+            : (j.lado === 0 ? 100 - av : av));
+        return;
+      }
+      var comBola = j.lado === li;
+      var centroY = focoY + (comBola ? (li === 0 ? 7 : -7) : (li === 0 ? -4 : 4));
+      var y = centroY + (j.ancora[1] - 50) * 0.40;
+      var x = 50 + (j.ancora[0] - 50) * (comBola ? 0.96 : 0.76) +
+        (focoX - 50) * 0.16;
+      moverPara(j, x, y);
+    });
+  }
   var bolaAtual = [cena.bola.x, cena.bola.y];
   switch (ev.tipo) {
     case 'inicio': case 'inicio_segundo_tempo':
-      rot.dur = 1100; rot.posseDepois = li;
+      rot.dur = 1100; rot.posseDepois = li; rot.tLegenda = 0.1;
       pontoBola(0, 50, 50); pontoBola(0.55, 50, 50);
       pontoBola(1, 50 + (rng() * 16 - 8), yAtaque2D(li, 62));
+      moverBloco(50, 50, true);
       break;
     case 'fim_primeiro_tempo': case 'fim':
-      rot.dur = 1000;
+      rot.dur = 1000; rot.tLegenda = 0.1;
       pontoBola(0, bolaAtual[0], bolaAtual[1]); pontoBola(1, 50, 50);
+      listaCena2D(cena).forEach(function (j) {
+        moverPara(j, j.lado === 0 ? 6 : 94, 42 + (hashId2D(j.id) % 17));
+      });
       break;
     case 'escanteio': {
       var cantoX = rng() < 0.5 ? 3 : 97;
       var cantoY = yAtaque2D(li, 3);
-      rot.dur = ev.resultado === 'afastado' ? 1900 : 1500;
+      rot.dur = ev.resultado === 'afastado' ? 2000 : 1600;
       moverPara(autor, cantoX, cantoY);
+      /* area ocupada: atacantes atacam as traves, defensores marcam,
+         GK sai p/ a pequena area */
+      listaCena2D(cena).filter(function (j) { return !j.gk && !j.saindo; })
+        .sort(function (a, b) {
+          return Math.abs(a.ancora[1] - (li === 0 ? 12 : 88)) -
+            Math.abs(b.ancora[1] - (li === 0 ? 12 : 88));
+        }).slice(0, 12).forEach(function (j, i) {
+          if (autor && j.id === autor.id) return;
+          moverPara(j, 38 + (i % 4) * 8 + rng() * 3,
+            yAtaque2D(li, 8 + Math.floor(i / 4) * 5 + rng() * 2));
+        });
+      moverPara(gkAdv, ladoX, yAtaque2D(li, 7));
       pontoBola(0, bolaAtual[0], bolaAtual[1]);
       pontoBola(0.35, cantoX, cantoY);
       pontoBola(0.8, ladoX, yAtaque2D(li, 12));
       pontoBola(1, ev.resultado === 'afastado'
         ? 50 + (rng() * 30 - 15) : ladoX, yAtaque2D(li, ev.resultado === 'afastado' ? 34 : 12));
       if (ev.resultado === 'afastado') rot.posseDepois = 1 - li;
+      moverBloco(ladoX, yAtaque2D(li, 18), true);
       break;
     }
     case 'falta_perigosa': {
       var faltaY = yAtaque2D(li, 24);
-      rot.dur = ev.resultado === 'afastada' ? 2000 : 1600;
-      moverPara(autor, ladoX, faltaY + (li === 0 ? 3 : -3));
-      /* barreira: 3 defensores entre a bola e o gol */
+      rot.dur = ev.resultado === 'afastada' ? 2100 : 1700;
+      moverPara(autor, ladoX, faltaY + (li === 0 ? 1.2 : -1.2));
       listaCena2D(cena).filter(function (j) {
         return j.lado === 1 - li && !j.gk && !j.saindo;
       }).sort(function (a, b) {
@@ -28267,6 +28395,7 @@ function montarRoteiro2D(cena, ev) {
       }).slice(0, 3).forEach(function (j, i) {
         moverPara(j, ladoX + (i - 1) * 4.5, yAtaque2D(li, 17));
       });
+      moverPara(gkAdv, 50 + (ladoX - 50) * 0.45, yAtaque2D(li, 6));
       pontoBola(0, bolaAtual[0], bolaAtual[1]);
       pontoBola(0.4, ladoX, faltaY);
       if (ev.resultado === 'afastada') {
@@ -28274,15 +28403,20 @@ function montarRoteiro2D(cena, ev) {
         pontoBola(1, 50 + (rng() * 36 - 18), yAtaque2D(li, 36));
         rot.posseDepois = 1 - li;
       } else pontoBola(1, ladoX, faltaY);
+      moverBloco(ladoX, faltaY, true);
       break;
     }
     case 'penalti_marcado': {
-      rot.dur = 2100; /* pausa dramática antes da cobrança */
+      rot.dur = 2100; rot.tLegenda = 0.35;
       moverPara(autor, 50, yAtaque2D(li, 16));
-      moverPara(gkAdv, 50, yAtaque2D(li, 4));
+      moverPara(gkAdv, 50, yAtaque2D(li, 3.5));
       pontoBola(0, bolaAtual[0], bolaAtual[1]);
       pontoBola(0.45, 50, yAtaque2D(li, 11.5));
       pontoBola(1, 50, yAtaque2D(li, 11.5));
+      listaCena2D(cena).forEach(function (j) { /* todos fora da area */
+        if (rot.mover[j.id] || j.saindo) return;
+        moverPara(j, 18 + (hashId2D(j.id) % 65), yAtaque2D(li, 30 + (hashId2D(j.id) % 14)));
+      });
       break;
     }
     case 'chute': case 'gol': {
@@ -28290,19 +28424,23 @@ function montarRoteiro2D(cena, ev) {
       var chuteX = origem === 'penalti' ? 50 : ladoX;
       var chuteY = yAtaque2D(li, origem === 'penalti' ? 11.5
         : origem === 'falta' ? 24 : origem === 'escanteio' ? 12 : 16 + rng() * 8);
-      rot.dur = ev.tipo === 'gol' ? 2600 : origem === 'penalti' ? 1900 : 2100;
-      moverPara(autor, chuteX, chuteY + (li === 0 ? 1.5 : -1.5));
-      moverPara(gkAdv, 50 + (chuteX - 50) * 0.25, yAtaque2D(li, 4));
+      rot.dur = ev.tipo === 'gol' ? 2600 : origem === 'penalti' ? 2000 : 2100;
+      rot.chutePos = [chuteX, chuteY];
+      /* pe de apoio planta a ~0,4 unidade da bola */
+      moverPara(autor, chuteX, chuteY + (li === 0 ? 0.4 : -0.4));
+      moverPara(gkAdv, 50 + (chuteX - 50) * 0.28, yAtaque2D(li, 4));
       var tChute = 0.62;
       if (origem === 'escanteio') {
         var cx2 = chuteX < 50 ? 3 : 97;
-        pontoBola(0, cx2, yAtaque2D(li, 3));
+        pontoBola(0, bolaAtual[0], bolaAtual[1]);
+        pontoBola(0.16, cx2, yAtaque2D(li, 3));
         pontoBola(0.4, chuteX, chuteY);
       } else if (origem === 'falta' || origem === 'penalti') {
-        pontoBola(0, chuteX, chuteY); pontoBola(0.45, chuteX, chuteY);
+        pontoBola(0, bolaAtual[0], bolaAtual[1]);
+        pontoBola(0.3, chuteX, chuteY); pontoBola(0.45, chuteX, chuteY);
       } else if (parceiro && parceiro.lado === li && !parceiro.gk) {
-        /* jogada: assistente/parceiro -> autor -> chute */
-        pontoBola(0, parceiro.x, parceiro.y);
+        pontoBola(0, bolaAtual[0], bolaAtual[1]);
+        pontoBola(0.16, parceiro.x, parceiro.y);
         pontoBola(0.38, chuteX, chuteY);
       } else {
         pontoBola(0, bolaAtual[0], bolaAtual[1]);
@@ -28310,60 +28448,107 @@ function montarRoteiro2D(cena, ev) {
       }
       pontoBola(tChute, chuteX, chuteY);
       var golX = 50 + (rng() * 14 - 7);
+      rot.golPos = [golX, yAtaque2D(li, 1.5)];
       if (ev.tipo === 'gol') {
-        pontoBola(0.78, golX, yAtaque2D(li, 1.5)); /* rede */
+        pontoBola(0.78, golX, yAtaque2D(li, 1.5));
         pontoBola(1, golX, yAtaque2D(li, 1.5));
-        rot.posseDepois = 1 - li; /* saída de bola do outro time */
+        rot.posseDepois = 1 - li;
+        /* companheiros correm p/ o autor (abraco da comemoracao) */
+        if (autor) listaCena2D(cena).filter(function (j) {
+          return j.lado === li && !j.gk && j.id !== autor.id && !j.saindo;
+        }).sort(function (a, b) {
+          return Math.hypot(a.x - chuteX, a.y - chuteY) -
+            Math.hypot(b.x - chuteX, b.y - chuteY);
+        }).slice(0, 3).forEach(function (j, i) {
+          moverPara(j, chuteX + (i - 1) * 3.2, chuteY + (li === 0 ? 4 : -4));
+        });
       } else if (ev.resultado === 'defesa') {
-        var defX = gkAdv ? gkAdv.x : 50, defY = yAtaque2D(li, 4.5);
+        var defX = gkAdv ? 50 + (chuteX - 50) * 0.28 : 50, defY = yAtaque2D(li, 4.5);
+        rot.golPos = [defX, defY];
         pontoBola(0.8, defX, defY);
         pontoBola(1, defX + (rng() < 0.5 ? -14 : 14), yAtaque2D(li, 20));
         rot.posseDepois = 1 - li;
       } else if (ev.resultado === 'trave') {
         var traveX = rng() < 0.5 ? 41 : 59;
+        rot.golPos = [traveX, yAtaque2D(li, 2)];
         pontoBola(0.8, traveX, yAtaque2D(li, 2));
         pontoBola(1, traveX + (rng() * 20 - 10), yAtaque2D(li, 22));
       } else if (ev.resultado === 'bloqueado') {
         var bloq = parceiro && parceiro.lado !== li ? parceiro : null;
-        var bloqX = bloq ? bloq.x : chuteX, bloqY = bloq ? bloq.y : yAtaque2D(li, 11);
         moverPara(bloq, chuteX, yAtaque2D(li, 11));
-        pontoBola(0.76, bloqX, bloqY);
+        pontoBola(0.76, chuteX, yAtaque2D(li, 11));
         pontoBola(1, 50 + (rng() * 40 - 20), yAtaque2D(li, 38));
         rot.posseDepois = 1 - li;
-      } else { /* fora */
+      } else {
         pontoBola(0.85, golX + (golX < 50 ? -13 : 13), yAtaque2D(li, 0.5));
         pontoBola(1, golX + (golX < 50 ? -13 : 13), yAtaque2D(li, 0.5));
         rot.posseDepois = 1 - li;
       }
+      moverBloco(chuteX, chuteY, true);
       break;
     }
     case 'cartao_amarelo': case 'cartao_vermelho':
-      rot.dur = ev.tipo === 'cartao_vermelho' ? 2000 : 1400;
+      rot.dur = ev.tipo === 'cartao_vermelho' ? 2100 : 1500;
       rot.cartao = ev.tipo === 'cartao_vermelho' ? 'vermelho' : 'amarelo';
+      rot.tLegenda = 0.55;
       pontoBola(0, bolaAtual[0], bolaAtual[1]);
       if (autor) pontoBola(0.4, autor.x, autor.y);
       pontoBola(1, autor ? autor.x : bolaAtual[0], autor ? autor.y : bolaAtual[1]);
       rot.posseDepois = 1 - li;
+      if (autor) moverBloco(autor.x, autor.y, false);
       break;
     case 'lesao':
-      rot.dur = 1800;
+      rot.dur = 1900; rot.tLegenda = 0.3;
       pontoBola(0, bolaAtual[0], bolaAtual[1]);
-      if (autor) { pontoBola(0.4, autor.x, autor.y); pontoBola(1, autor.x, autor.y); }
+      if (autor) { pontoBola(0.4, autor.x, autor.y); pontoBola(1, autor.x, autor.y);
+        moverBloco(autor.x, autor.y, false); }
       break;
-    case 'substituicao':
-      rot.dur = 1900;
-      /* jogador = quem sai, jogador2 = quem entra (contrato do motor) */
-      if (autor) moverPara(autor, autor.lado === 0 ? 2 : 98, 50);
-      if (parceiro) moverPara(parceiro, parceiro.ancora[0], parceiro.ancora[1]);
+    case 'substituicao': {
+      var subs = ev._subs || [{ sai: ev.jogadorId, entra: ev.jogador2Id }];
+      rot.dur = 1900 + (subs.length - 1) * 450;
+      rot.tLegenda = 0.25;
+      subs.forEach(function (par, i) {
+        var sai = cena.jogadores[par.sai], entra = cena.jogadores[par.entra];
+        if (sai) moverPara(sai, sai.lado === 0 ? 2 : 98, 50);
+        if (entra) {
+          moverPara(entra, entra.ancora[0], entra.ancora[1]);
+          rot.spawn[entra.id] = i * 450; /* spawn escalonado */
+          entra.x = entra.lado === 0 ? 2 : 98; entra.y = 50;
+        }
+      });
       pontoBola(0, bolaAtual[0], bolaAtual[1]);
       pontoBola(1, 50, 50);
       break;
+    }
     default:
-      rot.dur = 900;
+      rot.dur = 900; rot.tLegenda = 0.2;
       pontoBola(0, bolaAtual[0], bolaAtual[1]); pontoBola(1, bolaAtual[0], bolaAtual[1]);
   }
   rot.bola.sort(function (a, b) { return a.t - b.t; });
   return rot;
+}
+/* Legenda generica (sem spoiler) ate o desfecho do lance. */
+function legendaGenericaCena(ev, autor) {
+  var nome = autor ? autor.nome : (ev.nome || '');
+  switch (ev.tipo) {
+    case 'gol': case 'chute':
+      return ev.origem === 'penalti' ? 'Pênalti! ' + nome + ' ajeita a bola e respira…'
+        : ev.origem === 'falta' ? 'Falta perigosa! ' + nome + ' prepara a cobrança…'
+        : ev.origem === 'escanteio' ? 'Escanteio na área! ' + nome + ' sobe pra disputar…'
+        : 'Ataque perigoso! ' + nome + ' recebe e prepara…';
+    case 'escanteio': return 'Escanteio! A bola vai pra área…';
+    case 'falta_perigosa': return 'Falta perigosa! Barreira montada…';
+    case 'penalti_marcado': return 'Pênalti marcado! O árbitro aponta a marca…';
+    case 'cartao_amarelo': case 'cartao_vermelho':
+      return 'O árbitro chama ' + nome + ' pra conversa…';
+    case 'lesao': return 'Jogo parado: atendimento em campo…';
+    case 'substituicao': return 'Mexida no time: substituição a caminho…';
+    case 'inicio': return 'Começa a partida!';
+    case 'inicio_segundo_tempo': return 'Começa o segundo tempo!';
+    case 'fim_primeiro_tempo': return 'Fim do primeiro tempo.';
+    case 'fim': return 'Fim de jogo!';
+    default: return textoEvento(ev);
+  }
 }
 function pontoRoteiro2D(rot, t01) {
   var pts = rot.bola;
@@ -28373,38 +28558,69 @@ function pontoRoteiro2D(rot, t01) {
     if (t01 <= pts[i].t) {
       var a = pts[i - 1], b = pts[i];
       var f = b.t > a.t ? (t01 - a.t) / (b.t - a.t) : 1;
-      f = f * f * (3 - 2 * f); /* suave nas pontas */
+      f = f * f * (3 - 2 * f);
       return [a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f];
     }
   }
   var ult = pts[pts.length - 1];
   return [ult.x, ult.y];
 }
-/* Alvo de cada bolinha fora de roteiro: âncora + bloco que acompanha
-   a bola + estilo/concentrar/urgência + respiro individual. */
+/* Alvo fora de roteiro: bloco compacto (34-40m de profundidade),
+   largura com/sem bola, linha defensiva, pressao com gatilho e
+   marcacao goal-side. GK em arco conforme a bola. */
 function alvoJogador2D(cena, j) {
   var p = cena.p, lado = p.lados[j.lado], tat = (lado && lado.tatica) || {};
   var ax = j.ancora[0], ay = j.ancora[1];
+  var dirAtaque = j.lado === 0 ? -1 : 1;
   if (j.gk) {
-    /* goleiro acompanha a bola de leve na linha */
-    return [clamp(50 + (cena.bola.x - 50) * 0.22, 38, 62), ay];
+    var distBola = Math.abs(cena.bola.y - ay);
+    var adianta = clamp((distBola - 25) * 0.10, 0, 6.5);
+    return [clamp(50 + (cena.bola.x - 50) * clamp(0.34 - distBola * 0.002, 0.14, 0.34), 36, 64),
+      clamp(ay + dirAtaque * adianta, 3, 97)];
   }
   var comBola = cena.posse === j.lado;
-  var dirAtaque = j.lado === 0 ? -1 : 1;
-  var segueBola = clamp((cena.bola.y - 50) * 0.16, -8, 8);
-  var avanco = comBola ? 6.5 : -2.5;
-  if (tat.estilo === 'ataque_total') avanco += comBola ? 3.5 : 1.5;
-  if (tat.estilo === 'contra_ataque') avanco += comBola ? 1 : -3.5;
+  var dono = cena.bola.donoId ? cena.jogadores[cena.bola.donoId] : null;
+  if (dono && dono.id === j.id) { /* conducao: avanca p/ o espaco */
+    var alvoY = j.y + dirAtaque * 14;
+    var alvoX = j.x + (50 - j.x) * 0.12 + Math.sin(cena.tempo / 900 + hashId2D(j.id) % 7) * 4;
+    return [clamp(alvoX, 6, 94), clamp(alvoY, 6, 94)];
+  }
+  /* pressao: 2 defensores mais proximos atacam o dono quando a bola
+     entra no terco defensivo ou o dono esta de costas/perto da linha */
+  if (!comBola && dono && !dono.gk) {
+    var distDono = Math.hypot(j.x - dono.x, j.y - dono.y);
+    var tercoDef = j.lado === 0 ? cena.bola.y > 62 : cena.bola.y < 38;
+    var pertoLinha = dono.x < 16 || dono.x > 84;
+    if ((tercoDef || pertoLinha) && distDono < 17 &&
+        cena._pressionadores && cena._pressionadores.indexOf(j.id) >= 0) {
+      return [clamp(dono.x + (50 - dono.x) * 0.06, 3, 97),
+        clamp(dono.y - dirAtaque * 2.2, 3, 97)]; /* goal-side */
+    }
+  }
+  var avanco = comBola ? 5 : -3;
+  if (tat.estilo === 'ataque_total') avanco += comBola ? 3 : 1;
+  if (tat.estilo === 'contra_ataque') avanco += comBola ? 0.5 : -3;
   var dif = num(p.placar[j.lado]) - num(p.placar[1 - j.lado]);
-  if (num(p.minuto) >= 70 && dif < 0) avanco += 3; /* perdendo no fim: bloco sobe */
-  if (num(p.minuto) >= 75 && dif > 0) avanco -= 2.5; /* ganhando: fecha */
-  var x = ax, y = ay + segueBola + dirAtaque * avanco;
-  if (tat.concentrar === 'laterais') x = 50 + (ax - 50) * 1.07;
-  else x = 50 + (ax - 50) * 0.92;
-  if (comBola) x += (cena.bola.x - 50) * 0.10; /* bloco inclina p/ o lado da bola */
+  if (num(p.minuto) >= 70 && dif < 0) avanco += 2.5;
+  if (num(p.minuto) >= 75 && dif > 0) avanco -= 2;
+  /* bloco segue a bola; profundidade comprimida (span ~35m) */
+  var centroY = 50 + (cena.bola.y - 50) * 0.52 + dirAtaque * avanco;
+  var y = centroY + (ay - 50) * 0.42;
+  var largura = comBola ? 0.97 : 0.74;
+  if (tat.concentrar === 'laterais') largura = comBola ? 1.06 : 0.84;
+  if (tat.concentrar === 'meio') largura *= 0.88;
+  var x = 50 + (ax - 50) * largura + (cena.bola.x - 50) * (comBola ? 0.10 : 0.14);
+  /* apoio: companheiro perto do dono oferece linha de passe */
+  if (comBola && dono) {
+    var dApoio = Math.hypot(ax - dono.ancora[0], ay - dono.ancora[1]);
+    if (dApoio < 24) {
+      x += (dono.x - x) * 0.18;
+      y += (dono.y + dirAtaque * 6 - y) * 0.18;
+    }
+  }
   var h = hashId2D(j.id);
-  x += Math.sin(cena.tempo / 2400 + h % 17) * 1.6;
-  y += Math.cos(cena.tempo / 2900 + h % 13) * 1.4;
+  x += Math.sin(cena.tempo / 2600 + h % 17) * 1.1;
+  y += Math.cos(cena.tempo / 3100 + h % 13) * 1.0;
   return [clamp(x, 3, 97), clamp(y, 3, 97)];
 }
 function avancarPosse2D(cena, dt) {
@@ -28412,12 +28628,17 @@ function avancarPosse2D(cena, dt) {
   if (bola.voo) {
     bola.voo.t += dt;
     var fBruto = clamp(bola.voo.t / bola.voo.dur, 0, 1);
-    var f = fBruto * fBruto * (3 - 2 * fBruto); /* v8.5 passe suave nas pontas */
+    var f = fBruto * fBruto * (3 - 2 * fBruto);
     var destino = cena.jogadores[bola.voo.paraId];
     var dx = destino ? destino.x : bola.voo.x, dy = destino ? destino.y : bola.voo.y;
     bola.x = bola.voo.deX + (dx - bola.voo.deX) * f;
     bola.y = bola.voo.deY + (dy - bola.voo.deY) * f;
-    if (fBruto >= 1) { bola.donoId = bola.voo.paraId; bola.voo = null; cena.relogioPasse = 650 + cena.rng() * 800; }
+    if (fBruto >= 1) {
+      bola.donoId = bola.voo.paraId; bola.voo = null;
+      /* v8.7 posse respira: 1,4-2,6s por toque (posse total 8-14s) */
+      cena.relogioPasse = 1400 + cena.rng() * 1200;
+      cena.passesNaPosse = (cena.passesNaPosse || 0) + 1;
+    }
     return;
   }
   var dono = bola.donoId ? cena.jogadores[bola.donoId] : null;
@@ -28425,31 +28646,33 @@ function avancarPosse2D(cena, dt) {
     var novo = escolherDonoInicial2D(cena);
     if (novo) { bola.donoId = novo.id; dono = novo; } else return;
   }
-  /* bola no pé, levemente à frente de quem conduz */
   var dir = dono.lado === 0 ? -1 : 1;
-  var fPe = 1 - Math.exp(-dt / 90); /* v8.5 bola desliza ate o pe */
-  bola.x += (dono.x - bola.x) * fPe;
-  bola.y += (dono.y + dir * 1.8 - bola.y) * fPe;
+  var fPe = 1 - Math.exp(-dt / 90);
+  bola.x += (dono.x + Math.sin(cena.tempo / 700) * 0.3 - bola.x) * fPe;
+  bola.y += (dono.y + dir * 0.55 - bola.y) * fPe; /* bola no pe */
   cena.relogioPasse -= dt;
   if (cena.relogioPasse > 0) return;
-  /* próximo passe: intenção (avançar, abrir p/ lateral se concentrar
-     laterais, recuar se pressionado) + troca de posse guiada pela
-     posse real das stats — sem gerar estatística nenhuma. */
   var statsPosse = (cena.p.stats && cena.p.stats.posse) || [50, 50];
   var alvoPosse = clamp(num(statsPosse[cena.posse], 50), 25, 75);
+  var durPosse = cena.tempo - (cena.posseDesde || 0);
   var pPerder = clamp(0.30 - (alvoPosse - 50) * 0.008, 0.10, 0.48);
+  /* troca de posse so depois de posse construida (8-14s) */
+  if (durPosse < 7000) pPerder *= 0.18;
+  else if (durPosse < 11000) pPerder *= 0.75;
+  else pPerder = Math.min(0.75, pPerder * 1.9);
   var tat = (cena.p.lados[cena.posse] && cena.p.lados[cena.posse].tatica) || {};
   if (cena.rng() < pPerder) {
     cena.posse = 1 - cena.posse;
+    cena.posseDesde = cena.tempo; cena.passesNaPosse = 0;
     var roubador = listaCena2D(cena).filter(function (j) {
       return j.lado === cena.posse && !j.gk && !j.saindo && !j.lesionado;
     }).sort(function (a, b) {
-      var da = (a.x - bola.x) * (a.x - bola.x) + (a.y - bola.y) * (a.y - bola.y);
-      var db = (b.x - bola.x) * (b.x - bola.x) + (b.y - bola.y) * (b.y - bola.y);
-      return da - db;
+      return Math.hypot(a.x - bola.x, a.y - bola.y) -
+        Math.hypot(b.x - bola.x, b.y - bola.y);
     })[0];
     if (roubador) {
-      bola.voo = { deX: bola.x, deY: bola.y, paraId: roubador.id, x: roubador.x, y: roubador.y, t: 0, dur: 320 };
+      bola.voo = { deX: bola.x, deY: bola.y, paraId: roubador.id,
+        x: roubador.x, y: roubador.y, t: 0, dur: 340 };
       bola.donoId = null;
     }
     return;
@@ -28458,14 +28681,29 @@ function avancarPosse2D(cena, dt) {
     return j.lado === cena.posse && j.id !== dono.id && !j.saindo && !j.lesionado;
   });
   if (!cands.length) return;
+  var adversarios = listaCena2D(cena).filter(function (j) {
+    return j.lado !== cena.posse && !j.gk && !j.saindo;
+  });
   var pesos = cands.map(function (j) {
-    var avanco = (j.y - dono.y) * (dono.lado === 0 ? -1 : 1); /* + = p/ frente */
+    var avanco = (j.y - dono.y) * (dono.lado === 0 ? -1 : 1);
     var dist = Math.hypot(j.x - dono.x, j.y - dono.y);
-    var peso = 1 + Math.max(0, avanco) * 0.14 - Math.max(0, dist - 34) * 0.03;
-    if (j.gk) peso *= 0.10;
+    var peso = 1 + Math.max(0, avanco) * 0.16 - Math.max(0, dist - 34) * 0.035;
+    if (dist < 7) peso *= 0.55; /* nao toca colado */
+    if (j.gk) peso *= durPosse > 9000 ? 0.35 : 0.08; /* recua p/ recomecar */
     if (tat.concentrar === 'laterais' && Math.abs(j.ancora[0] - 50) > 26) peso *= 1.7;
-    if (tat.concentrar !== 'laterais' && Math.abs(j.ancora[0] - 50) < 20) peso *= 1.35;
-    if (tat.estilo === 'contra_ataque') peso *= 1 + Math.max(0, avanco) * 0.10;
+    if (tat.concentrar !== 'laterais' && Math.abs(j.ancora[0] - 50) < 20) peso *= 1.3;
+    if (tat.estilo === 'contra_ataque') peso *= 1 + Math.max(0, avanco) * 0.12;
+    /* linha de passe livre vale mais; receptor marcado vale menos */
+    var marcado = adversarios.some(function (a) {
+      return Math.hypot(a.x - j.x, a.y - j.y) < 5.5;
+    });
+    if (marcado) peso *= 0.45;
+    var meioX = (dono.x + j.x) / 2, meioY = (dono.y + j.y) / 2;
+    if (adversarios.some(function (a) {
+      return Math.hypot(a.x - meioX, a.y - meioY) < 4;
+    })) peso *= 0.5;
+    /* virada de jogo ocasional */
+    if (Math.abs(j.x - dono.x) > 42 && cena.rng() < 0.3) peso *= 1.8;
     return Math.max(0.05, peso);
   });
   var soma = pesos.reduce(function (a, b) { return a + b; }, 0);
@@ -28473,12 +28711,11 @@ function avancarPosse2D(cena, dt) {
   for (var i = 0; i < cands.length; i++) { r -= pesos[i]; if (r <= 0) { escolhido = cands[i]; break; } }
   bola.voo = { deX: bola.x, deY: bola.y, paraId: escolhido.id,
     x: escolhido.x, y: escolhido.y, t: 0,
-    dur: clamp(240 + Math.hypot(escolhido.x - bola.x, escolhido.y - bola.y) * 9, 260, 620) };
+    dur: clamp(300 + Math.hypot(escolhido.x - bola.x, escolhido.y - bola.y) * 10, 320, 760) };
   bola.donoId = null;
 }
-/* Avança a cena dtMs reais. velocidade escala roteiro e posse;
-   reduzirMovimento encurta deslocamentos (bolinhas quase paradas,
-   bola vai direto ao lance). Retorna true se encenando lance. */
+/* Avanca a cena dtMs reais. velocidade escala roteiro e posse.
+   opcoes.replay: replay curto do gol (1x/2x, teto proprio). */
 function avancarCena2D(cena, dtMs, opcoes) {
   if (!cena) return false;
   opcoes = opcoes || {};
@@ -28486,9 +28723,32 @@ function avancarCena2D(cena, dtMs, opcoes) {
   var dt = clamp(num(dtMs), 0, 100) * vel;
   cena.tempo += dt;
   sincronizarCena2D(cena, false);
+  /* replay do gol: reencena chute->rede com camera perto, pulavel */
+  if (cena.replay) {
+    var rp = cena.replay;
+    rp.t += dt;
+    var fr = clamp(rp.t / rp.dur, 0, 1);
+    cena.bola.x = rp.de[0] + (rp.para[0] - rp.de[0]) * fr;
+    cena.bola.y = rp.de[1] + (rp.para[1] - rp.de[1]) * fr;
+    cena.bolaAlturaExtra = Math.sin(fr * Math.PI) * 1.4;
+    cena.legenda = '🎬 Replay: ' + rp.legenda;
+    cena.legendaSelo = '🎬';
+    if (fr >= 1) {
+      cena.replay = null; cena.bolaAlturaExtra = 0;
+      cena.posse = rp.posseDepois; cena.posseDesde = cena.tempo;
+      var donoRp = escolherDonoInicial2D(cena);
+      if (donoRp) cena.bola.voo = { deX: cena.bola.x, deY: cena.bola.y,
+        paraId: donoRp.id, x: donoRp.x, y: donoRp.y, t: 0, dur: 460 };
+      cena.relogioPasse = 1500;
+    }
+    moverJogadoresCena(cena, dt, opcoes, null);
+    atualizarArbitrosCena(cena, dt);
+    return true;
+  }
   if (!cena.roteiro && cena.fila.length) {
     cena.roteiro = montarRoteiro2D(cena, cena.fila.shift());
     cena.legenda = cena.roteiro.legenda;
+    cena.legendaSelo = metaEvento(cena.roteiro.ev.tipo).icone;
     cena.destaqueId = cena.roteiro.destaqueId;
     cena.cartao = cena.roteiro.cartao;
     cena.bola.voo = null; cena.bola.donoId = null;
@@ -28497,15 +28757,15 @@ function avancarCena2D(cena, dtMs, opcoes) {
   if (rot) {
     rot.t += dt;
     var t01 = clamp(rot.t / rot.dur, 0, 1);
+    if (t01 >= rot.tLegenda && cena.legenda !== rot.legendaFinal)
+      cena.legenda = rot.legendaFinal; /* desfecho revelado so agora */
     var pb = pontoRoteiro2D(rot, t01);
     if (pb) {
-      /* v8.5: bola persegue o roteiro com teto de velocidade —
-         sem teleporte entre segmentos, mas chega no lance. */
       var fBola = 1 - Math.exp(-dt / 55);
       var bx = cena.bola.x + (pb[0] - cena.bola.x) * fBola;
       var by = cena.bola.y + (pb[1] - cena.bola.y) * fBola;
       var distB = Math.hypot(bx - cena.bola.x, by - cena.bola.y);
-      var tetoB = Math.max(0.9, dt * 0.075);
+      var tetoB = Math.max(0.55, dt / 1000 * 30); /* teto ~30 m/s */
       if (distB > tetoB && distB > 0) {
         bx = cena.bola.x + (bx - cena.bola.x) * tetoB / distB;
         by = cena.bola.y + (by - cena.bola.y) * tetoB / distB;
@@ -28513,136 +28773,112 @@ function avancarCena2D(cena, dtMs, opcoes) {
       cena.bola.x = bx; cena.bola.y = by;
     }
     if (t01 >= 1) {
-      cena.posse = rot.posseDepois;
+      var evFim = rot.ev;
       cena.roteiro = null; cena.destaqueId = null; cena.cartao = null;
+      if (evFim.tipo === 'gol') {
+        cena.comemoracao = { ate: cena.tempo + 2800,
+          autorId: evFim.jogadorId, lado: evFim.lado, ev: evFim };
+        if (opcoes.replay && vel <= 2 && !opcoes.reduzirMovimento &&
+            rot.chutePos && rot.golPos) {
+          cena.cortePendente = 1; /* corte com fade p/ o replay */
+          cena.replay = { t: 0, dur: 1700, de: rot.chutePos, para: rot.golPos,
+            autorId: evFim.jogadorId, legenda: rot.legendaFinal,
+            posseDepois: rot.posseDepois };
+          cena.destaqueId = evFim.jogadorId;
+          moverJogadoresCena(cena, dt, opcoes, null);
+          atualizarArbitrosCena(cena, dt);
+          return true;
+        }
+      }
+      cena.posse = rot.posseDepois;
+      cena.posseDesde = cena.tempo; cena.passesNaPosse = 0;
       var donoNovo = escolherDonoInicial2D(cena);
       if (donoNovo) {
         cena.bola.voo = { deX: cena.bola.x, deY: cena.bola.y, paraId: donoNovo.id,
-          x: donoNovo.x, y: donoNovo.y, t: 0, dur: 420 };
+          x: donoNovo.x, y: donoNovo.y, t: 0, dur: 460 };
       }
-      cena.relogioPasse = 500;
+      cena.relogioPasse = 1500;
     }
   } else {
     avancarPosse2D(cena, dt);
   }
-  var rapidez = opcoes.reduzirMovimento ? 0.012 : 0.0038;
-  var fMov = 1 - Math.exp(-dt * rapidez);
-  listaCena2D(cena).forEach(function (j) {
+  moverJogadoresCena(cena, dt, opcoes, rot);
+  atualizarArbitrosCena(cena, dt);
+  return !!cena.roteiro || cena.fila.length > 0 || !!cena.replay;
+}
+/* Steering: velocidade/aceleracao proprias, separacao, chegada suave.
+   Ninguem teleporta; sprint so quando o lance pede. */
+function moverJogadoresCena(cena, dt, opcoes, rot) {
+  var dono = cena.bola.donoId ? cena.jogadores[cena.bola.donoId] : null;
+  cena._pressionadores = [];
+  if (dono && !rot) {
+    cena._pressionadores = listaCena2D(cena).filter(function (j) {
+      return j.lado !== dono.lado && !j.gk && !j.saindo && !j.lesionado;
+    }).sort(function (a, b) {
+      return Math.hypot(a.x - dono.x, a.y - dono.y) -
+        Math.hypot(b.x - dono.x, b.y - dono.y);
+    }).slice(0, 2).map(function (j) { return j.id; });
+  }
+  var lista = listaCena2D(cena);
+  lista.forEach(function (j) {
     var alvo;
     if (j.saindo) {
       alvo = [j.lado === 0 ? -4 : 104, 50];
       if (Math.abs(j.x - alvo[0]) < 2) { delete cena.jogadores[j.id]; return; }
+    } else if (rot && rot.spawn && rot.spawn[j.id] && rot.t < rot.spawn[j.id]) {
+      alvo = [j.x, j.y]; /* espera a vez na lateral */
     } else if (rot && rot.mover[j.id]) alvo = rot.mover[j.id];
     else alvo = alvoJogador2D(cena, j);
-    var mx = (alvo[0] - j.x) * fMov, my = (alvo[1] - j.y) * fMov;
-    var distM = Math.hypot(mx, my), tetoM = Math.max(0.35, dt * 0.028);
-    if (distM > tetoM && distM > 0) { mx *= tetoM / distM; my *= tetoM / distM; }
-    j.x += mx; j.y += my; /* v8.5 sem salto por frame */
+    var dx = alvo[0] - j.x, dy = alvo[1] - j.y;
+    var dist = Math.hypot(dx, dy);
+    var velMax = j.gk ? 3.4 : (rot ? 7.6 : (dono && dono.id === j.id ? 5.0 : 5.6));
+    if (j.lesionado) velMax = 0.4;
+    if (opcoes.reduzirMovimento) velMax *= 0.55;
+    var velDesejada = Math.min(velMax, dist * 1.15); /* chegada suave */
+    var dvx = (dist > 0.01 ? dx / dist * velDesejada : 0) - (j.vx || 0);
+    var dvy = (dist > 0.01 ? dy / dist * velDesejada : 0) - (j.vy || 0);
+    var acelMax = (rot ? 14 : 9) * dt / 1000;
+    var dv = Math.hypot(dvx, dvy);
+    if (dv > acelMax && dv > 0) { dvx *= acelMax / dv; dvy *= acelMax / dv; }
+    j.vx = (j.vx || 0) + dvx; j.vy = (j.vy || 0) + dvy;
+    /* separacao: nao empilha em cima do companheiro */
+    lista.forEach(function (o) {
+      if (o === j || o.saindo) return;
+      var sx = j.x - o.x, sy = j.y - o.y;
+      var sd = Math.hypot(sx, sy);
+      if (sd > 0.01 && sd < 1.7) {
+        j.vx += sx / sd * (1.7 - sd) * 2.2 * dt / 1000;
+        j.vy += sy / sd * (1.7 - sd) * 2.2 * dt / 1000;
+      }
+    });
+    var passoMax = Math.max(0.35, dt * 0.030);
+    var mx = j.vx * dt / 1000, my = j.vy * dt / 1000;
+    var md = Math.hypot(mx, my);
+    if (md > passoMax && md > 0) { mx *= passoMax / md; my *= passoMax / md; }
+    j.x += mx; j.y += my;
   });
-  return !!cena.roteiro || cena.fila.length > 0;
 }
-/* ---- desenho no canvas (1 elemento, sem innerHTML por frame) ---- */
-function desenharCena2D(canvas, cena) {
-  if (!canvas || !cena || !canvas.getContext) return false;
-  var ctx = canvas.getContext('2d');
-  if (!ctx) return false;
-  var W = canvas.width, H = canvas.height;
-  if (!W || !H) return false;
-  /* v8.5 (print do Felipe): campo HORIZONTAL — gols a esquerda e a
-     direita, proporcao ~1,5:1. A cena interna segue vertical
-     (casa defende y~92 e ataca p/ y baixo); o desenho transpoe:
-     telaX = 100 - y (casa defende a ESQUERDA, ataca p/ direita),
-     telaY = x (lateral do campo). */
-  var X = function (x, y) { return (100 - y) / 100 * W; };
-  var Y = function (x, y) { return x / 100 * H; };
-  /* gramado verde-noite com faixas verticais */
-  for (var faixa = 0; faixa < 10; faixa++) {
-    ctx.fillStyle = faixa % 2 ? '#12351f' : '#16402a';
-    ctx.fillRect(W * faixa / 10, 0, W / 10 + 1, H);
-  }
-  ctx.strokeStyle = 'rgba(238,246,239,.75)';
-  ctx.lineWidth = Math.max(1.5, W * 0.003);
-  ctx.strokeRect(W * 0.02, H * 0.04, W * 0.96, H * 0.92);
-  ctx.beginPath(); ctx.moveTo(W / 2, H * 0.04); ctx.lineTo(W / 2, H * 0.96); ctx.stroke();
-  ctx.beginPath(); ctx.arc(W / 2, H / 2, Math.min(W, H) * 0.16, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.arc(W / 2, H / 2, Math.max(2, W * 0.005), 0, Math.PI * 2);
-  ctx.fillStyle = '#eef6ef'; ctx.fill();
-  [0, 1].forEach(function (dirLado) {
-    var xGol = dirLado ? W * 0.98 : W * 0.02;
-    var sinal = dirLado ? -1 : 1;
-    /* area grande e pequena (retangulos a partir de cada gol) */
-    ctx.strokeRect(Math.min(xGol, xGol + sinal * W * 0.15), H * 0.22,
-      W * 0.15, H * 0.56);
-    ctx.strokeRect(Math.min(xGol, xGol + sinal * W * 0.06), H * 0.36,
-      W * 0.06, H * 0.28);
-    /* gol */
-    ctx.fillStyle = '#eef6ef';
-    ctx.fillRect(dirLado ? W * 0.982 : W * 0.008, H * 0.42, W * 0.01, H * 0.16);
-    /* marca do penalti */
-    ctx.beginPath();
-    ctx.arc(xGol + sinal * W * 0.11, H / 2, Math.max(2, W * 0.005), 0, Math.PI * 2);
-    ctx.fill();
-  });
-  var raio = clamp(Math.min(W, H) * 0.055, 9, 18);
-  listaCena2D(cena).forEach(function (j) {
-    var info = cena.clubes[j.lado] || {};
-    var cor = escudoCorValida(info.cor1) ? info.cor1 : (j.lado ? '#c9a227' : '#57b53a');
-    var cor2 = escudoCorValida(info.cor2) ? info.cor2 : '#eef6ef';
-    var cx = X(j.x, j.y), cy = Y(j.x, j.y);
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + raio * 0.85, raio * 0.85, raio * 0.32, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(cx, cy, raio, 0, Math.PI * 2);
-    ctx.fillStyle = cor; ctx.fill();
-    ctx.lineWidth = j.gk ? 3 : 2;
-    ctx.strokeStyle = j.gk ? '#ffd94d' : cor2; ctx.stroke();
-    if (cena.destaqueId === j.id) {
-      ctx.beginPath(); ctx.arc(cx, cy, raio + 4, 0, Math.PI * 2);
-      ctx.strokeStyle = '#ffd94d'; ctx.lineWidth = 2.5; ctx.stroke();
-    }
-    if (raio >= 10) {
-      ctx.fillStyle = escudoLum(cor) > 0.55 ? '#12240f' : '#ffffff';
-      ctx.font = '800 ' + Math.round(raio * 0.78) + 'px system-ui,sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(j.rotulo, cx, cy + 0.5);
-    }
-    if (j.lesionado) {
-      ctx.fillStyle = '#ff6b5e';
-      ctx.font = '800 ' + Math.round(raio) + 'px system-ui,sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('✚', cx + raio, cy - raio);
-    }
-    if (cena.cartao && cena.destaqueId === j.id) {
-      ctx.fillStyle = cena.cartao === 'vermelho' ? '#e0311d' : '#ffd94d';
-      ctx.fillRect(cx + raio * 0.55, cy - raio * 1.9, raio * 0.72, raio * 1.05);
-      ctx.strokeStyle = 'rgba(0,0,0,.4)'; ctx.lineWidth = 1;
-      ctx.strokeRect(cx + raio * 0.55, cy - raio * 1.9, raio * 0.72, raio * 1.05);
-    }
-  });
-  /* bola branca com sombra */
-  var bx = X(cena.bola.x, cena.bola.y), by = Y(cena.bola.x, cena.bola.y);
-  var br = clamp(Math.min(W, H) * 0.022, 4, 7);
-  ctx.beginPath(); ctx.ellipse(bx, by + br * 0.9, br * 0.9, br * 0.35, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fill();
-  ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2);
-  ctx.fillStyle = '#ffffff'; ctx.fill();
-  ctx.strokeStyle = '#20301f'; ctx.lineWidth = 1.2; ctx.stroke();
-  ctx.beginPath(); ctx.arc(bx, by, br * 0.38, 0, Math.PI * 2);
-  ctx.fillStyle = '#20301f'; ctx.fill();
-  return true;
+function atualizarArbitrosCena(cena, dt) {
+  var arb = cena.arbitro;
+  var tx = clamp(cena.bola.x + (cena.bola.x < 50 ? 13 : -13), 8, 92);
+  var ty = clamp(cena.bola.y + (cena.bola.y < 50 ? 11 : -11), 14, 86);
+  var f = 1 - Math.exp(-dt / 650);
+  arb.x += (tx - arb.x) * f; arb.y += (ty - arb.y) * f;
+  cena.assistentes[0].y += (clamp(cena.bola.y - 18, 6, 94) - cena.assistentes[0].y) * f;
+  cena.assistentes[1].y += (clamp(cena.bola.y + 18, 6, 94) - cena.assistentes[1].y) * f;
 }
-/* ---- modo 3D da partida (v8.6, PROTÓTIPO) ----
-   Mesma camada de cena do 2D (criarCena2D/avancarCena2D): o 3D só
-   TROCA o desenho — bonecos low-poly e câmera de TV encenando os
+/* ---- transmissao 3D (v8.7) ----
+   Mesma camada de cena: o 3D so TROCA o desenho — estadio, bonecos
+   proporcionais com rig procedural e camera de TV encenando os
    mesmos roteiros/eventos do motor. Nunca muda resultado, autor,
-   placar, stats, xG ou notas. WebGL puro (sem biblioteca, sem CDN,
-   offline): geometria simples reconstruída por frame (~7 mil
-   vértices), 1 draw call, contexto liberado ao sair da tela.
-   Sem WebGL, cai para o 2D com aviso — nunca tela preta.
-   Mundo: campo 105x68, casa defende à ESQUERDA e ataca p/ direita
-   (igual ao 2D horizontal da v8.5). */
+   placar, stats, xG ou notas. WebGL puro (sem biblioteca, offline):
+   shader com luz direcional + ambiente hemisferico + nevoa noturna,
+   buffer estatico (estadio/torcida/placas, upload 1x) + dinamico
+   pre-alocado + transparente = 3 draw calls. Sem WebGL, volta p/
+   Acontecimentos com aviso, sem gravar preferencia — nunca tela preta.
+   Mundo: campo 105x68, casa defende a ESQUERDA e ataca p/ direita. */
 function modo3DAtivo() { return UI.abaPartida === '3d'; }
-function modoCenaAtivo() { return modo2DAtivo() || modo3DAtivo(); }
+function modoCenaAtivo() { return modo3DAtivo(); }
 function corRgb3D(hex, padrao) {
   var s = String(hex || '');
   if (!escudoCorValida(s)) s = padrao;
@@ -28652,11 +28888,25 @@ function corRgb3D(hex, padrao) {
 function mundo3D(x, y) { /* cena 0..100 -> mundo (metros) */
   return [(100 - y) / 100 * 105 - 52.5, (x - 50) / 100 * 68];
 }
-var VERT3D = 'attribute vec3 aPos; attribute vec3 aCor; uniform mat4 uMvp;' +
-  'varying vec3 vCor; void main(){ vCor = aCor;' +
-  'gl_Position = uMvp * vec4(aPos, 1.0); }';
-var FRAG3D = 'precision mediump float; varying vec3 vCor;' +
-  'void main(){ gl_FragColor = vec4(vCor, 1.0); }';
+var VERT3D = 'attribute vec3 aPos; attribute vec3 aNormal; attribute vec3 aCor;' +
+  'attribute vec2 aExtra; uniform mat4 uMvp; uniform float uTempo;' +
+  'varying vec3 vCor; varying vec3 vNormal; varying vec3 vPos; varying float vAlfa;' +
+  'void main(){ vec3 p = aPos;' +
+  'p.x += sin(uTempo * 3.1 + aPos.x * 1.7 + aPos.z * 2.3) * aExtra.y;' +
+  'p.y += abs(sin(uTempo * 4.3 + aPos.x * 2.9)) * aExtra.y * 0.7;' +
+  'vCor = aCor; vNormal = aNormal; vPos = p; vAlfa = aExtra.x;' +
+  'gl_Position = uMvp * vec4(p, 1.0); }';
+var FRAG3D = 'precision mediump float; varying vec3 vCor; varying vec3 vNormal;' +
+  'varying vec3 vPos; varying float vAlfa;' +
+  'uniform vec3 uLuzDir; uniform vec3 uCamera;' +
+  'void main(){ vec3 n = normalize(vNormal);' +
+  'vec3 ambiente = mix(vec3(0.38,0.46,0.38), vec3(0.72,0.82,0.92), n.y * 0.5 + 0.5);' +
+  'float dif = max(dot(n, normalize(uLuzDir)), 0.0);' +
+  'vec3 cor = vCor * (ambiente + dif * vec3(0.85,0.82,0.72));' +
+  'float dist = length(uCamera - vPos);' +
+  'float nevoa = smoothstep(85.0, 190.0, dist);' +
+  'cor = mix(cor, vec3(0.03,0.07,0.10), nevoa * 0.75);' +
+  'gl_FragColor = vec4(cor, vAlfa); }';
 function matrizPerspectiva3D(fov, aspecto, perto, longe) {
   var f = 1 / Math.tan(fov / 2), nf = 1 / (perto - longe);
   return [f / aspecto, 0, 0, 0, 0, f, 0, 0,
@@ -28665,7 +28915,7 @@ function matrizPerspectiva3D(fov, aspecto, perto, longe) {
 function matrizOlhar3D(olho, alvo) {
   var zx = olho[0] - alvo[0], zy = olho[1] - alvo[1], zz = olho[2] - alvo[2];
   var zl = Math.hypot(zx, zy, zz) || 1; zx /= zl; zy /= zl; zz /= zl;
-  var xx = zz, xz = -zx; /* cima = (0,1,0): x = cima × z */
+  var xx = zz, xz = -zx;
   var xl = Math.hypot(xx, xz) || 1; xx /= xl; xz /= xl;
   var yx = zy * xz, yy = zz * xx - zx * xz, yz = -zy * xx;
   return [xx, yx, zx, 0, 0, yy, zy, 0, xz, yz, zz, 0,
@@ -28681,229 +28931,1263 @@ function multiplicarMatriz3D(a, b) {
   }
   return r;
 }
-/* Caixa colorida (sombra falsa por face). rotY = direção que encara,
-   rotX = balanço p/ frente/trás em torno do pivô (quadril/ombro). */
-function caixa3D(v, cx, cy, cz, sx, sy, sz, cor, rotY, rotX, pivY) {
+function projetar3D(mvp, p) {
+  var x = mvp[0] * p[0] + mvp[4] * p[1] + mvp[8] * p[2] + mvp[12];
+  var y = mvp[1] * p[0] + mvp[5] * p[1] + mvp[9] * p[2] + mvp[13];
+  var w = mvp[3] * p[0] + mvp[7] * p[1] + mvp[11] * p[2] + mvp[15];
+  if (!w || w <= 0) return null;
+  return { x: (x / w * 0.5 + 0.5) * 100, y: (0.5 - y / w * 0.5) * 100 };
+}
+/* --- vetores minimos --- */
+function v3(x, y, z) { return [x, y, z]; }
+function v3Soma(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+function v3Esc(a, k) { return [a[0] * k, a[1] * k, a[2] * k]; }
+function v3Sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+function v3Norm(a) {
+  var l = Math.hypot(a[0], a[1], a[2]) || 1;
+  return [a[0] / l, a[1] / l, a[2] / l];
+}
+function v3Cross(a, b) {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0]];
+}
+/* --- acumulador pre-alocado: pos3 normal3 cor3 alfa1 balanco1 --- */
+var STRIDE3D = 11;
+function criarAcumulador3D(capVerts) {
+  return { dados: new Float32Array(capVerts * STRIDE3D), n: 0, cap: capVerts };
+}
+function vert3D(buf, p, n, cor, alfa, balanco) {
+  if (buf.n >= buf.cap) { /* cresce dobrando (raro; nao por frame) */
+    var novo = new Float32Array(buf.cap * 2 * STRIDE3D);
+    novo.set(buf.dados); buf.dados = novo; buf.cap *= 2;
+  }
+  var o = buf.n * STRIDE3D, d = buf.dados;
+  d[o] = p[0]; d[o + 1] = p[1]; d[o + 2] = p[2];
+  d[o + 3] = n[0]; d[o + 4] = n[1]; d[o + 5] = n[2];
+  d[o + 6] = cor[0]; d[o + 7] = cor[1]; d[o + 8] = cor[2];
+  d[o + 9] = alfa == null ? 1 : alfa; d[o + 10] = balanco || 0;
+  buf.n++;
+}
+function quad3D(buf, a, b, c, d, cor, alfa, balanco) {
+  var n = v3Norm(v3Cross(v3Sub(b, a), v3Sub(d, a)));
+  vert3D(buf, a, n, cor, alfa, balanco); vert3D(buf, b, n, cor, alfa, balanco);
+  vert3D(buf, c, n, cor, alfa, balanco); vert3D(buf, a, n, cor, alfa, balanco);
+  vert3D(buf, c, n, cor, alfa, balanco); vert3D(buf, d, n, cor, alfa, balanco);
+}
+function quadOrientado3D(buf, centro, direita, cima, larg, alt, cor, alfa) {
+  var r = v3Esc(direita, larg / 2), u = v3Esc(cima, alt / 2);
+  quad3D(buf, v3Sub(v3Sub(centro, r), u), v3Sub(v3Soma(centro, r), u),
+    v3Soma(v3Soma(centro, r), u), v3Soma(v3Sub(centro, r), u), cor, alfa);
+}
+/* prisma afunilado entre juntas A->B */
+function membro3D(buf, A, B, largA, largB, prof, cor, frenteRef, alfa) {
+  var eixo = v3Norm(v3Sub(B, A));
+  var lat = v3Cross(eixo, frenteRef || [0, 0, 1]);
+  if (Math.hypot(lat[0], lat[1], lat[2]) < 0.05) lat = [1, 0, 0];
+  lat = v3Norm(lat);
+  var pd = v3Norm(v3Cross(lat, eixo));
+  function canto(P, l, sl, sp) {
+    return v3Soma(P, v3Soma(v3Esc(lat, sl * l / 2), v3Esc(pd, sp * prof / 2)));
+  }
+  var a = [canto(A, largA, -1, -1), canto(A, largA, 1, -1),
+    canto(A, largA, 1, 1), canto(A, largA, -1, 1)];
+  var b = [canto(B, largB, -1, -1), canto(B, largB, 1, -1),
+    canto(B, largB, 1, 1), canto(B, largB, -1, 1)];
+  for (var i = 0; i < 4; i++) {
+    var k = (i + 1) % 4;
+    quad3D(buf, a[i], a[k], b[k], b[i], cor, alfa);
+  }
+  quad3D(buf, b[0], b[1], b[2], b[3], cor, alfa); /* tampa */
+}
+function caixaBuf3D(buf, cx, cy, cz, sx, sy, sz, cor, rotY, alfa, balanco) {
   var hx = sx / 2, hy = sy / 2, hz = sz / 2;
-  var faces = [
-    { n: [0, 1, 0], luz: 1.0, p: [[-hx, hy, -hz], [hx, hy, -hz], [hx, hy, hz], [-hx, hy, hz]] },
-    { n: [0, -1, 0], luz: 0.45, p: [[-hx, -hy, hz], [hx, -hy, hz], [hx, -hy, -hz], [-hx, -hy, -hz]] },
-    { n: [0, 0, 1], luz: 0.82, p: [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]] },
-    { n: [0, 0, -1], luz: 0.62, p: [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]] },
-    { n: [1, 0, 0], luz: 0.72, p: [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]] },
-    { n: [-1, 0, 0], luz: 0.72, p: [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]] }
-  ];
   var cy1 = Math.cos(rotY || 0), sy1 = Math.sin(rotY || 0);
-  var cx1 = Math.cos(rotX || 0), sx1 = Math.sin(rotX || 0);
-  var piv = pivY == null ? 0 : pivY;
-  function ponto(p) {
-    var x = p[0], y = p[1] - piv, z = p[2];
-    var y2 = y * cx1 - z * sx1, z2 = y * sx1 + z * cx1;
-    y = y2 + piv; z = z2;
+  function ponto(x, y, z) {
     return [cx + x * cy1 + z * sy1, cy + y, cz - x * sy1 + z * cy1];
   }
+  var faces = [
+    [[-hx, hy, -hz], [hx, hy, -hz], [hx, hy, hz], [-hx, hy, hz]],
+    [[-hx, -hy, hz], [hx, -hy, hz], [hx, -hy, -hz], [-hx, -hy, -hz]],
+    [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]],
+    [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]],
+    [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]],
+    [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]]
+  ];
   faces.forEach(function (f) {
-    var pts = f.p.map(ponto);
-    [0, 1, 2, 0, 2, 3].forEach(function (i) {
-      v.push(pts[i][0], pts[i][1], pts[i][2],
-        cor[0] * f.luz, cor[1] * f.luz, cor[2] * f.luz);
+    quad3D(buf, ponto(f[0][0], f[0][1], f[0][2]), ponto(f[1][0], f[1][1], f[1][2]),
+      ponto(f[2][0], f[2][1], f[2][2]), ponto(f[3][0], f[3][1], f[3][2]),
+      cor, alfa, balanco);
+  });
+}
+function disco3D(buf, cx, cy, cz, rx, rz, cor, alfa, seg) {
+  seg = seg || 14;
+  for (var i = 0; i < seg; i++) {
+    var a1 = i / seg * Math.PI * 2, a2 = (i + 1) / seg * Math.PI * 2;
+    quad3D(buf, [cx, cy, cz],
+      [cx + Math.cos(a1) * rx, cy, cz + Math.sin(a1) * rz],
+      [cx + Math.cos(a2) * rx, cy, cz + Math.sin(a2) * rz],
+      [cx, cy, cz], cor, alfa);
+  }
+}
+function anel3D(buf, cx, cy, cz, r1, r2, cor, alfa) {
+  var seg = 20;
+  for (var i = 0; i < seg; i++) {
+    var a1 = i / seg * Math.PI * 2, a2 = (i + 1) / seg * Math.PI * 2;
+    quad3D(buf,
+      [cx + Math.cos(a1) * r1, cy, cz + Math.sin(a1) * r1],
+      [cx + Math.cos(a2) * r1, cy, cz + Math.sin(a2) * r1],
+      [cx + Math.cos(a2) * r2, cy, cz + Math.sin(a2) * r2],
+      [cx + Math.cos(a1) * r2, cy, cz + Math.sin(a1) * r2], cor, alfa);
+  }
+}
+/* texto 3x5 em geometria (placas LED, telao, numero das costas) */
+var GLIFOS3D = {
+  A: '010101111101101', B: '110101110101110', C: '011100100100011',
+  D: '110101101101110', E: '111100110100111', F: '111100110100100',
+  G: '011100101101011', H: '101101111101101', I: '111010010010111',
+  J: '001001001101010', K: '101101110101101', L: '100100100100111',
+  M: '101111111101101', N: '101111111111101', O: '010101101101010',
+  P: '110101110100100', Q: '010101101110011', R: '110101110101101',
+  S: '011100010001110', T: '111010010010010', U: '101101101101111',
+  V: '101101101101010', W: '101101111111101', X: '101101010101101',
+  Y: '101101010010010', Z: '111001010100111',
+  '0': '111101101101111', '1': '010110010010111', '2': '110001010100111',
+  '3': '110001010001110', '4': '101101111001001', '5': '111100110001110',
+  '6': '011100110101010', '7': '111001010010010', '8': '010101010101010',
+  '9': '010101011001110', ' ': '000000000000000', 'X2': '000000000000000'
+};
+function texto3x5(buf, texto, centro, direita, cima, altura, cor, alfa) {
+  var px = altura / 5;
+  var largTotal = String(texto).length * 4 * px - px;
+  var inicio = v3Sub(centro, v3Esc(direita, largTotal / 2));
+  String(texto).toUpperCase().split('').forEach(function (ch, ci) {
+    var g = GLIFOS3D[ch] || GLIFOS3D[' '];
+    for (var i = 0; i < 15; i++) {
+      if (g[i] !== '1') continue;
+      var col = i % 3, lin = Math.floor(i / 3);
+      var c = v3Soma(inicio, v3Soma(
+        v3Esc(direita, (ci * 4 + col) * px),
+        v3Esc(cima, (2 - lin) * px)));
+      quadOrientado3D(buf, c, direita, cima, px * 0.92, px * 0.92, cor, alfa);
+    }
+  });
+  return largTotal;
+}
+/* numero nas costas: colunas crescem p/ a direita de quem olha as
+   costas (=-lateral do jogador) — nunca espelhado. */
+function direitaNumero3D(yaw) {
+  return [-Math.cos(yaw), 0, Math.sin(yaw)];
+}
+function numeroCostas3D(buf, centro, yaw, cima, numero, cor) {
+  texto3x5(buf, String(numero), centro, direitaNumero3D(yaw), cima, 0.30, cor);
+}
+var PELES3D = [[0.98, 0.80, 0.64], [0.93, 0.72, 0.55], [0.85, 0.62, 0.45],
+  [0.76, 0.53, 0.38], [0.66, 0.44, 0.30], [0.55, 0.36, 0.24],
+  [0.44, 0.28, 0.18], [0.34, 0.21, 0.14]];
+var CABELOS3D = [[0.10, 0.07, 0.05], [0.20, 0.12, 0.07], [0.35, 0.22, 0.12],
+  [0.55, 0.40, 0.20], [0.75, 0.62, 0.35], [0.08, 0.08, 0.10]];
+function hash01(n) {
+  var x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+/* --- estadio estatico (upload 1x) --- */
+function construirEstatico3D(buf, cena) {
+  buf.n = 0;
+  var i, k;
+  /* gramado xadrez 14x8 com desgaste */
+  for (i = 0; i < 14; i++) for (k = 0; k < 8; k++) {
+    var cx = -52.5 + (i + 0.5) * 7.5, cz = -34 + (k + 0.5) * 8.5;
+    var base = (i + k) % 2 ? [0.14, 0.46, 0.21] : [0.16, 0.51, 0.23];
+    var desgaste = 1 - hash01(i * 31 + k * 7) * 0.16 -
+      Math.max(0, 0.10 - Math.hypot(cx, cz) * 0.0016);
+    quad3D(buf, [cx - 3.75, 0, cz - 4.25], [cx + 3.75, 0, cz - 4.25],
+      [cx + 3.75, 0, cz + 4.25], [cx - 3.75, 0, cz + 4.25],
+      [base[0] * desgaste, base[1] * desgaste, base[2] * desgaste]);
+  }
+  quad3D(buf, [-64, -0.06, -47], [64, -0.06, -47], [64, -0.06, 47],
+    [-64, -0.06, 47], [0.05, 0.13, 0.08]); /* entorno */
+  var linha = [0.94, 0.97, 0.94], L = 0.16;
+  function faixa(x, z, sx, sz) {
+    quad3D(buf, [x - sx / 2, 0.02, z - sz / 2], [x + sx / 2, 0.02, z - sz / 2],
+      [x + sx / 2, 0.02, z + sz / 2], [x - sx / 2, 0.02, z + sz / 2], linha);
+  }
+  faixa(0, -34, 105, L); faixa(0, 34, 105, L);
+  faixa(-52.5, 0, L, 68); faixa(52.5, 0, L, 68); faixa(0, 0, L, 68);
+  for (i = 0; i < 36; i++) { /* circulo central */
+    var a1 = i / 36 * Math.PI * 2, a2 = (i + 1) / 36 * Math.PI * 2;
+    quad3D(buf, [Math.cos(a1) * 9.07, 0.02, Math.sin(a1) * 9.07],
+      [Math.cos(a2) * 9.07, 0.02, Math.sin(a2) * 9.07],
+      [Math.cos(a2) * 9.23, 0.02, Math.sin(a2) * 9.23],
+      [Math.cos(a1) * 9.23, 0.02, Math.sin(a1) * 9.23], linha);
+  }
+  disco3D(buf, 0, 0.025, 0, 0.22, 0.22, linha);
+  [-1, 1].forEach(function (sg) {
+    var gx = sg * 52.5;
+    faixa(gx - sg * 16.5, 0, L, 40.3);
+    faixa(gx - sg * 8.25, -20.15, 16.5, L); faixa(gx - sg * 8.25, 20.15, 16.5, L);
+    faixa(gx - sg * 5.5, 0, L, 18.3);
+    faixa(gx - sg * 2.75, -9.15, 5.5, L); faixa(gx - sg * 2.75, 9.15, 5.5, L);
+    disco3D(buf, gx - sg * 11, 0.025, 0, 0.22, 0.22, linha);
+    /* traves */
+    caixaBuf3D(buf, gx, 1.22, -3.66, 0.12, 2.44, 0.12, linha, 0);
+    caixaBuf3D(buf, gx, 1.22, 3.66, 0.12, 2.44, 0.12, linha, 0);
+    caixaBuf3D(buf, gx, 2.44, 0, 0.12, 0.12, 7.44, linha, 0);
+    /* bandeirinhas de escanteio */
+    [-34, 34].forEach(function (cz2) {
+      caixaBuf3D(buf, gx, 0.75, cz2, 0.05, 1.5, 0.05, [0.95, 0.80, 0.15], 0);
+      quad3D(buf, [gx, 1.5, cz2], [gx - sg * 0.55, 1.38, cz2],
+        [gx - sg * 0.55, 1.12, cz2], [gx, 1.2, cz2], [0.9, 0.25, 0.18]);
     });
   });
-}
-function plano3D(v, cx, cy, cz, sx, sz, cor) {
-  caixa3D(v, cx, cy, cz, sx, 0.04, sz, cor, 0, 0);
-}
-var PELES3D = [[0.96, 0.76, 0.60], [0.82, 0.58, 0.40], [0.62, 0.42, 0.28],
-  [0.45, 0.30, 0.20], [0.88, 0.66, 0.50]];
-function desenharEstadio3D(v, cena) {
-  var i, x;
-  for (i = 0; i < 10; i++) { /* gramado listrado */
-    plano3D(v, -52.5 + 5.25 + i * 10.5, 0, 0, 10.5, 68,
-      i % 2 ? [0.10, 0.32, 0.16] : [0.13, 0.39, 0.19]);
+  /* arquibancadas + torcida (~2,9 mil quads balancando no shader) */
+  var corCasa = corRgb3D((cena.clubes[0] || {}).cor1, '#57b53a');
+  var corFora = corRgb3D((cena.clubes[1] || {}).cor1, '#c9a227');
+  var paleta = [[0.85, 0.85, 0.88], [0.25, 0.35, 0.75], [0.75, 0.25, 0.22],
+    [0.90, 0.75, 0.25], [0.30, 0.65, 0.35], [0.55, 0.40, 0.70],
+    [0.92, 0.60, 0.35], corCasa, corCasa, corFora];
+  function torcida(x0, x1, z0, z1, fileiras, frente) {
+    for (var f = 0; f < fileiras; f++) {
+      var t = fileiras === 1 ? 0 : f / (fileiras - 1);
+      var y = 1.85 + f * 0.88;
+      var n = Math.max(8, Math.floor(Math.hypot(x1 - x0, z1 - z0) / 1.28));
+      for (var q = 0; q < n; q++) {
+        var u = q / n + hash01(f * 977 + q * 13) * 0.006;
+        var px = x0 + (x1 - x0) * u + (z1 - z0) * 0; /* ao longo */
+        var pz = z0 + (z1 - z0) * u;
+        /* afasta da borda conforme a fileira sobe */
+        px += frente[0] * -f * 0.92; pz += frente[1] * -f * 0.92;
+        if (hash01(q * 7 + f * 131) < 0.08) continue; /* cadeira vazia */
+        var cor = paleta[Math.floor(hash01(q * 17 + f * 57) * paleta.length) % paleta.length];
+        var amp = 0.035 + hash01(q * 3 + f) * 0.07;
+        var dir = Math.abs(frente[1]) > 0.5 ? [1, 0, 0] : [0, 0, 1];
+        quadOrientado3D(buf, [px, y, pz], dir, [0, 1, 0], 0.62, 0.88, cor);
+        /* balanco: reescreve o extra dos 6 vertices recem-criados */
+        for (var vv = buf.n - 6; vv < buf.n; vv++)
+          buf.dados[vv * STRIDE3D + 10] = amp;
+      }
+      void t;
+    }
   }
-  plano3D(v, 0, -0.05, 0, 125, 92, [0.04, 0.10, 0.06]); /* entorno */
-  var linha = [0.92, 0.96, 0.92];
-  plano3D(v, 0, 0.03, -34, 105, 0.35, linha);
-  plano3D(v, 0, 0.03, 34, 105, 0.35, linha);
-  plano3D(v, -52.5, 0.03, 0, 0.35, 68, linha);
-  plano3D(v, 52.5, 0.03, 0, 0.35, 68, linha);
-  plano3D(v, 0, 0.03, 0, 0.35, 68, linha);
-  for (i = 0; i < 24; i++) { /* círculo central em segmentos */
-    var a = i / 24 * Math.PI * 2;
-    plano3D(v, Math.cos(a) * 9.15, 0.03, Math.sin(a) * 9.15, 2.5, 0.35, linha);
+  /* degraus */
+  for (i = 0; i < 7; i++) {
+    var altDegrau = 1.2 + i * 1.05;
+    caixaBuf3D(buf, 0, altDegrau / 2, -43.4 - i * 1.55, 132, altDegrau, 1.7,
+      i % 2 ? [0.10, 0.22, 0.15] : [0.13, 0.27, 0.18], 0);
+    caixaBuf3D(buf, -61.4 - i * 1.55, altDegrau / 2, 0, 1.7, altDegrau, 92,
+      i % 2 ? [0.13, 0.27, 0.18] : [0.10, 0.22, 0.15], 0);
+    caixaBuf3D(buf, 61.4 + i * 1.55, altDegrau / 2, 0, 1.7, altDegrau, 92,
+      i % 2 ? [0.10, 0.22, 0.15] : [0.13, 0.27, 0.18], 0);
   }
-  [-1, 1].forEach(function (s) {
-    var gx = s * 52.5;
-    plano3D(v, gx - s * 16.5, 0.03, 0, 0.35, 40.3, linha); /* área */
-    plano3D(v, gx - s * 8.25, 0.03, -20.15, 16.5, 0.35, linha);
-    plano3D(v, gx - s * 8.25, 0.03, 20.15, 16.5, 0.35, linha);
-    plano3D(v, gx - s * 5.5, 0.03, 0, 0.35, 18.3, linha); /* pequena área */
-    plano3D(v, gx - s * 2.75, 0.03, -9.15, 5.5, 0.35, linha);
-    plano3D(v, gx - s * 2.75, 0.03, 9.15, 5.5, 0.35, linha);
-    plano3D(v, gx - s * 11, 0.04, 0, 0.5, 0.5, linha); /* pênalti */
-    /* gol: traves + rede simples */
-    caixa3D(v, gx, 1.22, -3.66, 0.18, 2.44, 0.18, linha, 0, 0);
-    caixa3D(v, gx, 1.22, 3.66, 0.18, 2.44, 0.18, linha, 0, 0);
-    caixa3D(v, gx, 2.44, 0, 0.18, 0.18, 7.5, linha, 0, 0);
-    caixa3D(v, gx + s * 1.6, 1.1, 0, 0.06, 2.2, 7.3, [0.75, 0.82, 0.78], 0, 0);
-    caixa3D(v, gx + s * 0.8, 2.3, 0, 1.7, 0.06, 7.3, [0.75, 0.82, 0.78], 0, 0);
+  torcida(-58, 58, -41.7, -41.7, 11, [0, 1]);       /* fundo (TV ve) */
+  torcida(-59.8, -59.8, -40, 40, 9, [1, 0]);        /* gol casa */
+  torcida(59.8, 59.8, -40, 40, 9, [-1, 0]);         /* gol fora */
+  torcida(-50, 50, 43.5, 43.5, 4, [0, -1]);         /* perto da camera */
+  /* cobertura do fundo + refletores */
+  caixaBuf3D(buf, 0, 11.8, -49, 134, 0.45, 15, [0.12, 0.24, 0.17], 0);
+  [[-58, -44], [58, -44], [-58, 44], [58, 44]].forEach(function (p) {
+    caixaBuf3D(buf, p[0], 9, p[1], 0.5, 18, 0.5, [0.35, 0.40, 0.42], 0);
+    caixaBuf3D(buf, p[0], 18.4, p[1], 4.6, 2.2, 0.4, [0.95, 0.97, 0.90], 0);
   });
-  /* arquibancadas simples verde-noite + placas douradas (identidade) */
-  var bancada = [0.05, 0.16, 0.10], bancada2 = [0.07, 0.22, 0.13];
-  var placa = [0.85, 0.66, 0.16], placa2 = [0.08, 0.28, 0.16];
-  for (i = 0; i < 6; i++) {
-    caixa3D(v, 0, 1.5 + i * 1.6, -44 - i * 2.2, 125, 3 + i * 1.6, 2.2,
-      i % 2 ? bancada : bancada2, 0, 0);
-    caixa3D(v, -62 - i * 2.2, 1.5 + i * 1.6, 0, 2.2, 3 + i * 1.6, 92,
-      i % 2 ? bancada2 : bancada, 0, 0);
-    caixa3D(v, 62 + i * 2.2, 1.5 + i * 1.6, 0, 2.2, 3 + i * 1.6, 92,
-      i % 2 ? bancada : bancada2, 0, 0);
+  /* placas LED com texto */
+  var textos = ['TECNICO BRASIL', 'DIALO', 'RELACI', 'TECNICO BRASIL'];
+  var fundos = [[0.05, 0.22, 0.12], [0.85, 0.66, 0.16], [0.08, 0.16, 0.30],
+    [0.05, 0.22, 0.12]];
+  for (i = 0; i < 10; i++) {
+    var bx = -49.5 + i * 11;
+    caixaBuf3D(buf, bx, 0.55, -38.6, 10.8, 1.1, 0.25, fundos[i % 4], 0);
+    texto3x5(buf, textos[i % 4], [bx, 0.58, -38.45], [1, 0, 0], [0, 1, 0],
+      0.72, i % 4 === 1 ? [0.08, 0.12, 0.08] : [0.96, 0.97, 0.94]);
   }
-  for (x = -55; x <= 55; x += 11) {
-    caixa3D(v, x, 0.55, -38.5, 10.6, 1.1, 0.3,
-      (x / 11) % 2 ? placa : placa2, 0, 0);
+  [-1, 1].forEach(function (sg) {
+    for (var q2 = 0; q2 < 6; q2++) {
+      var bz = -27.5 + q2 * 11;
+      caixaBuf3D(buf, sg * 57.6, 0.55, bz, 0.25, 1.1, 10.8, fundos[q2 % 4], 0);
+      texto3x5(buf, textos[q2 % 4], [sg * 57.45, 0.58, bz],
+        [0, 0, sg > 0 ? 1 : -1], [0, 1, 0], 0.72,
+        q2 % 4 === 1 ? [0.08, 0.12, 0.08] : [0.96, 0.97, 0.94]);
+    }
+  });
+  /* moldura do telao (placar entra no dinamico) */
+  caixaBuf3D(buf, 0, 9.4, -51, 19, 5.2, 0.6, [0.04, 0.06, 0.08], 0);
+  return buf.n;
+}
+/* --- rig procedural: pose por angulos + FK (spec animacao v8.7) ---
+   Convencoes: frente local +z -> mundo (sin yaw, 0, cos yaw);
+   pitch de membro 0 = p/ baixo, positivo = ponta p/ frente;
+   joelho/cotovelo positivo = flexao; abd positivo = p/ fora.
+   Nunca consome cena.rng no desenho: variante sempre por hash. */
+var GRAU = Math.PI / 180;
+function suave01(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+function lerpN(a, b, f) { return a + (b - a) * f; }
+function difAng(a, b) {
+  var d = (a - b) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+function cadenciaLocomocao3D(v) { return clamp(1.6 + 0.28 * v, 1.8, 3.7); }
+function passoLocomocao3D(v) { return v / cadenciaLocomocao3D(v); }
+/* prova anti-deslize: distancia ~= passos x passo */
+function simularLocomocao3D(v, segundos) {
+  var fase = 0, dt = 1 / 120, passos = 0, faseAnt = 0;
+  for (var t = 0; t < segundos; t += dt) {
+    faseAnt = fase;
+    fase += Math.PI * 2 * (v / (2 * passoLocomocao3D(v))) * dt;
+    if (Math.floor(fase / Math.PI) > Math.floor(faseAnt / Math.PI)) passos++;
   }
+  return { distancia: v * segundos, passos: passos,
+    passo: passoLocomocao3D(v), cadencia: cadenciaLocomocao3D(v) };
+}
+function poseNeutra3D(s) {
+  return { quadrilY: 0.96 * s, quadrilYaw: 0, quadrilRoll: 0,
+    troncoPitch: 4, troncoYaw: 0, troncoRoll: 0,
+    cabecaPitch: 0, cabecaYaw: 0,
+    ombroE: { pitch: 0, abd: 8 }, ombroD: { pitch: 0, abd: 8 },
+    cotoveloE: 16, cotoveloD: 16,
+    quadrilE: { pitch: 0, abd: 4 }, quadrilD: { pitch: 0, abd: 4 },
+    joelhoE: 8, joelhoD: 8, tornozeloE: 0, tornozeloD: 0, yawExtra: 0 };
+}
+var LIMITES_POSE3D = {
+  troncoPitch: [-30, 55], troncoYaw: [-40, 40], troncoRoll: [-90, 90],
+  cabecaPitch: [-35, 45], cabecaYaw: [-70, 70],
+  cotoveloE: [5, 145], cotoveloD: [5, 145],
+  joelhoE: [0, 135], joelhoD: [0, 135],
+  tornozeloE: [-50, 25], tornozeloD: [-50, 25]
+};
+function clampPose3D(pose, s) {
+  Object.keys(LIMITES_POSE3D).forEach(function (k) {
+    pose[k] = clamp(pose[k], LIMITES_POSE3D[k][0], LIMITES_POSE3D[k][1]);
+  });
+  ['ombroE', 'ombroD'].forEach(function (k) {
+    pose[k].pitch = clamp(pose[k].pitch, -60, 180);
+    pose[k].abd = clamp(pose[k].abd, 0, 95);
+  });
+  ['quadrilE', 'quadrilD'].forEach(function (k) {
+    pose[k].pitch = clamp(pose[k].pitch, -35, 125);
+    pose[k].abd = clamp(pose[k].abd, -10, 55);
+  });
+  pose.quadrilY = clamp(pose.quadrilY, 0.14, 0.96 * s + 0.80);
+  return pose;
+}
+function criarAnim3D() {
+  return { px: null, pz: null, yaw: 0, vel: 0, velFrente: 0, velLat: 0,
+    acel: 0, taxaGiro: 0, fase: 0, olharYaw: 0, proximoOlhar: 0 };
+}
+function atualizarAnim3D(anim, cena, j, dtCena) {
+  var pos = mundo3D(j.x, j.y), px = pos[0], pz = pos[1];
+  var dt = clamp(dtCena, 0, 120) / 1000;
+  if (anim.px == null) {
+    anim.px = px; anim.pz = pz;
+    anim.yaw = j.lado === 0 ? Math.PI / 2 : -Math.PI / 2;
+    anim.fase = (hashId2D(j.id) % 628) / 100;
+  }
+  var vx = 0, vz = 0, velInst = 0;
+  if (dt > 0.001) {
+    vx = (px - anim.px) / dt; vz = (pz - anim.pz) / dt;
+    velInst = Math.min(11, Math.hypot(vx, vz));
+  }
+  var fVel = dt > 0 ? 1 - Math.exp(-dt / 0.12) : 0;
+  var velAnt = anim.vel;
+  anim.vel += (velInst - anim.vel) * fVel;
+  if (dt > 0.001) {
+    var acelInst = clamp((anim.vel - velAnt) / dt, -4.5, 4.5);
+    anim.acel += (acelInst - anim.acel) * (1 - Math.exp(-dt / 0.18));
+  }
+  /* yaw: direcao da velocidade, com teto de giro (sem snap) */
+  var yawAlvo = anim.yaw;
+  if (velInst > 0.45) yawAlvo = Math.atan2(vx, vz);
+  else if (Math.hypot(cena.bola.x - j.x, cena.bola.y - j.y) < 14)
+    yawAlvo = Math.atan2(mundo3D(cena.bola.x, cena.bola.y)[0] - px,
+      mundo3D(cena.bola.x, cena.bola.y)[1] - pz);
+  var dYaw = difAng(yawAlvo, anim.yaw);
+  var passoYaw = clamp(dYaw * (dt > 0 ? 1 - Math.exp(-dt / 0.09) : 0),
+    -7 * dt, 7 * dt);
+  anim.yaw += passoYaw;
+  if (dt > 0.001) anim.taxaGiro += ((passoYaw / dt) - anim.taxaGiro) *
+    (1 - Math.exp(-dt / 0.15));
+  var frente = [Math.sin(anim.yaw), Math.cos(anim.yaw)];
+  var lat = [Math.cos(anim.yaw), -Math.sin(anim.yaw)];
+  anim.velFrente = vx * frente[0] + vz * frente[1];
+  anim.velLat = vx * lat[0] + vz * lat[1];
+  /* fase amarrada a distancia (anti-deslize) */
+  if (dt > 0 && Math.abs(anim.velFrente) > 0.2) {
+    var vAbs = Math.max(0.4, Math.abs(anim.velFrente));
+    anim.fase += Math.PI * 2 *
+      (anim.velFrente / (2 * passoLocomocao3D(vAbs))) * dt;
+  }
+  anim.px = px; anim.pz = pz;
+  return anim;
+}
+function gaussAng(fase, centro, larg) {
+  var d = difAng(fase, centro);
+  return Math.exp(-(d / larg) * (d / larg));
+}
+/* pose base: locomocao/parado/prontidao/conducao/lateral/costas */
+function poseBase3D(anim, cena, j, reduzir) {
+  var H = clamp((j.altura || 180) / 100, 1.6, 2.08);
+  var s = H / 1.80;
+  var pose = poseNeutra3D(s);
+  var v = anim.vel, tempo = cena.tempo;
+  var hash = hashId2D(j.id);
+  var amp = reduzir ? 0.35 : 1;
+  var dono = cena.bola.donoId === j.id;
+  var distBola = Math.hypot(cena.bola.x - j.x, cena.bola.y - j.y);
+  if (v < 0.25) { /* parado: respiracao, peso, olhar, prontidao */
+    pose.troncoPitch = 3 + 1.3 * Math.sin(tempo / 3800 * Math.PI * 2 + hash % 9) * amp;
+    pose.quadrilRoll = 2.5 * Math.sin(tempo / 5200 * Math.PI * 2 + hash % 7) * amp;
+    pose.joelhoE = pose.joelhoD = 7;
+    pose.cotoveloE = pose.cotoveloD = 15;
+    pose.ombroE.abd = pose.ombroD.abd = 7;
+    if (tempo > anim.proximoOlhar) {
+      anim.proximoOlhar = tempo + 2500 + (hash % 2500);
+      anim.olharYaw = ((hash >> 3) % 81) - 40;
+    }
+    pose.cabecaYaw = distBola < 16 ? 0 : anim.olharYaw * amp;
+    var prontidao = (distBola < 16 || cena.roteiro) &&
+      cena.posse !== j.lado ? 1 : (j.gk ? 0.8 : 0.25);
+    if (j.gk && (distBola < 42 || cena.roteiro)) prontidao = 1;
+    var pr = prontidao * (j.gk ? 1.5 : 1);
+    pose.joelhoE = pose.joelhoD = lerpN(pose.joelhoE, j.gk ? 40 : 24, Math.min(1, pr));
+    pose.quadrilY -= (j.gk ? 0.15 : 0.10) * Math.min(1, pr) * s;
+    pose.troncoPitch = lerpN(pose.troncoPitch, j.gk ? 16 : 12, Math.min(1, pr));
+    pose.ombroE.abd = pose.ombroD.abd = lerpN(7, j.gk ? 14 : 15, Math.min(1, pr));
+    if (j.gk) {
+      pose.ombroE.pitch = pose.ombroD.pitch = 38 * Math.min(1, pr);
+      pose.cotoveloE = pose.cotoveloD = lerpN(15, 32, Math.min(1, pr));
+      pose.quadrilY += Math.abs(Math.sin(tempo / 1000 * Math.PI * 1.9 + hash % 5)) *
+        0.02 * amp * Math.min(1, pr);
+    } else {
+      pose.quadrilY += Math.abs(Math.sin(tempo / 1000 * Math.PI * 2.2 + hash % 5)) *
+        0.016 * amp * Math.min(1, pr);
+    }
+    pose.tornozeloE = pose.tornozeloD = -8 * Math.min(1, pr);
+    return pose;
+  }
+  var fCorrida = suave01((v - 0.3) / 2.1);
+  /* lateral (marcacao/shuffle GK) e costas */
+  if (Math.abs(anim.velLat) > Math.abs(anim.velFrente) && v > 0.6) {
+    var faseLat = tempo / 1000 * Math.abs(anim.velLat) / 0.55 * Math.PI;
+    pose.quadrilE.abd = 16 + 7 * Math.sin(faseLat) * amp;
+    pose.quadrilD.abd = 16 - 7 * Math.sin(faseLat) * amp;
+    pose.joelhoE = pose.joelhoD = j.gk ? 40 : 32;
+    pose.quadrilY -= (j.gk ? 0.15 : 0.11) * s;
+    pose.quadrilY += Math.abs(Math.sin(faseLat)) * 0.02 * amp;
+    pose.troncoPitch = j.gk ? 16 : 14;
+    pose.ombroE.abd = pose.ombroD.abd = 22;
+    pose.ombroE.pitch = pose.ombroD.pitch = j.gk ? 38 : 18;
+    pose.cotoveloE = pose.cotoveloD = 34;
+    return pose;
+  }
+  var costas = anim.velFrente < -0.6;
+  var vF = Math.abs(anim.velFrente);
+  var passo = passoLocomocao3D(Math.max(0.4, vF)) * (dono ? 0.78 : 1);
+  var A = Math.min(52, Math.asin(Math.min(0.95, passo / (2 * 1.02))) / GRAU);
+  if (costas) A *= 0.7;
+  A *= amp;
+  var fase = anim.fase;
+  pose.quadrilE.pitch = A * Math.cos(fase);
+  pose.quadrilD.pitch = A * Math.cos(fase + Math.PI);
+  var ampJ = clamp(26 + 10 * vF, 30, 95) * (vF < 1.4 ? 0.55 : 1) * amp;
+  function joelho(f) {
+    return 14 + ampJ * gaussAng(f, 4.1, 0.85) + 12 * gaussAng(f, 0.6, 0.5);
+  }
+  function tornozelo(f) {
+    return 10 * gaussAng(f, 6.0, 0.5) - 36 * gaussAng(f, 3.0, 0.55) +
+      6 * gaussAng(f, 4.6, 0.8);
+  }
+  pose.joelhoE = joelho(fase); pose.joelhoD = joelho(fase + Math.PI);
+  pose.tornozeloE = tornozelo(fase) * amp;
+  pose.tornozeloD = tornozelo(fase + Math.PI) * amp;
+  var bob = clamp(0.015 + 0.008 * vF, 0.015, 0.075) * amp;
+  var agacha = Math.min(0.10, 0.03 + 0.012 * vF);
+  pose.quadrilY = 0.96 * s - agacha * s +
+    bob * Math.cos(2 * fase + 0.6) * s;
+  pose.troncoPitch = costas ? -2
+    : clamp(3 + 1.7 * vF + 2.4 * anim.acel, -4, 27) + (dono ? 4 : 0);
+  pose.troncoYaw = 9 * Math.sin(fase) * fCorrida * amp;
+  pose.quadrilYaw = -6 * Math.sin(fase) * fCorrida * amp;
+  pose.troncoRoll = clamp(-anim.taxaGiro * v * 0.55, -18, 18) * amp;
+  pose.quadrilRoll = pose.troncoRoll * 0.5;
+  var bracoAmp = Math.min(50, 0.78 * A);
+  pose.ombroE.pitch = -bracoAmp * Math.cos(fase);
+  pose.ombroD.pitch = bracoAmp * Math.cos(fase);
+  pose.cotoveloE = 30 + 38 * fCorrida + 14 * Math.sin(fase + Math.PI) * amp;
+  pose.cotoveloD = 30 + 38 * fCorrida + 14 * Math.sin(fase) * amp;
+  pose.ombroE.abd = pose.ombroD.abd = (dono ? 18 : 8 + 6 * fCorrida);
+  if (costas) pose.ombroE.abd = pose.ombroD.abd = 20;
+  pose.cabecaPitch = -0.65 * pose.troncoPitch + (dono ? 20 : 0);
+  pose.cabecaYaw = -0.5 * pose.troncoYaw;
+  if (j.gk) { /* GK nunca relaxa de costas p/ a bola */
+    pose.ombroE.pitch = Math.max(pose.ombroE.pitch, 24);
+    pose.ombroD.pitch = Math.max(pose.ombroD.pitch, 24);
+  }
+  return pose;
+}
+function envelope3D(tau, ini, ataque, fim, release) {
+  if (tau < ini || tau > fim) return 0;
+  if (tau < ini + ataque) return suave01((tau - ini) / ataque);
+  if (tau > fim - release) return suave01((fim - tau) / release);
+  return 1;
+}
+function misturarPose3D(base, overlay, peso) {
+  if (!overlay || peso <= 0) return base;
+  var w = clamp(peso, 0, 1);
+  Object.keys(overlay).forEach(function (k) {
+    if (overlay[k] && typeof overlay[k] === 'object') {
+      base[k].pitch = lerpN(base[k].pitch, overlay[k].pitch, w);
+      base[k].abd = lerpN(base[k].abd, overlay[k].abd, w);
+    } else if (k === 'quadrilY' || k === 'yawExtra') {
+      base[k] = lerpN(base[k], overlay[k], w);
+    } else base[k] = lerpN(base[k], overlay[k], w);
+  });
+  return base;
+}
+/* overlays de acao (chute/passe/cabeceio/mergulho/comemoracao/…) */
+function overlayAcao3D(cena, j, s) {
+  var rot = cena.roteiro, ev = rot ? rot.ev : null;
+  var hash = hashId2D(j.id);
+  var pernaChute = hash % 2 ? 'D' : 'E';
+  var outra = pernaChute === 'D' ? 'E' : 'D';
+  /* comemoracao com timer proprio de 2,8s */
+  if (cena.comemoracao && cena.tempo < cena.comemoracao.ate) {
+    var tc = 2800 - (cena.comemoracao.ate - cena.tempo);
+    var wC = envelope3D(tc, 0, 160, 2800, 450);
+    if (j.lado === cena.comemoracao.lado && !j.gk) {
+      if (cena.comemoracao.autorId === j.id) {
+        var variante = hash % 5, ov = {};
+        if (variante === 0) { /* aviao */
+          ov.ombroE = { pitch: 10, abd: 86 }; ov.ombroD = { pitch: 10, abd: 86 };
+          ov.troncoRoll = 10 * Math.sin(tc / 1000 * Math.PI * 2.8);
+          ov.cabecaPitch = -14;
+        } else if (variante === 1 && tc > 450) { /* deslize de joelhos */
+          ov.joelhoE = 128; ov.joelhoD = 128; ov.quadrilY = 0.36 * s;
+          ov.troncoPitch = -14;
+          ov.ombroE = { pitch: 168, abd: 24 }; ov.ombroD = { pitch: 168, abd: 24 };
+        } else if (variante === 2) { /* salto com giro */
+          var fj = clamp(tc / 720, 0, 1);
+          ov.quadrilY = 0.96 * s + Math.sin(fj * Math.PI) * 0.5;
+          ov.yawExtra = fj * Math.PI * 2;
+          ov.ombroE = { pitch: 60, abd: 80 }; ov.ombroD = { pitch: 60, abd: 80 };
+        } else if (variante === 3) { /* mao na orelha */
+          ov.ombroD = { pitch: 20, abd: 55 }; ov.cotoveloD = 138;
+          ov.ombroE = { pitch: 85, abd: 18 }; ov.cotoveloE = 12;
+          ov.troncoYaw = 16;
+        } else { /* socos no ar */
+          var soco = Math.sin(tc / 260 * Math.PI);
+          ov.ombroD = { pitch: 95 + 55 * Math.abs(soco), abd: 16 };
+          ov.cotoveloD = 20; ov.cabecaPitch = -22;
+          ov.joelhoE = ov.joelhoD = 30 + 18 * Math.abs(soco);
+        }
+        return { pose: ov, peso: wC };
+      }
+      return { pose: { ombroE: { pitch: 160, abd: 30 },
+        ombroD: { pitch: 160, abd: 30 },
+        quadrilY: 0.96 * s + Math.abs(Math.sin(cena.tempo / 190 + hash % 7)) * 0.30 },
+        peso: wC };
+    }
+    if (!j.gk) return { pose: { cabecaPitch: 24, troncoPitch: 10,
+      ombroE: { pitch: -8, abd: 34 }, ombroD: { pitch: -8, abd: 34 },
+      cotoveloE: 72, cotoveloD: 72 }, peso: wC * 0.85 }; /* maos na cintura */
+    if (j.lado !== cena.comemoracao.lado)
+      return { pose: { joelhoE: 105, joelhoD: 105, quadrilY: 0.55 * s,
+        cabecaPitch: 26 }, peso: wC * 0.8 }; /* GK ajoelha */
+  }
+  if (j.lesionado && (!ev || ev.tipo !== 'substituicao')) {
+    return { pose: { quadrilY: 0.20 * s, troncoRoll: 78, troncoPitch: 18,
+      joelhoE: 68, joelhoD: 18, ombroE: { pitch: 55, abd: 30 },
+      ombroD: { pitch: 42, abd: 38 }, cabecaPitch: 12 }, peso: 1 };
+  }
+  if (!rot) {
+    /* passe da posse ambiente + recepcao */
+    if (cena.bola.donoId === j.id && cena.relogioPasse < 300) {
+      var tauP = cena.relogioPasse - 300; /* -300..0, contato no fim */
+      var fP = clamp((tauP + 300) / 300, 0, 1);
+      var ovP = { troncoYaw: lerpN(-10, 12, fP) };
+      ovP['quadril' + pernaChute] = { pitch: fP < 0.65
+        ? lerpN(0, -26, fP / 0.65) : lerpN(-26, 38, (fP - 0.65) / 0.35), abd: 8 };
+      ovP['joelho' + pernaChute] = fP < 0.65 ? lerpN(20, 55, fP / 0.65)
+        : lerpN(55, 14, (fP - 0.65) / 0.35);
+      return { pose: ovP, peso: 0.9 };
+    }
+    if (cena.bola.voo && cena.bola.voo.paraId === j.id &&
+        cena.bola.voo.t / cena.bola.voo.dur > 0.68) {
+      return { pose: { quadrilE: { pitch: 30, abd: 8 }, joelhoE: 16,
+        troncoYaw: 14, ombroE: { pitch: 10, abd: 18 },
+        ombroD: { pitch: 10, abd: 18 } }, peso: 0.75 };
+    }
+    return null;
+  }
+  var t01 = clamp(rot.t / rot.dur, 0, 1);
+  var autor = ev.jogadorId === j.id;
+  var tau = rot.t - 0.62 * rot.dur; /* contato do chute */
+  /* chute / gol (autor) */
+  if (autor && (ev.tipo === 'chute' || ev.tipo === 'gol')) {
+    if (ev.origem === 'escanteio' && hash % 3 !== 0) { /* cabeceio */
+      var tauH = tau;
+      var ovH = {};
+      if (tauH < -300) {
+        ovH.quadrilY = 0.80 * s; ovH.joelhoE = ovH.joelhoD = 54;
+        ovH.ombroE = { pitch: -28, abd: 20 }; ovH.ombroD = { pitch: -28, abd: 20 };
+      } else {
+        var fj2 = clamp((tauH + 300) / 620, 0, 1);
+        ovH.quadrilY = 0.96 * s + Math.sin(fj2 * Math.PI) * 0.60;
+        ovH.troncoPitch = tauH < -70 ? -18 : tauH > 70 ? 22
+          : lerpN(-18, 27, (tauH + 70) / 140);
+        ovH.cabecaPitch = tauH > -70 && tauH < 90 ? 18 : -8;
+        ovH.joelhoE = 72; ovH.quadrilD = { pitch: -22, abd: 8 };
+        ovH.ombroE = { pitch: 40, abd: 55 }; ovH.ombroD = { pitch: 40, abd: 55 };
+      }
+      return { pose: ovH, peso: envelope3D(tauH, -520, 140, 560, 300) };
+    }
+    var ov = {};
+    if (tau < -140) { /* preparacao: arma a perna */
+      var fp = suave01((tau + 460) / 320);
+      ov['quadril' + pernaChute] = { pitch: lerpN(0, -52, fp),
+        abd: ev.origem === 'falta' ? 26 : 8 };
+      ov['joelho' + pernaChute] = lerpN(20, 96, fp);
+      ov.troncoPitch = 6; ov.troncoYaw = -12 * fp;
+      ov.ombroE = { pitch: pernaChute === 'E' ? -35 : 45, abd: 30 };
+      ov.ombroD = { pitch: pernaChute === 'D' ? -35 : 45, abd: 30 };
+    } else if (tau < 0) { /* balanco com chicote do joelho */
+      var fb = (tau + 140) / 140;
+      ov['quadril' + pernaChute] = { pitch: lerpN(-52, 68, fb * fb),
+        abd: ev.origem === 'falta' ? 22 : 8 };
+      ov['joelho' + pernaChute] = tau < -60 ? lerpN(96, 74, fb) : lerpN(74, 10, (tau + 60) / 60);
+      ov.troncoPitch = 10;
+    } else { /* follow-through */
+      var ff = clamp(tau / 420, 0, 1);
+      var pot = ev.tipo === 'gol' ? 1 : ev.resultado === 'fora' ? 1.1 : 0.85;
+      ov['quadril' + pernaChute] = { pitch: (68 + 20 * Math.sin(ff * Math.PI)) * pot,
+        abd: ev.origem === 'falta' ? 26 : 12 };
+      ov['joelho' + pernaChute] = lerpN(10, 44, ff);
+      ov.troncoPitch = 16; ov.troncoRoll = 12; ov.troncoYaw = 14;
+      ov.quadrilY = 0.96 * s + Math.sin(ff * Math.PI) * 0.07;
+      ov.ombroE = { pitch: 24, abd: 45 }; ov.ombroD = { pitch: 24, abd: 45 };
+    }
+    ov['joelho' + outra] = 18;
+    return { pose: ov, peso: envelope3D(tau, -480, 120, 640, 320) };
+  }
+  /* goleiro: set + mergulho p/ o canto real da bola */
+  if (j.gk && (ev.tipo === 'chute' || ev.tipo === 'gol') &&
+      j.lado !== (ev.lado === 1 ? 1 : 0)) {
+    var ladoBola = rot.golPos ? Math.sign(rot.golPos[0] - 50) || 1 : 1;
+    if (tau < 0) { /* set: congela */
+      return { pose: { joelhoE: 42, joelhoD: 42, quadrilY: 0.82 * s,
+        troncoPitch: 16, ombroE: { pitch: 55, abd: 16 },
+        ombroD: { pitch: 55, abd: 16 }, cotoveloE: 26, cotoveloD: 26 },
+        peso: envelope3D(tau, -320, 120, 60, 60) };
+    }
+    var atraso = ev.tipo === 'gol' ? 190 : 110;
+    var tm = tau - atraso;
+    if (tm < 0) return null;
+    var fm = clamp(tm / 430, 0, 1);
+    var alcance = ev.tipo === 'gol' ? 0.68 : ev.resultado === 'fora' ||
+      ev.resultado === 'trave' ? 0.5 : 1;
+    var roll = Math.sin(Math.min(1, fm * 1.15) * Math.PI * 0.62) * 84 * alcance;
+    if (tm > 700) roll *= Math.max(0.25, 1 - (tm - 700) / 800);
+    return { pose: { troncoRoll: roll * ladoBola, quadrilRoll: roll * 0.8 * ladoBola,
+      troncoPitch: 8, quadrilY: 0.96 * s + Math.sin(fm * Math.PI) * 0.42 * alcance -
+        (tm > 650 ? 0.30 : 0),
+      ombroE: { pitch: 162, abd: 14 }, ombroD: { pitch: 162, abd: 26 },
+      cotoveloE: 8, cotoveloD: 8, quadrilE: { pitch: 18, abd: 12 },
+      quadrilD: { pitch: -20, abd: 12 }, joelhoE: 22, joelhoD: 30,
+      cabecaYaw: 30 * ladoBola },
+      peso: envelope3D(tm, 0, 90, 1500, 450), desvioLateral: ladoBola *
+        Math.sin(fm * Math.PI * 0.8) * 1.9 * alcance };
+  }
+  /* GK saindo no escanteio/falta afastada */
+  if (j.gk && (ev.tipo === 'escanteio' || ev.tipo === 'falta_perigosa') &&
+      j.lado !== (ev.lado === 1 ? 1 : 0) && t01 > 0.45) {
+    var fs = clamp((t01 - 0.45) / 0.35, 0, 1);
+    return { pose: { quadrilY: 0.96 * s + Math.sin(fs * Math.PI) * 0.5,
+      ombroE: { pitch: 176, abd: 12 }, ombroD: { pitch: 176, abd: 12 },
+      cotoveloE: 14, cotoveloD: 14, joelhoE: 92, quadrilE: { pitch: 62, abd: 10 } },
+      peso: envelope3D(rot.t, rot.dur * 0.45, 160, rot.dur, 260) };
+  }
+  /* barreira salta junta */
+  if (ev.tipo === 'falta_perigosa' && ev.resultado === 'afastada' &&
+      j.lado !== (ev.lado === 1 ? 1 : 0) && !j.gk && rot.mover[j.id] &&
+      Math.abs(rot.mover[j.id][1] - yAtaque2D(ev.lado, 17)) < 1) {
+    var fbar = clamp((t01 - 0.62) / 0.2, 0, 1);
+    return { pose: { quadrilY: 0.96 * s + Math.sin(fbar * Math.PI) * 0.32,
+      troncoYaw: 52, cotoveloE: 118, cotoveloD: 118,
+      ombroE: { pitch: 26, abd: 14 }, ombroD: { pitch: 26, abd: 14 } },
+      peso: envelope3D(rot.t, rot.dur * 0.5, 140, rot.dur * 0.95, 240) };
+  }
+  /* cobrador de escanteio: sinal + cruzamento de chapa */
+  if (autor && ev.tipo === 'escanteio') {
+    if (t01 < 0.3) return { pose: { ombroD: { pitch: 170, abd: 10 },
+      cotoveloD: 8, cabecaYaw: -18 }, peso: envelope3D(rot.t, 0, 140, rot.dur * 0.34, 160) };
+    var tauX = rot.t - 0.35 * rot.dur;
+    var ovX = {};
+    ovX['quadril' + pernaChute] = { pitch: tauX < 0 ? -38 : 52, abd: 28 };
+    ovX['joelho' + pernaChute] = tauX < 0 ? 70 : 22;
+    ovX.troncoRoll = 16;
+    return { pose: ovX, peso: envelope3D(tauX, -300, 110, 520, 280) };
+  }
+  /* cartao: autor protesta, vitima caida */
+  if ((ev.tipo === 'cartao_amarelo' || ev.tipo === 'cartao_vermelho') && autor) {
+    return { pose: { ombroE: { pitch: 18, abd: 62 }, ombroD: { pitch: 18, abd: 62 },
+      cotoveloE: 24, cotoveloD: 24, cabecaPitch: -10, troncoPitch: -4 },
+      peso: envelope3D(rot.t, rot.dur * 0.35, 180, rot.dur, 300) };
+  }
+  if (autor && ev.tipo === 'lesao') {
+    var fq = clamp(rot.t / 380, 0, 1);
+    return { pose: { quadrilY: lerpN(0.96, 0.20, fq * fq) * s,
+      troncoRoll: 80 * fq, troncoPitch: 24, joelhoE: 66, joelhoD: 16,
+      ombroE: { pitch: 55, abd: 30 }, ombroD: { pitch: 40, abd: 36 } },
+      peso: envelope3D(rot.t, 0, 90, rot.dur + 4000, 600) };
+  }
+  /* substituicao: quem sai aplaude, quem entra aquece */
+  if (ev.tipo === 'substituicao') {
+    var subs = ev._subs || [{ sai: ev.jogadorId, entra: ev.jogador2Id }];
+    for (var si = 0; si < subs.length; si++) {
+      if (subs[si].sai === j.id)
+        return { pose: { ombroE: { pitch: 152, abd: 22 },
+          ombroD: { pitch: 152, abd: 22 },
+          cotoveloE: 30 + 22 * Math.sin(cena.tempo / 1000 * Math.PI * 4.4),
+          cotoveloD: 30 - 22 * Math.sin(cena.tempo / 1000 * Math.PI * 4.4) },
+          peso: 0.85 };
+      if (subs[si].entra === j.id && rot.spawn && rot.t < (rot.spawn[j.id] || 0) + 500)
+        return { pose: { joelhoE: 36, joelhoD: 36, quadrilY: 0.86 * s +
+          Math.abs(Math.sin(cena.tempo / 1000 * Math.PI * 2.6)) * 0.05,
+          ombroE: { pitch: 20, abd: 24 }, ombroD: { pitch: 20, abd: 24 } },
+          peso: 0.9 };
+    }
+  }
+  /* penalti marcado: GK bounce na linha, autor respira */
+  if (ev.tipo === 'penalti_marcado' && j.gk && j.lado !== (ev.lado === 1 ? 1 : 0)) {
+    return { pose: { ombroE: { pitch: 14, abd: 76 }, ombroD: { pitch: 14, abd: 76 },
+      joelhoE: 38, joelhoD: 38, quadrilY: 0.84 * s +
+        Math.abs(Math.sin(cena.tempo / 1000 * Math.PI * 2.4)) * 0.06,
+      troncoRoll: 8 * Math.sin(cena.tempo / 1000 * Math.PI * 2.4) }, peso: 0.95 };
+  }
+  return null;
+}
+function poseJogador3D(anim, cena, j, dtCena, reduzir) {
+  atualizarAnim3D(anim, cena, j, dtCena);
+  var H = clamp((j.altura || 180) / 100, 1.6, 2.08);
+  var s = H / 1.80;
+  var pose = poseBase3D(anim, cena, j, reduzir);
+  var ov = overlayAcao3D(cena, j, s);
+  anim.desvioLateral = 0;
+  if (ov) {
+    var peso = ov.peso * (reduzir ? 0.55 : 1);
+    if (reduzir && ov.pose.quadrilY != null)
+      ov.pose.quadrilY = lerpN(0.96 * s, ov.pose.quadrilY, 0.35);
+    misturarPose3D(pose, ov.pose, peso);
+    if (ov.desvioLateral) anim.desvioLateral = ov.desvioLateral * (reduzir ? 0.35 : 1);
+  }
+  pose.yaw = anim.yaw + (pose.yawExtra || 0);
+  return clampPose3D(pose, s);
+}
+/* --- desenho FK do boneco --- */
+function corContrasteGK3D(cena) {
+  var opcoes = [[0.98, 0.82, 0.10], [0.98, 0.35, 0.65], [0.55, 0.95, 0.20],
+    [0.98, 0.48, 0.10], [0.20, 0.85, 0.90]];
+  var cores = [];
+  [0, 1].forEach(function (li) {
+    var info = cena.clubes[li] || {};
+    cores.push(corRgb3D(info.cor1, '#57b53a'));
+    cores.push(corRgb3D(info.cor2, '#eef6ef'));
+  });
+  var melhor = opcoes[0], melhorDist = -1;
+  opcoes.forEach(function (op) {
+    var d = Math.min.apply(null, cores.map(function (c) {
+      return Math.hypot(op[0] - c[0], op[1] - c[1], op[2] - c[2]);
+    }));
+    if (d > melhorDist) { melhorDist = d; melhor = op; }
+  });
+  return melhor;
+}
+function direcaoMembro3D(F, L, pitchGraus, abdGraus, sinal) {
+  var p = pitchGraus * GRAU, a = abdGraus * GRAU;
+  return v3Norm(v3Soma(
+    v3Soma(v3Esc(F, Math.sin(p) * Math.cos(a)), [0, -Math.cos(p) * Math.cos(a), 0]),
+    v3Esc(L, sinal * Math.sin(a))));
+}
+function cabeca3D(buf, centro, raio, pele, cabelo, estilo, F, L) {
+  var aneis = 5, seg = 8;
+  function ponto(phi, theta, r) {
+    return v3Soma(centro, v3Soma(
+      v3Soma(v3Esc(L, Math.cos(theta) * Math.sin(phi) * r),
+        [0, Math.cos(phi) * r, 0]),
+      v3Esc(F, Math.sin(theta) * Math.sin(phi) * r)));
+  }
+  for (var i = 0; i < aneis; i++) {
+    var phi1 = i / aneis * Math.PI, phi2 = (i + 1) / aneis * Math.PI;
+    for (var k = 0; k < seg; k++) {
+      var t1 = k / seg * Math.PI * 2, t2 = (k + 1) / seg * Math.PI * 2;
+      var ehCabelo = estilo !== 3 && phi1 < Math.PI * 0.52 &&
+        !(estilo === 1 && Math.abs(Math.cos(t1)) > 0.55);
+      quad3D(buf, ponto(phi1, t1, raio), ponto(phi1, t2, raio),
+        ponto(phi2, t2, raio), ponto(phi2, t1, raio),
+        ehCabelo ? cabelo : pele);
+    }
+  }
+  if (estilo === 2) /* coque */
+    caixaBuf3D(buf, centro[0] - F[0] * raio * 0.8, centro[1] + raio * 0.75,
+      centro[2] - F[2] * raio * 0.8, raio * 0.7, raio * 0.7, raio * 0.7, cabelo, 0);
+  if (estilo === 4) /* cabelo comprido atras */
+    quadOrientado3D(buf, v3Soma(centro, v3Soma(v3Esc(F, -raio * 0.95),
+      [0, -raio * 0.7, 0])), L, [0, 1, 0], raio * 1.5, raio * 2.1, cabelo);
+  if (estilo === 1) /* moicano */
+    caixaBuf3D(buf, centro[0], centro[1] + raio * 1.05, centro[2],
+      raio * 0.35, raio * 0.55, raio * 1.7, cabelo, Math.atan2(F[0], F[2]));
+}
+/* padrao do clube no tronco: listras/faixas/diagonal/metade */
+function padraoCamisa3D(buf, centro, F, L, cima, larg, alt, padrao, corA, corB) {
+  function faixaFrenteTras(deslocL, deslocCima, largF, altF, cor, inclinacao) {
+    [1, -1].forEach(function (sg) {
+      var c = v3Soma(centro, v3Soma(v3Esc(F, sg * 0.145),
+        v3Soma(v3Esc(L, deslocL), v3Esc(cima, deslocCima))));
+      var direita = sg > 0 ? v3Esc(L, -1) : L;
+      var cimaF = cima;
+      if (inclinacao) {
+        cimaF = v3Norm(v3Soma(cima, v3Esc(direita, inclinacao)));
+        direita = v3Norm(v3Soma(direita, v3Esc(cima, -inclinacao)));
+      }
+      quadOrientado3D(buf, c, direita, cimaF, largF, altF, cor);
+    });
+  }
+  if (padrao === 'listras-v' || padrao === 'tricolor-v') {
+    faixaFrenteTras(-larg * 0.30, 0, larg * 0.24, alt, corB);
+    faixaFrenteTras(larg * 0.30, 0, larg * 0.24, alt, corB);
+    if (padrao === 'tricolor-v') faixaFrenteTras(0, 0, larg * 0.24, alt, corB);
+  } else if (padrao === 'listras-h' || padrao === 'tricolor-h' ||
+      padrao === 'faixas-duplas') {
+    faixaFrenteTras(0, alt * 0.22, larg, alt * 0.20, corB);
+    faixaFrenteTras(0, -alt * 0.22, larg, alt * 0.20, corB);
+  } else if (padrao === 'faixa-horizontal' || padrao === 'cruz') {
+    faixaFrenteTras(0, 0, larg, alt * 0.34, corB);
+    if (padrao === 'cruz') faixaFrenteTras(0, 0, larg * 0.3, alt, corB);
+  } else if (padrao === 'faixa-vertical') {
+    faixaFrenteTras(0, 0, larg * 0.36, alt, corB);
+  } else if (padrao === 'faixa-diagonal' || padrao === 'metade-diagonal') {
+    faixaFrenteTras(0, 0, larg * 0.34, alt * 1.25, corB, 0.65);
+  } else if (padrao === 'metade-v' || padrao === 'quartos') {
+    faixaFrenteTras(larg * 0.25, 0, larg * 0.5, alt, corB);
+  } else if (padrao === 'metade-h') {
+    faixaFrenteTras(0, -alt * 0.25, larg, alt * 0.5, corB);
+  } else if (padrao === 'faixa-superior' || padrao === 'chevron') {
+    faixaFrenteTras(0, alt * 0.34, larg, alt * 0.28, corB);
+  } else if (padrao === 'circulo' || padrao === 'estrela') {
+    [1, -1].forEach(function (sg) {
+      var c = v3Soma(centro, v3Esc(F, sg * 0.15));
+      disco3D(buf, c[0], c[1], c[2], 0.001, 0.001, corB); /* ancora */
+      quadOrientado3D(buf, c, L, cima, larg * 0.42, alt * 0.42, corB);
+    });
+  }
+}
+function desenharBoneco3D(buf, bufT, cena, j, estado, dtCena, reduzir, lod) {
+  var anim = estado.anim[j.id] || (estado.anim[j.id] = criarAnim3D());
+  var pose = poseJogador3D(anim, cena, j, dtCena, reduzir);
+  return desenharPose3D(buf, bufT, cena, j, pose, anim, lod);
+}
+function desenharPose3D(buf, bufT, cena, j, pose, anim, lod) {
+  var pos = mundo3D(j.x, j.y);
+  var yaw = pose.yaw != null ? pose.yaw : 0;
+  var F = [Math.sin(yaw), 0, Math.cos(yaw)];
+  var L = [Math.cos(yaw), 0, -Math.sin(yaw)];
+  var H = clamp((j.altura || 180) / 100, 1.6, 2.08);
+  var s = H / 1.80;
+  var desvio = anim && anim.desvioLateral ? anim.desvioLateral : 0;
+  var raiz = [pos[0] + L[0] * desvio, pose.quadrilY, pos[1] + L[2] * desvio];
+  /* tronco: pitch p/ frente, roll lateral, yaw composto */
+  var pT = pose.troncoPitch * GRAU, rT = pose.troncoRoll * GRAU;
+  var T = v3Norm(v3Soma(v3Soma([0, Math.cos(pT) * Math.cos(rT), 0],
+    v3Esc(F, Math.sin(pT))), v3Esc(L, Math.sin(rT))));
+  var latT = v3Norm(v3Cross(T, F));
+  if (Math.hypot(latT[0], latT[1], latT[2]) < 0.05) latT = L;
+  var hash = hashId2D(j.id);
+  var info = cena.clubes[j.lado] || {};
+  var ehArbitro = j.lado === 2;
+  var camisa = ehArbitro ? [0.10, 0.10, 0.12]
+    : corRgb3D(info.cor1, j.lado ? '#c9a227' : '#57b53a');
+  var camisa2 = ehArbitro ? [0.75, 0.95, 0.20]
+    : corRgb3D(info.cor2, '#eef6ef');
+  var calcao = ehArbitro ? [0.10, 0.10, 0.12] : camisa2;
+  if (j.gk) { camisa = corContrasteGK3D(cena); calcao = [0.12, 0.12, 0.14]; }
+  var pele = PELES3D[hash % PELES3D.length];
+  var cabelo = CABELOS3D[(hash >> 4) % CABELOS3D.length];
+  var estiloCabelo = (hash >> 7) % 5;
+  var chuteira = [[0.08, 0.08, 0.10], [0.92, 0.92, 0.94], [0.85, 0.20, 0.16],
+    [0.15, 0.35, 0.85], [0.95, 0.80, 0.15]][(hash >> 9) % 5];
+  var meia = j.gk ? camisa : (hash % 3 ? camisa2 : camisa);
+  /* sombra blob + anel do dono/autor */
+  disco3D(bufT, pos[0], 0.03, pos[1], 0.52, 0.52, [0.02, 0.08, 0.04], 0.42);
+  if (cena.destaqueId === j.id || cena.bola.donoId === j.id)
+    anel3D(bufT, pos[0], 0.045, pos[1], 0.62, 0.78,
+      cena.destaqueId === j.id ? [0.98, 0.82, 0.18] : [0.95, 0.97, 0.95], 0.9);
+  /* juntas */
+  var cintura = v3Soma(raiz, v3Esc(T, 0.10 * s));
+  var ombroC = v3Soma(raiz, v3Esc(T, 0.54 * s));
+  var pescoco = v3Soma(raiz, v3Esc(T, 0.64 * s));
+  var cabecaC = v3Soma(pescoco, v3Soma(v3Esc(T, 0.15 * s),
+    v3Esc(F, Math.sin(pose.cabecaPitch * GRAU) * 0.10 * s)));
+  var rollQ = pose.quadrilRoll * GRAU;
+  var latQ = v3Norm(v3Soma(v3Esc(L, Math.cos(rollQ)), [0, Math.sin(rollQ), 0]));
+  function perna(ladoSinal, quadril, joelhoAng, tornozeloAng) {
+    var quadrilP = v3Soma(raiz, v3Esc(latQ, ladoSinal * 0.10 * s));
+    var dirCoxa = direcaoMembro3D(F, L, quadril.pitch, quadril.abd, ladoSinal);
+    var joelhoP = v3Soma(quadrilP, v3Esc(dirCoxa, 0.45 * s));
+    var dirCanela = direcaoMembro3D(F, L, quadril.pitch - joelhoAng,
+      quadril.abd * 0.6, ladoSinal);
+    var tornozeloP = v3Soma(joelhoP, v3Esc(dirCanela, 0.45 * s));
+    var meioCanela = v3Soma(joelhoP, v3Esc(dirCanela, 0.24 * s));
+    var meioCoxa = v3Soma(quadrilP, v3Esc(dirCoxa, 0.20 * s));
+    membro3D(buf, quadrilP, meioCoxa, 0.21 * s, 0.18 * s, 0.22 * s, calcao, F);
+    membro3D(buf, meioCoxa, joelhoP, 0.17 * s, 0.14 * s, 0.18 * s, pele, F);
+    membro3D(buf, joelhoP, meioCanela, 0.14 * s, 0.11 * s, 0.15 * s, pele, F);
+    membro3D(buf, meioCanela, tornozeloP, 0.115 * s, 0.09 * s, 0.12 * s, meia, F);
+    var dirPe = v3Norm(v3Soma(v3Esc(F, Math.cos(tornozeloAng * GRAU)),
+      [0, Math.sin(tornozeloAng * GRAU) * 0.6 - 0.25, 0]));
+    var pontaPe = v3Soma(tornozeloP, v3Esc(dirPe, 0.27 * s));
+    membro3D(buf, v3Soma(tornozeloP, [0, -0.045 * s, 0]),
+      v3Soma(pontaPe, [0, -0.045 * s, 0]), 0.11 * s, 0.09 * s, 0.09 * s,
+      chuteira, [0, 1, 0]);
+    return tornozeloP;
+  }
+  perna(-1, pose.quadrilE, pose.joelhoE, pose.tornozeloE);
+  perna(1, pose.quadrilD, pose.joelhoD, pose.tornozeloD);
+  /* calcao + tronco com padrao */
+  membro3D(buf, v3Soma(raiz, v3Esc(T, -0.16 * s)), cintura,
+    0.40 * s, 0.36 * s, 0.26 * s, calcao, F);
+  membro3D(buf, cintura, ombroC, 0.38 * s, 0.50 * s, 0.27 * s, camisa, F);
+  var centroTronco = v3Soma(raiz, v3Esc(T, 0.33 * s));
+  if (!j.gk && !ehArbitro && lod < 2) {
+    var spec = null;
+    var chaveSpec = (info.id || '') + '|' + (info.cor1 || '') + '|' + (info.padrao || '');
+    if (desenharPose3D._specCache && desenharPose3D._specCache[chaveSpec])
+      spec = desenharPose3D._specCache[chaveSpec];
+    else {
+      try { spec = escudoSpec(info); } catch (e) {}
+      desenharPose3D._specCache = desenharPose3D._specCache || {};
+      desenharPose3D._specCache[chaveSpec] = spec;
+    }
+    padraoCamisa3D(buf, centroTronco, F, latT, T, 0.46 * s, 0.46 * s,
+      spec ? spec.padrao : 'solido', camisa, camisa2);
+  }
+  if (ehArbitro)
+    padraoCamisa3D(buf, centroTronco, F, latT, T, 0.46 * s, 0.46 * s,
+      'faixa-horizontal', camisa, camisa2);
+  /* numero nas costas (titulares 1-11, reservas 12+) */
+  if (!ehArbitro && lod < 2 && j.numero) {
+    var centroNum = v3Soma(centroTronco, v3Soma(v3Esc(F, -0.165 * s),
+      v3Esc(T, 0.05 * s)));
+    var lum = camisa[0] * 0.3 + camisa[1] * 0.59 + camisa[2] * 0.11;
+    numeroCostas3D(buf, centroNum, yaw, T, j.numero,
+      lum > 0.55 ? [0.08, 0.10, 0.08] : [0.97, 0.98, 0.97]);
+  }
+  function braco(ladoSinal, ombro, cotoveloAng) {
+    var ombroP = v3Soma(ombroC, v3Esc(latT, ladoSinal * 0.26 * s));
+    var dirBraco = direcaoMembro3D(F, L, ombro.pitch, ombro.abd, ladoSinal);
+    var cotoveloP = v3Soma(ombroP, v3Esc(dirBraco, 0.30 * s));
+    var dirAnte = direcaoMembro3D(F, L, ombro.pitch + cotoveloAng,
+      ombro.abd * 0.7, ladoSinal);
+    var maoP = v3Soma(cotoveloP, v3Esc(dirAnte, 0.42 * s));
+    var meioBraco = v3Soma(ombroP, v3Esc(dirBraco, (j.gk ? 0.30 : 0.13) * s));
+    membro3D(buf, ombroP, meioBraco, 0.13 * s, 0.11 * s, 0.13 * s, camisa, F);
+    if (!j.gk) membro3D(buf, meioBraco, cotoveloP, 0.11 * s, 0.09 * s,
+      0.11 * s, pele, F);
+    membro3D(buf, cotoveloP, maoP, 0.095 * s, 0.075 * s, 0.10 * s,
+      j.gk ? camisa : pele, F);
+    if (j.gk) /* luva */
+      caixaBuf3D(buf, maoP[0], maoP[1], maoP[2], 0.15 * s, 0.17 * s, 0.15 * s,
+        [0.96, 0.96, 0.94], yaw);
+    return maoP;
+  }
+  var maoE = braco(-1, pose.ombroE, pose.cotoveloE);
+  var maoD = braco(1, pose.ombroD, pose.cotoveloD);
+  cabeca3D(buf, cabecaC, 0.135 * s, pele, cabelo, estiloCabelo, F, L);
+  return { maoE: maoE, maoD: maoD, cabeca: cabecaC, pose: pose, yaw: yaw };
+}
+/* arbitro + assistentes (so render; nao entram em estatistica) */
+function desenharArbitros3D(buf, bufT, cena, estado, dtCena, reduzir, lod) {
+  var rot = cena.roteiro, ev = rot ? rot.ev : null;
+  var arb = { id: '__arbitro', lado: 2, gk: false, nome: 'Árbitro',
+    x: cena.arbitro.x, y: cena.arbitro.y, altura: 178, numero: 0 };
+  var anim = estado.animArbitro || (estado.animArbitro = criarAnim3D());
+  atualizarAnim3D(anim, cena, arb, dtCena);
+  var pose = poseBase3D(anim, cena, arb, reduzir);
+  pose.yaw = anim.yaw;
+  var cartaoNaMao = null;
+  if (ev && (ev.tipo === 'cartao_amarelo' || ev.tipo === 'cartao_vermelho')) {
+    var autor = cena.jogadores[ev.jogadorId];
+    if (autor) pose.yaw = Math.atan2(mundo3D(autor.x, autor.y)[0] - mundo3D(arb.x, arb.y)[0],
+      mundo3D(autor.x, autor.y)[1] - mundo3D(arb.x, arb.y)[1]);
+    var f = clamp(rot.t / rot.dur, 0, 1);
+    if (f > 0.30 && f < 0.45) { /* mao no bolso */
+      pose.ombroD = { pitch: -18, abd: 20 }; pose.cotoveloD = 95;
+    } else if (f >= 0.45) { /* cartao erguido na mao */
+      pose.ombroD = { pitch: 168, abd: 12 }; pose.cotoveloD = 8;
+      cartaoNaMao = ev.tipo === 'cartao_vermelho'
+        ? [0.88, 0.16, 0.10] : [1.0, 0.85, 0.22];
+    }
+    pose.cabecaPitch = -6;
+  } else if (ev && ev.tipo === 'gol' && rot.t / rot.dur > 0.78) {
+    pose.ombroD = { pitch: 88, abd: 10 }; pose.cotoveloD = 6; /* aponta o centro */
+  } else if (ev && ev.tipo === 'penalti_marcado') {
+    pose.ombroD = { pitch: 82, abd: 14 }; pose.cotoveloD = 6;
+  } else if (ev && ev.tipo === 'escanteio') {
+    pose.ombroD = { pitch: 78, abd: 34 }; pose.cotoveloD = 6;
+  } else if (ev && (ev.tipo === 'fim' || ev.tipo === 'fim_primeiro_tempo' ||
+      ev.tipo === 'inicio' || ev.tipo === 'inicio_segundo_tempo')) {
+    pose.ombroD = { pitch: 46, abd: 18 }; pose.cotoveloD = 132; /* apito na boca */
+    pose.ombroE = { pitch: 150, abd: 24 };
+  }
+  clampPose3D(pose, 178 / 180);
+  var des = desenharPose3D(buf, bufT, cena, arb, pose, anim, lod);
+  if (cartaoNaMao) {
+    var F = [Math.sin(pose.yaw), 0, Math.cos(pose.yaw)];
+    var centro = v3Soma(des.maoD, [0, 0.10, 0]);
+    quadOrientado3D(buf, centro, direitaNumero3D(pose.yaw), [0, 1, 0],
+      0.12, 0.17, cartaoNaMao);
+    quadOrientado3D(buf, v3Soma(centro, v3Esc(F, -0.004)),
+      v3Esc(direitaNumero3D(pose.yaw), -1), [0, 1, 0], 0.12, 0.17, cartaoNaMao);
+  }
+  cena.assistentes.forEach(function (a, i) {
+    var assist = { id: '__assist' + i, lado: 2, gk: false, nome: 'Assistente',
+      x: a.x, y: a.y, altura: 174, numero: 0 };
+    var animA = estado['animAssist' + i] ||
+      (estado['animAssist' + i] = criarAnim3D());
+    atualizarAnim3D(animA, cena, assist, dtCena);
+    var poseA = poseBase3D(animA, cena, assist, reduzir);
+    poseA.yaw = animA.yaw;
+    poseA.ombroD = { pitch: 24, abd: 30 }; poseA.cotoveloD = 18;
+    clampPose3D(poseA, 174 / 180);
+    var desA = desenharPose3D(buf, bufT, cena, assist, poseA, animA, lod);
+    /* bandeira na mao direita */
+    caixaBuf3D(buf, desA.maoD[0], desA.maoD[1] + 0.18, desA.maoD[2],
+      0.03, 0.55, 0.03, [0.9, 0.9, 0.9], 0);
+    quadOrientado3D(buf, v3Soma(desA.maoD, [0.16, 0.34, 0]), [1, 0, 0],
+      [0, 1, 0], 0.32, 0.22, i ? [0.95, 0.80, 0.15] : [0.88, 0.25, 0.18]);
+  });
 }
 function alturaBola3D(cena) {
+  if (cena.bolaAlturaExtra) return 0.22 + cena.bolaAlturaExtra;
   var rot = cena.roteiro;
   if (cena.bola.voo) {
     var f = clamp(cena.bola.voo.t / cena.bola.voo.dur, 0, 1);
-    return Math.sin(f * Math.PI) * 0.9;
+    var dist = Math.hypot(cena.bola.voo.x - cena.bola.voo.deX,
+      cena.bola.voo.y - cena.bola.voo.deY);
+    return 0.22 + Math.sin(f * Math.PI) * clamp(dist * 0.05, 0.25, 1.6);
   }
   if (!rot) return 0.22;
   var t = clamp(rot.t / rot.dur, 0, 1), ev = rot.ev;
-  if ((ev.tipo === 'chute' || ev.tipo === 'gol') && t > 0.62 && t < 0.85) {
-    var f2 = (t - 0.62) / 0.23;
-    return 0.22 + Math.sin(f2 * Math.PI) * (ev.tipo === 'gol' ? 1.5 : 1.1);
+  if ((ev.tipo === 'chute' || ev.tipo === 'gol') && t > 0.62 && t < 0.88) {
+    var f2 = (t - 0.62) / 0.26;
+    return 0.22 + Math.sin(f2 * Math.PI) * (ev.tipo === 'gol' ? 1.35 : 1.0);
   }
-  if (ev.tipo === 'escanteio' && t > 0.35 && t < 0.85) {
-    return 0.22 + Math.sin((t - 0.35) / 0.5 * Math.PI) * 2.2;
-  }
-  if (ev.tipo === 'falta_perigosa' && t > 0.4 && t < 0.85) {
-    return 0.22 + Math.sin((t - 0.4) / 0.45 * Math.PI) * 1.8;
-  }
+  if (ev.tipo === 'escanteio' && t > 0.35 && t < 0.85)
+    return 0.22 + Math.sin((t - 0.35) / 0.5 * Math.PI) * 2.3;
+  if (ev.tipo === 'falta_perigosa' && t > 0.4 && t < 0.85)
+    return 0.22 + Math.sin((t - 0.4) / 0.45 * Math.PI) * 1.9;
   return 0.22;
 }
-function desenharBoneco3D(v, cena, j, estado) {
-  var pos = mundo3D(j.x, j.y), px = pos[0], pz = pos[1];
-  var ant = estado.anterior[j.id];
-  var vx = ant ? px - ant[0] : 0, vz = ant ? pz - ant[1] : 0;
-  var velocidade = Math.hypot(vx, vz);
-  estado.anterior[j.id] = [px, pz];
-  var encarando = ant && ant[2] != null ? ant[2] : (j.lado === 0 ? Math.PI / 2 : -Math.PI / 2);
-  if (velocidade > 0.012) encarando = Math.atan2(vx, vz);
-  estado.anterior[j.id][2] = encarando;
-  var info = cena.clubes[j.lado] || {};
-  var camisa = corRgb3D(info.cor1, j.lado ? '#c9a227' : '#57b53a');
-  var calcao = corRgb3D(info.cor2, '#eef6ef');
-  if (j.gk) camisa = [0.95, 0.80, 0.15]; /* goleiro destacado */
-  var pele = PELES3D[hashId2D(j.id) % PELES3D.length];
-  var rot = cena.roteiro, ev = rot ? rot.ev : null;
-  var t = rot ? clamp(rot.t / rot.dur, 0, 1) : 0;
-  var autor = ev && ev.jogadorId === j.id;
-  var fase = cena.tempo / 130 + hashId2D(j.id) % 11;
-  var corrida = clamp(velocidade * 14, 0, 1);
-  var balanco = Math.sin(fase) * 0.75 * corrida;
-  var pulo = 0, bracosCima = false, caido = false, mergulho = 0;
-  if (ev && ev.tipo === 'gol' && t > 0.78 && j.lado === (ev.lado === 1 ? 1 : 0) && !j.gk) {
-    pulo = Math.abs(Math.sin(cena.tempo / 160 + hashId2D(j.id) % 7)) * 0.45;
-    bracosCima = true; /* comemoração */
-  }
-  if (autor && ev && ev.origem === 'escanteio' && t > 0.35 && t < 0.7)
-    pulo = Math.sin((t - 0.35) / 0.35 * Math.PI) * 0.55; /* cabeceio */
-  if ((autor && ev && ev.tipo === 'lesao') || j.lesionado) caido = true;
-  if (j.gk && ev && (ev.tipo === 'chute' || ev.tipo === 'gol') &&
-      j.lado !== (ev.lado === 1 ? 1 : 0) && t > 0.6 && t < 0.9) {
-    mergulho = Math.sin((t - 0.6) / 0.3 * Math.PI); /* espalma/mergulha */
-  }
-  var chute = autor && ev && (ev.tipo === 'chute' || ev.tipo === 'gol') &&
-    t > 0.48 && t < 0.78 ? Math.sin((t - 0.48) / 0.3 * Math.PI) * 1.5 : 0;
-  /* sombra leve no gramado */
-  plano3D(v, px, 0.02, pz, 1.1, 1.1, [0.05, 0.20, 0.09]);
-  if (caido) { /* caído no gramado (falta/lesão) */
-    caixa3D(v, px, 0.28, pz, 0.55, 0.4, 1.15, camisa, encarando, 0);
-    caixa3D(v, px + Math.sin(encarando) * 0.85, 0.25, pz + Math.cos(encarando) * 0.85,
-      0.42, 0.42, 0.42, pele, encarando, 0);
-    caixa3D(v, px - Math.sin(encarando) * 0.8, 0.2, pz - Math.cos(encarando) * 0.8,
-      0.4, 0.3, 0.9, pele, encarando, 0);
-    return;
-  }
-  var baseY = pulo - mergulho * 0.55;
-  var desvioZ = mergulho * (cena.bola.x >= 50 ? 1.6 : -1.6);
-  var inclinacao = mergulho * 0.9;
-  /* pernas (pivô no quadril) + chuteiras */
-  [-0.16, 0.16].forEach(function (ladoPerna, idx) {
-    var ang = idx === 0 ? balanco + chute : -balanco;
-    var lx = px + Math.cos(encarando) * ladoPerna;
-    var lz = pz - Math.sin(encarando) * ladoPerna + desvioZ * 0.4;
-    caixa3D(v, lx, baseY + 0.45, lz, 0.20, 0.9, 0.24, pele,
-      encarando, ang, 0.45);
-    caixa3D(v, lx, baseY + 0.06, lz, 0.22, 0.12, 0.38, [0.08, 0.08, 0.10],
-      encarando, ang, 0.84);
+/* redes em fios que balancam no gol + telao + confete/flashes */
+function desenharDinamicoExtra3D(buf, bufT, cena, estado) {
+  var balancoRede = 0;
+  if (cena.comemoracao && cena.tempo < cena.comemoracao.ate - 1900)
+    balancoRede = Math.sin(cena.tempo / 90) * 0.16 *
+      clamp((cena.comemoracao.ate - 1900 - cena.tempo) / 900, 0, 1);
+  [-1, 1].forEach(function (sg) {
+    var gx = sg * 52.5, fundo = gx + sg * (1.7 + balancoRede * (sg > 0 ? 1 : -1) *
+      (cena.comemoracao && cena.comemoracao.lado === (sg > 0 ? 0 : 1) ? 1 : 0));
+    var corRede = [0.82, 0.88, 0.84];
+    for (var i = 0; i <= 10; i++) { /* fios verticais do fundo */
+      var z = -3.66 + i * 0.732;
+      quad3D(bufT, [fundo, 0, z], [fundo, 2.3, z], [fundo, 2.3, z + 0.03],
+        [fundo, 0, z + 0.03], corRede, 0.55);
+    }
+    for (var k2 = 0; k2 <= 5; k2++) {
+      var y = k2 * 0.46;
+      quad3D(bufT, [fundo, y, -3.66], [fundo, y, 3.66],
+        [fundo, y + 0.03, 3.66], [fundo, y + 0.03, -3.66], corRede, 0.55);
+    }
+    [-3.66, 3.66].forEach(function (z2) { /* laterais */
+      for (var q = 0; q <= 4; q++) {
+        var x = gx + sg * q * 0.42;
+        quad3D(bufT, [x, 0, z2], [x, 2.3, z2], [x + sg * 0.03, 2.3, z2],
+          [x + sg * 0.03, 0, z2], corRede, 0.45);
+      }
+    });
+    quad3D(bufT, [gx, 2.42, -3.66], [fundo, 2.3, -3.66], [fundo, 2.3, 3.66],
+      [gx, 2.42, 3.66], corRede, 0.35); /* teto */
   });
-  /* calção + torso (camisa) + faixa/número nas costas */
-  caixa3D(v, px, baseY + 0.98, pz + desvioZ * 0.6, 0.56, 0.34, 0.36, calcao,
-    encarando, inclinacao, 0);
-  caixa3D(v, px, baseY + 1.42, pz + desvioZ, 0.62, 0.62, 0.38, camisa,
-    encarando, inclinacao, 0);
-  caixa3D(v, px - Math.sin(encarando) * 0.21, baseY + 1.48,
-    pz + desvioZ - Math.cos(encarando) * 0.21, 0.34, 0.4, 0.05,
-    [0.95, 0.96, 0.95], encarando, inclinacao, 0);
-  /* braços (pivô no ombro); comemoração = braços p/ cima */
-  [-0.42, 0.42].forEach(function (ladoBraco, idx) {
-    var angB = bracosCima ? 2.9 : (idx === 0 ? -balanco * 0.8 : balanco * 0.8) +
-      mergulho * 1.8;
-    caixa3D(v, px + Math.cos(encarando) * ladoBraco, baseY + 1.38,
-      pz + desvioZ - Math.sin(encarando) * ladoBraco,
-      0.17, 0.72, 0.20, camisa, encarando, angB, 0.34);
-  });
-  /* cabeça + cabelo simples */
-  caixa3D(v, px, baseY + 1.95, pz + desvioZ, 0.42, 0.44, 0.42, pele,
-    encarando, inclinacao, 0);
-  caixa3D(v, px, baseY + 2.2, pz + desvioZ, 0.44, 0.12, 0.44,
-    [0.12, 0.09, 0.07], encarando, inclinacao, 0);
-  if (cena.cartao && cena.destaqueId === j.id) { /* cartão sobre a cabeça */
-    caixa3D(v, px, baseY + 2.75, pz, 0.5, 0.7, 0.06,
-      cena.cartao === 'vermelho' ? [0.88, 0.16, 0.10] : [1.0, 0.85, 0.25],
-      encarando, 0);
+  /* telao com placar */
+  var placar = cena.p.placar || [0, 0];
+  var sig0 = iniciais2D((cena.clubes[0] || {}).nome || 'CASA');
+  var sig1 = iniciais2D((cena.clubes[1] || {}).nome || 'FORA');
+  quadOrientado3D(buf, [0, 9.4, -50.65], [1, 0, 0], [0, 1, 0], 18.2, 4.7,
+    [0.03, 0.10, 0.16]);
+  texto3x5(buf, sig0 + ' ' + placar[0] + 'X' + placar[1] + ' ' + sig1,
+    [0, 10.1, -50.55], [1, 0, 0], [0, 1, 0], 2.4, [0.98, 0.90, 0.45]);
+  texto3x5(buf, 'TECNICO BRASIL', [0, 8.1, -50.55], [1, 0, 0], [0, 1, 0],
+    1.15, [0.75, 0.92, 0.80]);
+  /* confete discreto + flashes na comemoracao */
+  if (cena.comemoracao && cena.tempo < cena.comemoracao.ate) {
+    var tc = 2800 - (cena.comemoracao.ate - cena.tempo);
+    var autor = cena.jogadores[cena.comemoracao.autorId];
+    var centro = autor ? mundo3D(autor.x, autor.y) : [0, 0];
+    var coresConf = [[0.95, 0.80, 0.20], [0.30, 0.75, 0.35], [0.90, 0.35, 0.30],
+      [0.35, 0.55, 0.95], [0.95, 0.95, 0.95]];
+    for (var c = 0; c < 55; c++) {
+      var h1 = hash01(c * 13), h2 = hash01(c * 29), h3 = hash01(c * 47);
+      var queda = ((tc / 1000) * (0.55 + h3 * 0.5) + h1) % 1;
+      var px = centro[0] + (h1 - 0.5) * 17 + Math.sin(tc / 300 + c) * 0.5;
+      var py = 7.5 - queda * 5.6;
+      var pz = centro[1] + (h2 - 0.5) * 13;
+      quadOrientado3D(bufT, [px, py, pz],
+        [Math.cos(tc / 140 + c), 0, Math.sin(tc / 140 + c)], [0, 1, 0],
+        0.16, 0.10, coresConf[c % coresConf.length], 0.92);
+    }
+    for (var fl = 0; fl < 14; fl++) {
+      if (hash01(fl * 71 + Math.floor(cena.tempo / 130)) < 0.55) continue;
+      quadOrientado3D(bufT, [-52 + hash01(fl * 3) * 104,
+        3.5 + hash01(fl * 5) * 7, -43 - hash01(fl * 7) * 6],
+        [1, 0, 0], [0, 1, 0], 0.34, 0.34, [1, 1, 1], 0.95);
+    }
   }
-  if (cena.destaqueId === j.id) /* anel dourado no autor do lance */
-    plano3D(v, px, 0.035, pz, 1.5, 1.5, [0.95, 0.80, 0.20]);
+  void estado;
 }
-function montarVertices3D(cena, estado) {
-  var v = [];
-  desenharEstadio3D(v, cena);
-  listaCena2D(cena).forEach(function (j) { desenharBoneco3D(v, cena, j, estado); });
-  var bola = mundo3D(cena.bola.x, cena.bola.y);
-  var by = alturaBola3D(cena);
-  plano3D(v, bola[0], 0.025, bola[1], 0.55, 0.55, [0.05, 0.20, 0.09]);
-  caixa3D(v, bola[0], by, bola[1], 0.42, 0.42, 0.42, [0.97, 0.97, 0.97],
-    cena.tempo / 300, cena.tempo / 230, 0);
-  caixa3D(v, bola[0], by, bola[1], 0.44, 0.16, 0.44, [0.10, 0.12, 0.10],
-    cena.tempo / 300, 0, 0);
-  return v;
+/* --- camera de transmissao: presets, antecipacao, zona morta --- */
+function presetCamera3D(cena, reduzir) {
+  if (reduzir) return { nome: 'aberta', dist: 78 };
+  if (cena.replay) return { nome: 'replay', dist: 28 };
+  if (cena.comemoracao && cena.tempo < cena.comemoracao.ate)
+    return { nome: 'comemoracao', dist: 24 };
+  var rot = cena.roteiro;
+  if (rot) {
+    if (rot.ev.tipo === 'penalti_marcado' ||
+        (rot.ev.tipo === 'chute' && rot.ev.origem === 'penalti'))
+      return { nome: 'penalti', dist: 26 };
+    if (rot.ev.tipo === 'chute' || rot.ev.tipo === 'gol')
+      return { nome: 'chute', dist: 30 };
+    if (rot.ev.tipo === 'escanteio' || rot.ev.tipo === 'falta_perigosa')
+      return { nome: 'ataque', dist: 36 };
+  }
+  var bolaM = mundo3D(cena.bola.x, cena.bola.y);
+  if (Math.abs(bolaM[0]) > 30) return { nome: 'ataque', dist: 38 };
+  return { nome: 'corrido', dist: 46 };
 }
 function camera3D(cena, estado, dtMs, reduzirMovimento) {
   var bola = mundo3D(cena.bola.x, cena.bola.y);
-  var alvoX = reduzirMovimento ? 0 : clamp(bola[0] * 0.86, -40, 40);
-  var rot = cena.roteiro;
-  var importante = rot && (rot.ev.tipo === 'gol' || rot.ev.tipo === 'chute' ||
-    rot.ev.tipo === 'penalti_marcado');
-  var alvoZoom = reduzirMovimento ? 0.92 : importante ? 1.22 : 1.0;
-  var f = 1 - Math.exp(-Math.max(1, dtMs || 16) / (reduzirMovimento ? 900 : 420));
-  estado.camX += (alvoX - estado.camX) * f; /* suave, sem tremedeira */
-  estado.zoom += (alvoZoom - estado.zoom) * f;
-  var dist = 58 / estado.zoom, altura = 36 / estado.zoom;
-  return { olho: [estado.camX, altura, dist],
-    alvo: [estado.camX * 1.04, 0, -4], bolaX: bola[0] };
+  var dt = clamp(num(dtMs, 16), 1, 100) / 1000;
+  var preset = presetCamera3D(cena, reduzirMovimento);
+  /* velocidade da bola p/ antecipacao */
+  var velBola = [0, 0];
+  if (estado.bolaAnterior && dt > 0) {
+    velBola = [(bola[0] - estado.bolaAnterior[0]) / dt,
+      (bola[1] - estado.bolaAnterior[1]) / dt];
+    var vb = Math.hypot(velBola[0], velBola[1]);
+    if (vb > 26) { velBola[0] *= 26 / vb; velBola[1] *= 26 / vb; }
+  }
+  estado.bolaAnterior = bola.slice();
+  var foco = bola;
+  if (preset.nome === 'comemoracao' && cena.comemoracao) {
+    var autor = cena.jogadores[cena.comemoracao.autorId];
+    if (autor) foco = mundo3D(autor.x, autor.y);
+  }
+  var leadAtaque = cena.posse === 0 ? 3.2 : -3.2;
+  var alvoX = reduzirMovimento ? 0
+    : clamp(foco[0] + velBola[0] * 0.35 + (preset.nome === 'corrido' ||
+        preset.nome === 'ataque' ? leadAtaque : 0), -46, 46);
+  var alvoZ = reduzirMovimento ? -2 : clamp(foco[1] * 0.45, -16, 16);
+  if (estado.camAlvoX == null) {
+    estado.camAlvoX = alvoX; estado.camAlvoZ = alvoZ;
+    estado.camDist = preset.dist; estado.fade = 0;
+  }
+  var salto = Math.hypot(alvoX - estado.camAlvoX, alvoZ - estado.camAlvoZ);
+  if (cena.cortePendente) { cena.cortePendente = 0; salto = 99; }
+  if (salto > 28 && !reduzirMovimento) { /* corte com fade, sem varrer */
+    estado.camAlvoX = alvoX; estado.camAlvoZ = alvoZ;
+    estado.camDist = preset.dist; estado.fade = 1;
+  } else {
+    var dx = alvoX - estado.camAlvoX, dz = alvoZ - estado.camAlvoZ;
+    var distAlvo = Math.hypot(dx, dz);
+    if (distAlvo > 3) { /* zona morta 3m + pan maximo */
+      var f = 1 - Math.exp(-dt / (reduzirMovimento ? 0.9 : 0.42));
+      var mx = dx * f, mz = dz * f;
+      var panMax = 19 * dt;
+      var md = Math.hypot(mx, mz);
+      if (md > panMax && md > 0) { mx *= panMax / md; mz *= panMax / md; }
+      estado.camAlvoX += mx; estado.camAlvoZ += mz;
+    }
+    var fZoom = 1 - Math.exp(-dt / 0.55);
+    estado.camDist += (preset.dist - estado.camDist) * fZoom;
+  }
+  estado.fade = Math.max(0, (estado.fade || 0) - dt * 2.6);
+  estado.camX = estado.camAlvoX;
+  estado.zoom = 58 / estado.camDist;
+  estado.presetCamera = preset.nome;
+  var altura = estado.camDist * 0.50;
+  return { olho: [estado.camAlvoX, altura, estado.camAlvoZ + estado.camDist],
+    alvo: [estado.camAlvoX, 0, estado.camAlvoZ - 3],
+    preset: preset.nome, dist: estado.camDist, fade: estado.fade,
+    bolaX: bola[0] };
 }
 function criarEstado3D() {
-  return { gl: null, programa: null, buffer: null, anterior: {},
-    camX: 0, zoom: 1, falhou: false, frames: 0, ultimoMs: 0 };
+  return { gl: null, programa: null, canvas: null, anterior: {}, anim: {},
+    animArbitro: null, camX: 0, zoom: 1, camAlvoX: null, camAlvoZ: null,
+    camDist: 46, fade: 0, bolaAnterior: null, falhou: false,
+    contextoPerdido: false, frames: 0, ultimoMs: 0, emaMs: 8,
+    ultimosVertices: 0, drawCalls: 0, dprFator: 1, partidaRef: null,
+    tempoAnteriorCena: null, estaticoChave: null, estaticoEnviado: false,
+    bufEstatico: criarAcumulador3D(42000),
+    bufDinamico: criarAcumulador3D(52000),
+    bufTransparente: criarAcumulador3D(12000),
+    glBufEstatico: null, glBufDinamico: null, glBufTransparente: null,
+    projecaoPlaquinha: null, _framePausadoCanvas: null };
 }
+function liberarContextoEstado3D(estado) {
+  if (estado && estado.gl) {
+    try {
+      var ext = estado.gl.getExtension('WEBGL_lose_context');
+      if (ext) ext.loseContext();
+    } catch (e) {}
+  }
+  if (estado) {
+    estado.gl = null; estado.programa = null;
+    estado.glBufEstatico = estado.glBufDinamico =
+      estado.glBufTransparente = null;
+    estado.estaticoEnviado = false;
+  }
+}
+/* Identidade do canvas: trocou (intervalo/intervencao/remontagem) ->
+   libera o contexto do canvas antigo e cria no novo. Mesmo canvas:
+   reusa. Contexto perdido: espera o restored, sem loseContext em
+   troca de aba. */
 function iniciarWebGL3D(canvas, estado) {
-  if (estado.gl) return true;
-  if (estado.falhou || !canvas || !canvas.getContext) return false;
+  if (!canvas || !canvas.getContext) return false;
+  if (estado.canvas && estado.canvas !== canvas) {
+    liberarContextoEstado3D(estado);
+    estado.falhou = false; estado.contextoPerdido = false;
+    estado._framePausadoCanvas = null;
+  }
+  estado.canvas = canvas;
+  if (estado.gl && !(estado.gl.isContextLost && estado.gl.isContextLost()))
+    return true;
+  if (estado.gl && estado.gl.isContextLost && estado.gl.isContextLost()) {
+    estado.contextoPerdido = true;
+    return false;
+  }
+  if (estado.falhou) return false;
+  if (canvas.addEventListener && !canvas._tbWebglListeners) {
+    canvas._tbWebglListeners = true;
+    canvas.addEventListener('webglcontextlost', function (e) {
+      if (e && e.preventDefault) e.preventDefault();
+      if (UI._estado3D) UI._estado3D.contextoPerdido = true;
+    });
+    canvas.addEventListener('webglcontextrestored', function () {
+      var est = UI._estado3D;
+      if (est) {
+        est.gl = null; est.programa = null; est.falhou = false;
+        est.contextoPerdido = false; est.estaticoEnviado = false;
+        est._framePausadoCanvas = null;
+      }
+    });
+  }
   var gl = null;
   try {
     gl = canvas.getContext('webgl', { antialias: true, alpha: false }) ||
@@ -28911,63 +30195,171 @@ function iniciarWebGL3D(canvas, estado) {
   } catch (e) { gl = null; }
   if (!gl) { estado.falhou = true; return false; }
   function shader(tipo, fonte) {
-    var s = gl.createShader(tipo);
-    gl.shaderSource(s, fonte); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) return null;
-    return s;
+    var sh = gl.createShader(tipo);
+    gl.shaderSource(sh, fonte); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) return null;
+    return sh;
   }
   var vs = shader(gl.VERTEX_SHADER, VERT3D), fs = shader(gl.FRAGMENT_SHADER, FRAG3D);
   if (!vs || !fs) { estado.falhou = true; return false; }
   var prog = gl.createProgram();
   gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { estado.falhou = true; return false; }
-  estado.gl = gl; estado.programa = prog;
-  estado.buffer = gl.createBuffer();
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    estado.falhou = true; return false;
+  }
+  estado.gl = gl; estado.programa = prog; estado.contextoPerdido = false;
+  estado.glBufEstatico = gl.createBuffer();
+  estado.glBufDinamico = gl.createBuffer();
+  estado.glBufTransparente = gl.createBuffer();
   estado.locPos = gl.getAttribLocation(prog, 'aPos');
+  estado.locNormal = gl.getAttribLocation(prog, 'aNormal');
   estado.locCor = gl.getAttribLocation(prog, 'aCor');
+  estado.locExtra = gl.getAttribLocation(prog, 'aExtra');
   estado.locMvp = gl.getUniformLocation(prog, 'uMvp');
+  estado.locTempo = gl.getUniformLocation(prog, 'uTempo');
+  estado.locLuz = gl.getUniformLocation(prog, 'uLuzDir');
+  estado.locCamera = gl.getUniformLocation(prog, 'uCamera');
+  estado.estaticoEnviado = false;
   return true;
 }
 function liberarWebGL3D() {
-  var estado = UI._estado3D;
-  if (estado && estado.gl) {
-    try {
-      var ext = estado.gl.getExtension('WEBGL_lose_context');
-      if (ext) ext.loseContext();
-    } catch (e) {}
-  }
+  liberarContextoEstado3D(UI._estado3D);
   UI._estado3D = null;
 }
-/* Desenha 1 frame. Retorna false se WebGL indisponível (fallback 2D). */
+/* monta buffers CPU (dinamico+transparente; estatico sob demanda) */
+function montarBuffers3D(cena, estado, dtCena, reduzir) {
+  var chave = ((cena.clubes[0] || {}).cor1 || '') + '|' +
+    ((cena.clubes[1] || {}).cor1 || '');
+  if (estado.estaticoChave !== chave) {
+    construirEstatico3D(estado.bufEstatico, cena);
+    estado.estaticoChave = chave;
+    estado.estaticoEnviado = false;
+  }
+  var buf = estado.bufDinamico, bufT = estado.bufTransparente;
+  buf.n = 0; bufT.n = 0;
+  var lod = (estado.camDist || 46) > 62 ? 2 : (estado.camDist || 46) > 44 ? 1 : 0;
+  var destaquePos = null;
+  listaCena2D(cena).forEach(function (j) {
+    var des = desenharBoneco3D(buf, bufT, cena, j, estado, dtCena, reduzir, lod);
+    if (cena.destaqueId === j.id || (!cena.destaqueId && cena.bola.donoId === j.id))
+      destaquePos = { pos: v3Soma(des.cabeca, [0, 0.55, 0]), nome: j.nome };
+  });
+  desenharArbitros3D(buf, bufT, cena, estado, dtCena, reduzir, lod);
+  desenharDinamicoExtra3D(buf, bufT, cena, estado);
+  var bola = mundo3D(cena.bola.x, cena.bola.y);
+  var by = alturaBola3D(cena);
+  disco3D(bufT, bola[0], 0.035, bola[1], 0.30, 0.30, [0.02, 0.08, 0.04], 0.45);
+  caixaBuf3D(buf, bola[0], by, bola[1], 0.34, 0.34, 0.34, [0.97, 0.97, 0.97],
+    cena.tempo / 280);
+  caixaBuf3D(buf, bola[0], by, bola[1], 0.36, 0.13, 0.36, [0.10, 0.12, 0.10],
+    cena.tempo / 280);
+  estado.destaquePos = destaquePos;
+  estado.ultimosVertices = estado.bufEstatico.n + buf.n + bufT.n;
+  return { estatico: estado.bufEstatico.n, dinamico: buf.n,
+    transparente: bufT.n, total: estado.ultimosVertices, drawCalls: 3 };
+}
+/* compatibilidade de teste: monta e devolve o resumo dos buffers */
+function montarVertices3D(cena, estado) {
+  if (!estado) estado = criarEstado3D();
+  if (estado.partidaRef !== cena.p) {
+    estado.partidaRef = cena.p; estado.anim = {};
+    estado.tempoAnteriorCena = null; estado.camAlvoX = null;
+  }
+  var dtCena = estado.tempoAnteriorCena == null ? 16
+    : clamp(cena.tempo - estado.tempoAnteriorCena, 0, 120);
+  estado.tempoAnteriorCena = cena.tempo;
+  return montarBuffers3D(cena, estado, dtCena, false);
+}
+function ajustarCanvas3D(canvas, estado) {
+  if (!canvas || !canvas.getBoundingClientRect) return;
+  var r = canvas.getBoundingClientRect();
+  var dpr = Math.min(2, (typeof window !== 'undefined' &&
+    window.devicePixelRatio) || 1) * (estado ? estado.dprFator : 1);
+  var w = Math.max(50, Math.round(r.width * dpr));
+  var h = Math.max(50, Math.round(r.height * dpr));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
+  }
+}
+/* Desenha 1 frame. false = WebGL indisponivel (fallback acontecimentos). */
 function desenharCena3D(canvas, cena, dtMs, reduzirMovimento) {
   if (!canvas || !cena) return false;
   if (!UI._estado3D) UI._estado3D = criarEstado3D();
   var estado = UI._estado3D;
+  if (estado.partidaRef !== cena.p) { /* partida nova: reset total */
+    estado.partidaRef = cena.p; estado.anim = {}; estado.anterior = {};
+    estado.animArbitro = null; estado.camAlvoX = null;
+    estado.bolaAnterior = null; estado.tempoAnteriorCena = null;
+    estado.estaticoChave = null;
+  }
   if (!iniciarWebGL3D(canvas, estado)) return false;
   var gl = estado.gl, inicio = Date.now();
-  ajustarCanvas2D(canvas);
+  ajustarCanvas3D(canvas, estado);
   if (!canvas.width || !canvas.height) return false;
+  var dtCena = estado.tempoAnteriorCena == null ? 16
+    : clamp(cena.tempo - estado.tempoAnteriorCena, 0, 120);
+  estado.tempoAnteriorCena = cena.tempo;
+  var cam = camera3D(cena, estado, (dtMs || 16) *
+    (cena._velocidadeCena || 1), reduzirMovimento);
+  var resumo = montarBuffers3D(cena, estado, dtCena, reduzirMovimento);
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.enable(gl.DEPTH_TEST);
-  gl.clearColor(0.03, 0.09, 0.06, 1);
+  if (gl.enable && gl.BLEND != null) {
+    gl.enable(gl.BLEND);
+    if (gl.blendFunc) gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  }
+  gl.clearColor(0.03, 0.07, 0.10, 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  var cam = camera3D(cena, estado, dtMs, reduzirMovimento);
   var mvp = multiplicarMatriz3D(
-    matrizPerspectiva3D(0.74, canvas.width / canvas.height, 0.5, 320),
+    matrizPerspectiva3D(0.74, canvas.width / canvas.height, 0.5, 340),
     matrizOlhar3D(cam.olho, cam.alvo));
-  var vertices = montarVertices3D(cena, estado);
   gl.useProgram(estado.programa);
-  gl.bindBuffer(gl.ARRAY_BUFFER, estado.buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(estado.locPos);
-  gl.vertexAttribPointer(estado.locPos, 3, gl.FLOAT, false, 24, 0);
-  gl.enableVertexAttribArray(estado.locCor);
-  gl.vertexAttribPointer(estado.locCor, 3, gl.FLOAT, false, 24, 12);
-  gl.uniformMatrix4fv(estado.locMvp, false, mvp);
-  gl.drawArrays(gl.TRIANGLES, 0, vertices.length / 6);
+  if (gl.uniformMatrix4fv) gl.uniformMatrix4fv(estado.locMvp, false, mvp);
+  if (gl.uniform1f) gl.uniform1f(estado.locTempo, cena.tempo / 1000);
+  if (gl.uniform3f) {
+    gl.uniform3f(estado.locLuz, -0.45, 0.85, 0.35);
+    gl.uniform3f(estado.locCamera, cam.olho[0], cam.olho[1], cam.olho[2]);
+  }
+  function enviarEDesenhar(glBuf, acumulador, estatico) {
+    if (!acumulador.n) return 0;
+    gl.bindBuffer(gl.ARRAY_BUFFER, glBuf);
+    if (estatico && estado.estaticoEnviado) {
+      /* upload 1x: so redesenha */
+    } else if (gl.bufferSubData && acumulador._capGl >= acumulador.cap) {
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0,
+        acumulador.dados.subarray(0, acumulador.n * STRIDE3D));
+    } else {
+      gl.bufferData(gl.ARRAY_BUFFER, acumulador.dados,
+        estatico ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW);
+      acumulador._capGl = acumulador.cap;
+      if (estatico) estado.estaticoEnviado = true;
+    }
+    var bytes = STRIDE3D * 4;
+    gl.enableVertexAttribArray(estado.locPos);
+    gl.vertexAttribPointer(estado.locPos, 3, gl.FLOAT, false, bytes, 0);
+    gl.enableVertexAttribArray(estado.locNormal);
+    gl.vertexAttribPointer(estado.locNormal, 3, gl.FLOAT, false, bytes, 12);
+    gl.enableVertexAttribArray(estado.locCor);
+    gl.vertexAttribPointer(estado.locCor, 3, gl.FLOAT, false, bytes, 24);
+    gl.enableVertexAttribArray(estado.locExtra);
+    gl.vertexAttribPointer(estado.locExtra, 2, gl.FLOAT, false, bytes, 36);
+    gl.drawArrays(gl.TRIANGLES, 0, acumulador.n);
+    return 1;
+  }
+  estado.drawCalls =
+    enviarEDesenhar(estado.glBufEstatico, estado.bufEstatico, true) +
+    enviarEDesenhar(estado.glBufDinamico, estado.bufDinamico, false) +
+    enviarEDesenhar(estado.glBufTransparente, estado.bufTransparente, false);
   estado.frames++;
   estado.ultimoMs = Date.now() - inicio;
-  estado.ultimosVertices = vertices.length / 6;
+  estado.emaMs = estado.emaMs * 0.92 + estado.ultimoMs * 0.08;
+  /* DPR adaptativo */
+  if (estado.emaMs > 26 && estado.dprFator > 0.55) estado.dprFator *= 0.82;
+  else if (estado.emaMs < 11 && estado.dprFator < 1) estado.dprFator *= 1.06;
+  estado.projecaoPlaquinha = estado.destaquePos
+    ? { xy: projetar3D(mvp, estado.destaquePos.pos),
+        nome: estado.destaquePos.nome } : null;
+  void resumo;
   return true;
 }
 /* ---- ciclo de vida do canvas/RAF (sem vazamento) ---- */
@@ -28975,21 +30367,63 @@ function pararAnimacao2D() {
   if (UI._raf2D != null && typeof cancelAnimationFrame !== 'undefined')
     cancelAnimationFrame(UI._raf2D);
   UI._raf2D = null; UI._ultimoFrame2D = 0;
-  if (!modo3DAtivo()) liberarWebGL3D(); /* v8.6 sem contexto vazando */
+  /* NAO libera WebGL em troca de aba: o canvas e o mesmo ao voltar.
+     Canvas novo (intervalo/remontagem) libera o antigo por identidade
+     em iniciarWebGL3D; finalizar a partida libera de vez. */
 }
 function garantirCena2D() {
   var p = UI.partida, ctx = UI.partidaCtx;
   if (!p || !ctx) return null;
   if (!UI.cena2D || UI.cena2D.p !== p) {
     UI.cena2D = criarCena2D(p, [clube(ctx.jogo.casa), clube(ctx.jogo.fora)]);
-    /* eventos já passados não são reencenados ao abrir o 2D no meio */
     (p.eventos || []).forEach(function (ev) {
       if (ev && ev.id != null) UI.cena2D.encenados['id:' + ev.id] = 1;
     });
-    var ult = (p.eventos || [])[ (p.eventos || []).length - 1 ];
-    UI.cena2D.legenda = ult ? minutoEvento(ult) + ' ' + textoEvento(ult) : '';
+    var ult = (p.eventos || [])[(p.eventos || []).length - 1];
+    if (ult) {
+      UI.cena2D.legenda = minutoEvento(ult) + ' ' + textoEvento(ult);
+      UI.cena2D.legendaSelo = metaEvento(ult.tipo).icone;
+    }
   }
   return UI.cena2D;
+}
+/* lower-third + plaquinha + mini-feed (DOM, sem innerHTML por frame) */
+function atualizarTransmissaoDom(cena) {
+  var refs = UI.partidaRefs;
+  if (!refs || !cena) return;
+  if (refs.legenda3D && refs.legenda3D.textContent !== cena.legenda)
+    refs.legenda3D.textContent = cena.legenda;
+  if (refs.lowerSelo && refs.lowerSelo.textContent !== (cena.legendaSelo || '🎥'))
+    refs.lowerSelo.textContent = cena.legendaSelo || '🎥';
+  if (refs.miniFeed) {
+    var evs = (UI.partida.eventos || []).slice(-2);
+    var textoMini = evs.map(function (ev) {
+      return minutoEvento(ev) + ' ' + textoEvento(ev);
+    }).join('  ·  ');
+    if (refs.miniFeed.textContent !== textoMini)
+      refs.miniFeed.textContent = textoMini;
+  }
+  var estado = UI._estado3D;
+  if (refs.plaquinha) {
+    var proj = estado && estado.projecaoPlaquinha;
+    if (proj && proj.xy && proj.xy.x > 2 && proj.xy.x < 98 &&
+        proj.xy.y > 4 && proj.xy.y < 96) {
+      refs.plaquinha.hidden = false;
+      if (refs.plaquinha.textContent !== proj.nome)
+        refs.plaquinha.textContent = proj.nome;
+      refs.plaquinha.style.left = proj.xy.x + '%';
+      refs.plaquinha.style.top = proj.xy.y + '%';
+    } else refs.plaquinha.hidden = true;
+  }
+  if (refs.fadeCorte && estado)
+    refs.fadeCorte.style.opacity = String(clamp(estado.fade || 0, 0, 1));
+  if (refs.btnReplay) refs.btnReplay.hidden = !cena.replay;
+  if (refs.transmissaoWrap && refs.transmissaoWrap.classList) {
+    var tensao = !!(cena.roteiro &&
+      (cena.roteiro.ev.tipo === 'penalti_marcado' ||
+       (cena.roteiro.ev.tipo === 'chute' && cena.roteiro.ev.origem === 'penalti')));
+    refs.transmissaoWrap.classList.toggle('vinheta-penalti', tensao);
+  }
 }
 function iniciarAnimacao2D() {
   pararAnimacao2D();
@@ -28998,52 +30432,48 @@ function iniciarAnimacao2D() {
     UI._raf2D = null;
     if (UI.tela !== 'partida' || !modoCenaAtivo() || !UI.partida) return;
     var refs = UI.partidaRefs;
-    if (!refs || (!refs.canvas2D && !refs.canvas3D)) return;
+    if (!refs || !refs.canvas3D) return;
     var dt = UI._ultimoFrame2D ? agora - UI._ultimoFrame2D : 16;
     UI._ultimoFrame2D = agora;
-    /* aba/app em segundo plano: não anima (bateria) */
     var oculto = typeof document !== 'undefined' && document.hidden;
-    if (!oculto && !UI.partidaPausada) {
+    if (!oculto) {
       var cena = garantirCena2D();
       if (cena) {
         var pr = prefsPartida2D();
-        avancarCena2D(cena, dt, { velocidade: velocidadeAtual(),
-          reduzirMovimento: pr.reduzirMovimento });
-        if (modo3DAtivo()) { /* v8.6 prototipo 3D, mesma cena */
+        cena._velocidadeCena = velocidadeAtual();
+        if (!UI.partidaPausada) {
+          avancarCena2D(cena, dt, { velocidade: velocidadeAtual(),
+            reduzirMovimento: pr.reduzirMovimento, replay: pr.replayGol });
           if (!desenharCena3D(refs.canvas3D, cena, dt, pr.reduzirMovimento)) {
-            /* sem WebGL: volta p/ o 2D com aviso, nunca tela preta */
-            UI.abaPartida = '2d';
-            gravarPrefPartida('modoPartida', '2d');
-            toast('🎥 3D indisponível neste aparelho — voltei para o campo 2D.');
+            /* sem WebGL: Acontecimentos com aviso, SEM gravar preferencia */
+            UI.abaPartida = 'acontecimentos';
+            toast('🎥 Transmissão 3D indisponível neste aparelho — mostrando os acontecimentos.');
             aplicarAbaPartida();
             return;
           }
-          if (refs.legenda3D && refs.legenda3D.textContent !== cena.legenda)
-            refs.legenda3D.textContent = cena.legenda;
         } else {
-          ajustarCanvas2D(refs.canvas2D);
-          desenharCena2D(refs.canvas2D, cena);
-          if (refs.legenda2D && refs.legenda2D.textContent !== cena.legenda)
-            refs.legenda2D.textContent = cena.legenda;
+          /* pausado: desenha 1 frame (canvas novo nunca fica em branco) */
+          var estado = UI._estado3D;
+          if (!estado || estado._framePausadoCanvas !== refs.canvas3D) {
+            if (desenharCena3D(refs.canvas3D, cena, 16, pr.reduzirMovimento) &&
+                UI._estado3D)
+              UI._estado3D._framePausadoCanvas = refs.canvas3D;
+          }
         }
+        atualizarTransmissaoDom(cena);
       }
     }
     UI._raf2D = requestAnimationFrame(passo);
   };
   UI._raf2D = requestAnimationFrame(passo);
 }
-function ajustarCanvas2D(canvas) {
-  if (!canvas || !canvas.getBoundingClientRect) return;
-  var r = canvas.getBoundingClientRect();
-  var dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-  var w = Math.max(50, Math.round(r.width * dpr));
-  var h = Math.max(50, Math.round(r.height * dpr));
-  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+function ajustarCanvas2D(canvas) { /* compat: canvas da transmissao */
+  ajustarCanvas3D(canvas, UI._estado3D);
 }
 
 function comecarTimerPartida() {
   pararTimerPartida();
-  /* v8.4: no 2D 'só lances importantes' o tempo morto corre rápido
+  /* v8.4: na transmissão 'só lances importantes' o tempo morto corre rápido
      (tick curto) e o tick segura enquanto o lance é encenado. */
   var intervalo = (modoCenaAtivo() && prefsPartida2D().soImportantes)
     ? 130 : Math.round(900 / velocidadeAtual());
@@ -29059,7 +30489,7 @@ function tickPartida() {
   /* v7.9 QA3-2 pausa nao congela finalizacao de encerrada/W.O. */
   if (p.encerrada) {
     /* v8.4: deixa o lance final (gol nos acréscimos) terminar de
-       encenar no 2D, com teto p/ nunca travar a finalização. */
+       encenar na transmissão, com teto p/ nunca travar a finalização. */
     if (modoCenaAtivo() && cena2DOcupada(UI.cena2D) &&
         Date.now() - num(ctx._espera2dDesde, Date.now()) < 6000) {
       if (!ctx._espera2dDesde) ctx._espera2dDesde = Date.now();
@@ -29070,10 +30500,12 @@ function tickPartida() {
   if (UI.partidaPausada) return;
   /* v8.4: lance importante encenando segura o relógio (gol/pênalti
      respiram); no só-importantes, qualquer roteiro segura. */
+  if (modoCenaAtivo() && UI.cena2D && UI.cena2D.replay) return; /* v8.7 replay curto */
   if (modoCenaAtivo() && UI.cena2D && UI.cena2D.roteiro) {
     var tipoRot = UI.cena2D.roteiro.ev.tipo;
     if (prefsPartida2D().soImportantes || tipoRot === 'gol' ||
-        tipoRot === 'penalti_marcado' || tipoRot === 'cartao_vermelho')
+        tipoRot === 'penalti_marcado' || tipoRot === 'cartao_vermelho' ||
+        (tipoRot === 'chute' && UI.cena2D.roteiro.ev.origem === 'penalti'))
       return;
   }
   try { if (p.tick) p.tick(); }
@@ -29109,7 +30541,7 @@ function finalizarPartidaAgora() {
   var ctx = UI.partidaCtx, p = UI.partida;
   if (!ctx || ctx.finalizada) return;
   ctx.finalizada = true;
-  pararTimerPartida(); pararAnimacao2D(); UI.cena2D = null; /* v8.4 */
+  pararTimerPartida(); pararAnimacao2D(); liberarWebGL3D(); UI.cena2D = null; /* v8.7 */
   var detalhe = null, partidaEncerrada = p, demitido = false;
   try {
     try { detalhe = p && p.finalizar ? p.finalizar() : null; }
@@ -33924,9 +35356,9 @@ TELAS.preferencias = function () {
     '<p class="small">Volume dos sons</p>' +
     chipsVolume('som-sons-volume', sp.sonsVolume, 'Volume dos sons') +
     '<p class="small">Apitos, gol, cartão, pênalti, proposta e confirmações.</p></div>' +
-    '<div class="card card-compacto"><h3>🎥 Partida 2D/3D</h3>' + /* v8.4/v8.6 */
+    '<div class="card card-compacto"><h3>🎥 Transmissão da partida</h3>' +
     '<p class="small">Como a partida abre:</p><div class="radio-grupo" role="group" aria-label="Modo da partida">' +
-    [['feed', '📋 Acontecimentos'], ['2d', '⚽ Campo 2D'], ['3d', '🎥 3D (protótipo)']].map(function (op) {
+    [['feed', '📋 Acontecimentos'], ['3d', '🎥 Transmissão/3D']].map(function (op) {
       var selOp = prefsPartida2D().modo === op[0];
       return '<button class="chip' + (selOp ? ' sel' : '') +
         '" data-action="pref-modo-partida" data-id="' + op[0] +
@@ -33935,11 +35367,15 @@ TELAS.preferencias = function () {
     '<button class="btn bloco' + (prefsPartida2D().soImportantes ? ' primario' : ' fantasma') +
     '" data-action="pref-so-importantes" aria-pressed="' + prefsPartida2D().soImportantes + '">' +
     (prefsPartida2D().soImportantes ? '⭐ Só lances importantes: ligado' : '⭐ Só lances importantes: desligado') + '</button>' +
-    '<p class="small">No 2D/3D, o tempo morto corre rápido e o jogo desacelera nos lances. O 3D é protótipo: bonecos e câmera de TV encenando os mesmos lances.</p>' +
+    '<p class="small">Na transmissão, o tempo morto corre rápido e o jogo desacelera nos lances, com a descrição do lance embaixo do campo.</p>' +
+    '<button class="btn bloco' + (prefsPartida2D().replayGol ? ' primario' : ' fantasma') +
+    '" data-action="pref-replay-gol" aria-pressed="' + prefsPartida2D().replayGol + '">' +
+    (prefsPartida2D().replayGol ? '🎬 Replay do gol: ligado' : '🎬 Replay do gol: desligado') + '</button>' +
+    '<p class="small">Replay curto logo depois do gol (só em 1x/2x); dá p/ pular tocando no botão.</p>' +
     '<button class="btn bloco' + (prefsPartida2D().reduzirMovimento ? ' primario' : ' fantasma') +
     '" data-action="pref-reduzir-movimento" aria-pressed="' + prefsPartida2D().reduzirMovimento + '">' +
     (prefsPartida2D().reduzirMovimento ? 'Reduzir movimento: ligado' : 'Reduzir movimento: desligado') + '</button>' +
-    '<p class="small">Movimento contido no 2D e câmera quase parada no 3D; a bola vai direto ao lance.</p></div>' +
+    '<p class="small">Câmera aberta e cortes secos, gestos contidos; a bola vai direto ao lance.</p></div>' +
     '<div class="card card-compacto"><h3>Velocidade da partida (padrão)</h3><div class="radio-grupo" role="group" aria-label="Velocidade da partida">' +
     [1, 2, 4].map(function (x) {
       return '<button class="chip' + (v === x ? ' sel' : '') + '" data-action="preferencia-velocidade" data-id="' + x + '" aria-pressed="' + (v === x) + '" aria-label="Velocidade ' + x + 'x">' + x + 'x</button>'; /* v7.6 UX5-6 */
@@ -35223,18 +36659,16 @@ var ACOES = {
      e a rolagem dele ficam intactos (ver aplicarAbaPartida). */
   'aba-partida': function (el) {
     var idAba = el.getAttribute('data-id');
-    UI.abaPartida = idAba === 'jogos' ? 'jogos' : idAba === '3d' ? '3d' :
-      idAba === '2d' ? '2d' : 'acontecimentos';
+    UI.abaPartida = idAba === 'jogos' ? 'jogos' : idAba === '3d' ? '3d' : 'acontecimentos';
     if (UI.abaPartida !== 'jogos')
-      gravarPrefPartida('modoPartida', UI.abaPartida === '3d' ? '3d' :
-        UI.abaPartida === '2d' ? '2d' : 'feed'); /* v8.4/v8.6 lembra */
+      gravarPrefPartida('modoPartida', UI.abaPartida === '3d' ? '3d' : 'feed'); /* v8.7 lembra */
     aplicarAbaPartida();
     comecarTimerPartida(); /* intervalo muda no só-importantes */
   },
   'partida-so-importantes': function () { /* v8.4 */
     var novo = !prefsPartida2D().soImportantes;
     gravarPrefPartida('soImportantes', novo);
-    ['p-btn-importantes', 'p-btn-importantes-3d'].forEach(function (idBtn) {
+    ['p-btn-importantes-3d'].forEach(function (idBtn) {
       var btn = $(idBtn);
       if (btn) {
         btn.className = 'btn' + (novo ? ' dourado' : '');
@@ -35244,6 +36678,9 @@ var ACOES = {
     comecarTimerPartida();
     toast(novo ? '⭐ Só lances importantes: o tempo morto corre rápido.'
       : 'Assistindo tudo: ritmo normal da partida.');
+  },
+  'partida-pular-replay': function () { /* v8.7 replay pulavel */
+    if (UI.cena2D && UI.cena2D.replay) UI.cena2D.replay.t = UI.cena2D.replay.dur;
   },
   'partida-finalizar': function () { /* v8.4 finalizar direto */
     var p = UI.partida, ctx = UI.partidaCtx;
@@ -36571,17 +38008,19 @@ var ACOES = {
     desativarTudoSom(); render(); toast('🔇 Música e sons desativados.');
   },
   'pref-modo-partida': function (el) { /* v8.4 */
-    var modo = el.getAttribute('data-id') === '3d' ? '3d' :
-      el.getAttribute('data-id') === '2d' ? '2d' : 'feed';
+    var modo = el.getAttribute('data-id') === '3d' ? '3d' : 'feed';
     UI._focoAcao = { action: 'pref-modo-partida', id: modo };
     gravarPrefPartida('modoPartida', modo);
     render();
-    toast(modo === '3d' ? '🎥 A partida abre no 3D (protótipo).' :
-      modo === '2d' ? '⚽ A partida abre no campo 2D.'
+    toast(modo === '3d' ? '🎥 A partida abre na transmissão 3D.'
       : '📋 A partida abre nos acontecimentos.');
   },
   'pref-so-importantes': function () { /* v8.4 */
     gravarPrefPartida('soImportantes', !prefsPartida2D().soImportantes);
+    render();
+  },
+  'pref-replay-gol': function () { /* v8.7 */
+    gravarPrefPartida('replayGol', !prefsPartida2D().replayGol);
     render();
   },
   'pref-reduzir-movimento': function () { /* v8.4 */
@@ -38007,9 +39446,16 @@ var api = { UI: UI, TELAS: TELAS, ACOES: ACOES, dinheiro: dinheiro, render: rend
   ehWeb: ehWeb, webSemConta: webSemConta, exigirContaWeb: exigirContaWeb, /* v8.2 teste */
   criarCena2D: criarCena2D, enfileirarEventos2D: enfileirarEventos2D, /* v8.4 teste */
   avancarCena2D: avancarCena2D, cena2DOcupada: cena2DOcupada,
-  sincronizarCena2D: sincronizarCena2D, desenharCena2D: desenharCena2D,
+  sincronizarCena2D: sincronizarCena2D,
   prefsPartida2D: prefsPartida2D, pararAnimacao2D: pararAnimacao2D, fmtForca: fmtForca,
-  desenharCena3D: desenharCena3D, montarVertices3D: montarVertices3D, /* v8.6 teste */
+  desenharCena3D: desenharCena3D, montarVertices3D: montarVertices3D, /* v8.7 teste */
+  montarBuffers3D: montarBuffers3D, poseJogador3D: poseJogador3D,
+  criarAnim3D: criarAnim3D, simularLocomocao3D: simularLocomocao3D,
+  cadenciaLocomocao3D: cadenciaLocomocao3D, passoLocomocao3D: passoLocomocao3D,
+  direitaNumero3D: direitaNumero3D, presetCamera3D: presetCamera3D,
+  legendaGenericaCena: legendaGenericaCena, alvoJogador2D: alvoJogador2D,
+  iniciarWebGL3D: iniciarWebGL3D, iniciarAnimacao2D: iniciarAnimacao2D,
+  atualizarTransmissaoDom: atualizarTransmissaoDom,
   camera3D: camera3D, criarEstado3D: criarEstado3D, modo3DAtivo: modo3DAtivo,
   modoCenaAtivo: modoCenaAtivo, liberarWebGL3D: liberarWebGL3D,
   MUDANCAS: MUDANCAS };
