@@ -18460,7 +18460,7 @@ function toast(msg) {
    Tela em Opcoes -> Diagnostico (Copiar/Limpar), sem envio automatico.
    Regra p/ catch novo: vazio so p/ cosmetico/audio/feature-detect;
    quem muda estado, persiste, sincroniza ou degrada regra registra. */
-var VERSAO_DIAG = '8.7'; /* acompanhar a versao do Sobre */
+var VERSAO_DIAG = '8.8'; /* acompanhar a versao do Sobre */
 var DIAG_KEY = 'tb3-diagnostico-v1', DIAG_MAX = 50, DIAG_MAX_CHARS = 30000;
 var _diag = { lista: null, timer: null };
 function diagLimparTexto(txt) {
@@ -24927,7 +24927,7 @@ TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   var clubesBrasil = clubesBrasilDados().length; /* v7.6 UX5-5 contagem calculada */
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 8.7</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 8.8</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     (ehWeb()
       ? 'Na web, você joga logado com seu e-mail e a carreira fica ' +
@@ -24936,6 +24936,8 @@ TELAS.sobre = function () {
         'na nuvem e a mesma carreira continua no navegador e no APK. ') +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v8.8 — transmissão que parece futebol:</b> ' +
+    'a jogada agora tem dono, intenção e construção: passes com receptor se apresentando, virada só com desarme/interceptação/erro encenados, e o lance da legenda é o lance que a cena executa, com o autor recebendo a bola antes do chute.</p>' +
     '<p class="muted"><b>v8.7 — transmissão 3D de verdade:</b> ' +
     'a partida virou transmissão de TV: estádio com torcida, placas e telão, ' +
     'jogadores proporcionais com número nas costas e uniforme do clube, ' +
@@ -28172,6 +28174,9 @@ function criarCena2D(p, clubesInfo) {
     encenados: {}, legenda: 'A bola vai rolar…', legendaSelo: '🎥',
     destaqueId: null, cartao: null,
     tempo: 0, ultimoEventoId: 0, posseDesde: 0, passesNaPosse: 0,
+    jogada: null, passePendente: null, receptorId: null,
+    metricas: { passes: 0, passesComp: 0, viradas: 0, causas: {},
+      tempoDono: 0, tempoVoo: 0, tempoSemDono: 0 }, legendaAte: 0,
     comemoracao: null, replay: null, proximoNumero: [12, 12],
     arbitro: { x: 38, y: 62 }, assistentes: [{ x: 2.5, y: 30 }, { x: 97.5, y: 70 }]
   };
@@ -28284,6 +28289,23 @@ function enfileirarEventos2D(cena, eventos) {
       }
       ev = Object.assign({}, ev); /* nao muta o evento do motor */
     }
+    /* v8.8 precursor+desfecho = UM lance (escanteio/falta/penalti
+       seguido do chute/gol da mesma origem nao volta ao canto 2x) */
+    if ((ev.tipo === 'chute' || ev.tipo === 'gol') && ev.origem &&
+        ev.origem !== 'jogada') {
+      var tipoPrec = ev.origem === 'escanteio' ? 'escanteio'
+        : ev.origem === 'falta' ? 'falta_perigosa'
+        : ev.origem === 'penalti' ? 'penalti_marcado' : null;
+      if (tipoPrec) {
+        for (var ip = cena.fila.length - 1; ip >= 0; ip--) {
+          var prec = cena.fila[ip];
+          if (prec.tipo === tipoPrec && prec.lado === ev.lado &&
+              Math.abs(num(prec.minuto) - num(ev.minuto)) <= 1) {
+            cena.fila.splice(ip, 1); break;
+          }
+        }
+      }
+    }
     cena.fila.push(ev);
     /* teto total da fila: mantem os ultimos lances; gol/penalti so
        caem se a fila inteira for de lances grandes (teto duro 12). */
@@ -28307,6 +28329,35 @@ function cena2DOcupada(cena) {
 }
 /* Ponto de ataque do lado li: casa ataca p/ cima (y baixo). */
 function yAtaque2D(li, dist) { return li === 0 ? dist : 100 - dist; }
+/* v8.8 jogada com plano: posse tem dono, intencao e corredor-alvo;
+   passe serve ao plano e receptor se apresenta antes de a bola sair. */
+function novaJogada2D(cena, lado, intencao) {
+  var tat = (cena.p.lados[lado] && cena.p.lados[lado].tatica) || {};
+  var corredor = tat.concentrar === 'laterais'
+    ? (cena.rng() < 0.5 ? 18 : 82)
+    : tat.concentrar === 'meio' ? 50 : 30 + cena.rng() * 40;
+  cena.jogada = { lado: lado, intencao: intencao || 'avancar',
+    corredor: corredor, desde: cena.tempo, passes: 0 };
+  cena.posse = lado; cena.posseDesde = cena.tempo; cena.passesNaPosse = 0;
+  return cena.jogada;
+}
+function registrarVirada2D(cena, causa, novoLado, legenda) {
+  cena.metricas.viradas++;
+  cena.metricas.causas[causa] = (cena.metricas.causas[causa] || 0) + 1;
+  novaJogada2D(cena, novoLado, causa === 'desarme' || causa === 'interceptacao'
+    ? 'contra_ataque' : 'avancar');
+  if (legenda) { cena.legenda = legenda; cena.legendaSelo = '🎥';
+    cena.legendaAte = cena.tempo + 2200; }
+}
+function donoPertoDaBola2D(cena, lado) {
+  var cands = listaCena2D(cena).filter(function (j) {
+    return j.lado === lado && !j.saindo && !j.lesionado;
+  }).sort(function (a, b) {
+    return Math.hypot(a.x - cena.bola.x, a.y - cena.bola.y) -
+      Math.hypot(b.x - cena.bola.x, b.y - cena.bola.y);
+  });
+  return cands[0] || null;
+}
 function montarRoteiro2D(cena, ev) {
   var li = (ev.lado === 0 || ev.lado === 1) ? ev.lado : cena.posse;
   var autor = ev.jogadorId ? cena.jogadores[ev.jogadorId] : null;
@@ -28320,6 +28371,7 @@ function montarRoteiro2D(cena, ev) {
   var rot = { ev: ev, t: 0, dur: 1600, bola: [], mover: {}, spawn: {},
     destaqueId: autor ? autor.id : null, cartao: null,
     legenda: legendaGenericaCena(ev, autor), legendaFinal: textoEvento(ev),
+    etapas: null, etapaIdx: 0, etapaT: 0, contatoEm: null, legendaEm: null,
     tLegenda: 0.82, posseDepois: li, chutePos: null, golPos: null };
   function pontoBola(t, x, y) { rot.bola.push({ t: t, x: x, y: y }); }
   function moverPara(jog, x, y) { if (jog) rot.mover[jog.id] = [clamp(x, 2, 98), clamp(y, 2, 98)]; }
@@ -28346,13 +28398,13 @@ function montarRoteiro2D(cena, ev) {
   var bolaAtual = [cena.bola.x, cena.bola.y];
   switch (ev.tipo) {
     case 'inicio': case 'inicio_segundo_tempo':
-      rot.dur = 1100; rot.posseDepois = li; rot.tLegenda = 0.1;
+      rot.dur = 850; rot.posseDepois = li; rot.tLegenda = 0.1;
       pontoBola(0, 50, 50); pontoBola(0.55, 50, 50);
       pontoBola(1, 50 + (rng() * 16 - 8), yAtaque2D(li, 62));
       moverBloco(50, 50, true);
       break;
     case 'fim_primeiro_tempo': case 'fim':
-      rot.dur = 1000; rot.tLegenda = 0.1;
+      rot.dur = 800; rot.tLegenda = 0.1;
       pontoBola(0, bolaAtual[0], bolaAtual[1]); pontoBola(1, 50, 50);
       listaCena2D(cena).forEach(function (j) {
         moverPara(j, j.lado === 0 ? 6 : 94, 42 + (hashId2D(j.id) % 17));
@@ -28424,6 +28476,14 @@ function montarRoteiro2D(cena, ev) {
       var chuteX = origem === 'penalti' ? 50 : ladoX;
       var chuteY = yAtaque2D(li, origem === 'penalti' ? 11.5
         : origem === 'falta' ? 24 : origem === 'escanteio' ? 12 : 16 + rng() * 8);
+      /* v8.8 ponto de chute nasce do autor: ele chuta de onde a jogada
+         o colocou, nao corre 30u p/ um ponto inventado */
+      if (origem === 'jogada' && autor) {
+        chuteX = clamp(autor.x + (50 - autor.x) * 0.35, 24, 76);
+        var distGolAutor = li === 0 ? autor.y : 100 - autor.y;
+        var distChute = clamp(distGolAutor - 6 - rng() * 5, 13, 30);
+        chuteY = yAtaque2D(li, distChute);
+      }
       rot.dur = ev.tipo === 'gol' ? 2600 : origem === 'penalti' ? 2000 : 2100;
       rot.chutePos = [chuteX, chuteY];
       /* pe de apoio planta a ~0,4 unidade da bola */
@@ -28488,7 +28548,7 @@ function montarRoteiro2D(cena, ev) {
       break;
     }
     case 'cartao_amarelo': case 'cartao_vermelho':
-      rot.dur = ev.tipo === 'cartao_vermelho' ? 2100 : 1500;
+      rot.dur = ev.tipo === 'cartao_vermelho' ? 1500 : 1050;
       rot.cartao = ev.tipo === 'cartao_vermelho' ? 'vermelho' : 'amarelo';
       rot.tLegenda = 0.55;
       pontoBola(0, bolaAtual[0], bolaAtual[1]);
@@ -28498,14 +28558,14 @@ function montarRoteiro2D(cena, ev) {
       if (autor) moverBloco(autor.x, autor.y, false);
       break;
     case 'lesao':
-      rot.dur = 1900; rot.tLegenda = 0.3;
+      rot.dur = 1250; rot.tLegenda = 0.3;
       pontoBola(0, bolaAtual[0], bolaAtual[1]);
       if (autor) { pontoBola(0.4, autor.x, autor.y); pontoBola(1, autor.x, autor.y);
         moverBloco(autor.x, autor.y, false); }
       break;
     case 'substituicao': {
       var subs = ev._subs || [{ sai: ev.jogadorId, entra: ev.jogador2Id }];
-      rot.dur = 1900 + (subs.length - 1) * 450;
+      rot.dur = 1350 + (subs.length - 1) * 350;
       rot.tLegenda = 0.25;
       subs.forEach(function (par, i) {
         var sai = cena.jogadores[par.sai], entra = cena.jogadores[par.entra];
@@ -28525,6 +28585,101 @@ function montarRoteiro2D(cena, ev) {
       pontoBola(0, bolaAtual[0], bolaAtual[1]); pontoBola(1, bolaAtual[0], bolaAtual[1]);
   }
   rot.bola.sort(function (a, b) { return a.t - b.t; });
+  /* v8.8 etapas com dono: a bola so sai do pe de alguem e chega em
+     alguem; autor recebe/conduz ANTES do contato, desfecho no tempo
+     da legenda final. Nada de bola interpolando sozinha. */
+  (function montarEtapas() {
+    function durVoo(de, para, vel, min, max) {
+      return clamp(Math.hypot(para[0] - de[0], para[1] - de[1]) / vel * 1000, min, max);
+    }
+    function passePara(jog, de) {
+      if (!jog) return null;
+      return { tipo: 'passe', paraId: jog.id,
+        dur: durVoo(de, [jog.x, jog.y], 19, 480, 1500) };
+    }
+    var etapas = null;
+    if ((ev.tipo === 'chute' || ev.tipo === 'gol') && autor && rot.chutePos) {
+      etapas = [];
+      var destino = rot.golPos || [50, yAtaque2D(li, 1.5)];
+      var rebote = rot.bola.length ? rot.bola[rot.bola.length - 1] : null;
+      if (ev.origem === 'escanteio') {
+        var canto = [rot.chutePos[0] < 50 ? 3 : 97, yAtaque2D(li, 3)];
+        var cobrador = listaCena2D(cena).filter(function (j) {
+          return j.lado === li && !j.gk && j.id !== autor.id && !j.saindo;
+        }).sort(function (a, b) {
+          return Math.hypot(a.x - canto[0], a.y - canto[1]) -
+            Math.hypot(b.x - canto[0], b.y - canto[1]);
+        })[0];
+        if (cobrador) { moverPara(cobrador, canto[0], canto[1]);
+          etapas.push(passePara(cobrador, bolaAtual));
+          etapas.push({ tipo: 'espera', dur: 320 }); }
+        etapas.push({ tipo: 'cruzamento', paraId: autor.id, para: rot.chutePos,
+          dur: durVoo(canto, rot.chutePos, 24, 520, 900), altura: 2.3 });
+        etapas.push({ tipo: 'conduz', jogId: autor.id, para: rot.chutePos, dur: 240 });
+      } else if (ev.origem === 'falta' || ev.origem === 'penalti') {
+        etapas.push(passePara(autor, bolaAtual));
+        etapas.push({ tipo: 'conduz', jogId: autor.id, para: rot.chutePos, dur: 420 });
+        etapas.push({ tipo: 'espera', dur: ev.origem === 'penalti' ? 650 : 420 });
+      } else if (parceiro && parceiro.lado === li && !parceiro.gk &&
+          parceiro.id !== autor.id) {
+        moverPara(parceiro, rot.chutePos[0] + (parceiro.x < 50 ? -7 : 7),
+          rot.chutePos[1] + (li === 0 ? 9 : -9));
+        etapas.push(passePara(parceiro, bolaAtual));
+        etapas.push({ tipo: 'conduz', jogId: parceiro.id,
+          para: [parceiro.x, parceiro.y], dur: 300 });
+        etapas.push({ tipo: 'passe', paraId: autor.id,
+          dur: durVoo([parceiro.x, parceiro.y], rot.chutePos, 19, 480, 1300) });
+        etapas.push({ tipo: 'conduz', jogId: autor.id, para: rot.chutePos, dur: 320 });
+      } else {
+        etapas.push(passePara(autor, bolaAtual));
+        etapas.push({ tipo: 'conduz', jogId: autor.id, para: rot.chutePos, dur: 380 });
+      }
+      etapas.push({ tipo: 'voo', para: destino, desfecho: true,
+        dur: durVoo(rot.chutePos, destino, 24, 430, 780),
+        altura: ev.tipo === 'gol' ? 1.35 : 1.0 });
+      if (rebote && (ev.resultado === 'defesa' || ev.resultado === 'trave' ||
+          ev.resultado === 'bloqueado'))
+        etapas.push({ tipo: 'voo', para: [rebote.x, rebote.y],
+          dur: durVoo(destino, [rebote.x, rebote.y], 24, 320, 700), altura: 0.7 });
+      etapas.push({ tipo: 'espera', dur: ev.tipo === 'gol' ? 850 : 420 });
+    } else if (ev.tipo === 'escanteio' && autor) {
+      var cantoE = [ladoX < 50 ? 3 : 97, yAtaque2D(li, 3)];
+      /* autor do evento pode ser quem sobe; cobrador e o mais perto do canto */
+      moverPara(autor, cantoE[0], cantoE[1]);
+      etapas = [passePara(autor, bolaAtual), { tipo: 'espera', dur: 300 },
+        { tipo: 'voo', para: [ladoX, yAtaque2D(li, 12)], desfecho: true,
+          dur: 620, altura: 2.3 }];
+      if (ev.resultado === 'afastado')
+        etapas.push({ tipo: 'voo', para: [50, yAtaque2D(li, 34)], dur: 520, altura: 1.2 });
+      etapas.push({ tipo: 'espera', dur: 380 });
+      rot.chutePos = [ladoX, yAtaque2D(li, 12)];
+    } else if (ev.tipo === 'falta_perigosa' && autor) {
+      etapas = [passePara(autor, bolaAtual),
+        { tipo: 'conduz', jogId: autor.id, para: [ladoX, yAtaque2D(li, 24)], dur: 380 },
+        { tipo: 'espera', dur: 420 },
+        { tipo: 'voo', para: [ladoX, yAtaque2D(li, 11)], desfecho: true,
+          dur: 560, altura: 1.9 }];
+      if (ev.resultado === 'afastada')
+        etapas.push({ tipo: 'voo', para: [50, yAtaque2D(li, 36)], dur: 520, altura: 1.0 });
+      etapas.push({ tipo: 'espera', dur: 380 });
+      rot.chutePos = [ladoX, yAtaque2D(li, 24)];
+    } else if (ev.tipo === 'penalti_marcado' && autor) {
+      etapas = [passePara(autor, bolaAtual),
+        { tipo: 'conduz', jogId: autor.id, para: [50, yAtaque2D(li, 16)], dur: 420 },
+        { tipo: 'espera', dur: 800, desfecho: true }];
+      rot.chutePos = [50, yAtaque2D(li, 11.5)];
+    }
+    if (etapas) {
+      rot.etapas = etapas.filter(Boolean);
+      rot.dur = rot.etapas.reduce(function (a, e) { return a + e.dur; }, 0);
+      var acc = 0;
+      rot.etapas.forEach(function (e) {
+        if (e.desfecho && rot.contatoEm == null) rot.contatoEm = acc;
+        acc += e.dur;
+      });
+      if (rot.contatoEm == null) rot.contatoEm = rot.dur * 0.7;
+    }
+  })();
   return rot;
 }
 /* Legenda generica (sem spoiler) ate o desfecho do lance. */
@@ -28580,10 +28735,21 @@ function alvoJogador2D(cena, j) {
   }
   var comBola = cena.posse === j.lado;
   var dono = cena.bola.donoId ? cena.jogadores[cena.bola.donoId] : null;
-  if (dono && dono.id === j.id) { /* conducao: avanca p/ o espaco */
-    var alvoY = j.y + dirAtaque * 14;
-    var alvoX = j.x + (50 - j.x) * 0.12 + Math.sin(cena.tempo / 900 + hashId2D(j.id) % 7) * 4;
+  if (dono && dono.id === j.id) { /* conducao com intencao (v8.8) */
+    var jog = cena.jogada || {};
+    var corredor = jog.corredor != null ? jog.corredor : 50;
+    var progresso = j.lado === 0 ? 100 - j.y : j.y;
+    var alvoProg = jog.intencao === 'segurar' ? Math.min(progresso + 4, 62)
+      : jog.intencao === 'circular' ? Math.min(progresso + 8, 68)
+      : Math.min(progresso + 20, 86);
+    var alvoY = j.lado === 0 ? 100 - alvoProg : alvoProg;
+    var alvoX = j.x + (corredor - j.x) * 0.45;
     return [clamp(alvoX, 6, 94), clamp(alvoY, 6, 94)];
+  }
+  if (cena.receptorId === j.id && dono) { /* receptor se apresenta */
+    var dirR = j.lado === 0 ? -1 : 1;
+    return [clamp(j.x + (dono.x - j.x) * 0.10, 4, 96),
+      clamp(j.y + dirR * 3.5, 4, 96)];
   }
   /* pressao: 2 defensores mais proximos atacam o dono quando a bola
      entra no terco defensivo ou o dono esta de costas/perto da linha */
@@ -28625,94 +28791,128 @@ function alvoJogador2D(cena, j) {
 }
 function avancarPosse2D(cena, dt) {
   var bola = cena.bola;
+  if (!cena.jogada || cena.jogada.lado !== cena.posse)
+    novaJogada2D(cena, cena.posse, 'avancar');
   if (bola.voo) {
     bola.voo.t += dt;
     var fBruto = clamp(bola.voo.t / bola.voo.dur, 0, 1);
-    var f = fBruto * fBruto * (3 - 2 * fBruto);
+    var f = 1 - Math.pow(1 - fBruto, 2); /* sai rapido, chega suave */
     var destino = cena.jogadores[bola.voo.paraId];
     var dx = destino ? destino.x : bola.voo.x, dy = destino ? destino.y : bola.voo.y;
     bola.x = bola.voo.deX + (dx - bola.voo.deX) * f;
     bola.y = bola.voo.deY + (dy - bola.voo.deY) * f;
+    cena.bolaAlturaExtra = Math.sin(fBruto * Math.PI) *
+      clamp(Math.hypot(dx - bola.voo.deX, dy - bola.voo.deY) * 0.035, 0.12, 0.9);
     if (fBruto >= 1) {
+      var eraVirada = destino && destino.lado !== cena.posse;
       bola.donoId = bola.voo.paraId; bola.voo = null;
-      /* v8.7 posse respira: 1,4-2,6s por toque (posse total 8-14s) */
-      cena.relogioPasse = 1400 + cena.rng() * 1200;
+      cena.bolaAlturaExtra = 0; cena.receptorId = null;
+      cena.metricas.passes++;
+      if (!eraVirada) cena.metricas.passesComp++;
       cena.passesNaPosse = (cena.passesNaPosse || 0) + 1;
+      if (cena.jogada) cena.jogada.passes++;
+      /* dominio + leitura: 0,9-1,7s por toque, sem pingue-pongue */
+      cena.relogioPasse = 900 + cena.rng() * 800;
     }
     return;
   }
   var dono = bola.donoId ? cena.jogadores[bola.donoId] : null;
   if (!dono || dono.saindo || dono.lesionado) {
-    var novo = escolherDonoInicial2D(cena);
+    var novo = donoPertoDaBola2D(cena, cena.posse);
     if (novo) { bola.donoId = novo.id; dono = novo; } else return;
   }
   var dir = dono.lado === 0 ? -1 : 1;
-  var fPe = 1 - Math.exp(-dt / 90);
-  bola.x += (dono.x + Math.sin(cena.tempo / 700) * 0.3 - bola.x) * fPe;
+  var fPe = 1 - Math.exp(-dt / 70);
+  bola.x += (dono.x - bola.x) * fPe;
   bola.y += (dono.y + dir * 0.55 - bola.y) * fPe; /* bola no pe */
+  /* passe decidido 450ms antes: receptor se apresenta, gesto sabe
+     a direcao, linha de passe implicita (anel no receptor) */
+  if (cena.passePendente) {
+    cena.passePendente.em -= dt;
+    if (cena.passePendente.em > 0) return;
+    var pend = cena.passePendente; cena.passePendente = null;
+    var recP = cena.jogadores[pend.paraId];
+    if (recP && !recP.saindo) {
+      cena.receptorId = recP.id;
+      bola.voo = { deX: bola.x, deY: bola.y, paraId: recP.id,
+        x: recP.x, y: recP.y, t: 0,
+        dur: clamp(Math.hypot(recP.x - bola.x, recP.y - bola.y) / 19 * 1000, 420, 1100) };
+      bola.donoId = null;
+    }
+    return;
+  }
   cena.relogioPasse -= dt;
   if (cena.relogioPasse > 0) return;
   var statsPosse = (cena.p.stats && cena.p.stats.posse) || [50, 50];
   var alvoPosse = clamp(num(statsPosse[cena.posse], 50), 25, 75);
   var durPosse = cena.tempo - (cena.posseDesde || 0);
-  var pPerder = clamp(0.30 - (alvoPosse - 50) * 0.008, 0.10, 0.48);
-  /* troca de posse so depois de posse construida (8-14s) */
-  if (durPosse < 7000) pPerder *= 0.18;
-  else if (durPosse < 11000) pPerder *= 0.75;
-  else pPerder = Math.min(0.75, pPerder * 1.9);
+  var progresso = dono.lado === 0 ? 100 - dono.y : dono.y;
   var tat = (cena.p.lados[cena.posse] && cena.p.lados[cena.posse].tatica) || {};
-  if (cena.rng() < pPerder) {
-    cena.posse = 1 - cena.posse;
-    cena.posseDesde = cena.tempo; cena.passesNaPosse = 0;
-    var roubador = listaCena2D(cena).filter(function (j) {
-      return j.lado === cena.posse && !j.gk && !j.saindo && !j.lesionado;
-    }).sort(function (a, b) {
-      return Math.hypot(a.x - bola.x, a.y - bola.y) -
-        Math.hypot(b.x - bola.x, b.y - bola.y);
-    })[0];
-    if (roubador) {
-      bola.voo = { deX: bola.x, deY: bola.y, paraId: roubador.id,
-        x: roubador.x, y: roubador.y, t: 0, dur: 340 };
-      bola.donoId = null;
-    }
+  /* virada so com causa encenada, depois de posse construida */
+  var pPerder = clamp(0.26 - (alvoPosse - 50) * 0.008, 0.08, 0.42);
+  if (durPosse < 6000 || cena.passesNaPosse < 3) pPerder *= 0.15;
+  else if (durPosse > 13000) pPerder = Math.min(0.7, pPerder * 1.8);
+  var adversarios = listaCena2D(cena).filter(function (j) {
+    return j.lado !== cena.posse && !j.gk && !j.saindo && !j.lesionado;
+  }).sort(function (a, b) {
+    return Math.hypot(a.x - dono.x, a.y - dono.y) -
+      Math.hypot(b.x - dono.x, b.y - dono.y);
+  });
+  if (cena.rng() < pPerder && adversarios.length) {
+    var roubador = adversarios[0];
+    var distRoub = Math.hypot(roubador.x - dono.x, roubador.y - dono.y);
+    var causa = distRoub < 7 ? 'desarme'
+      : cena.rng() < 0.6 ? 'interceptacao' : 'erro';
+    registrarVirada2D(cena, causa, 1 - cena.posse,
+      causa === 'desarme' ? 'Roubada de bola! ' + roubador.nome + ' desarma e sai jogando…'
+      : causa === 'interceptacao' ? 'Interceptação de ' + roubador.nome + '! A bola muda de lado…'
+      : 'Erro na saída! ' + roubador.nome + ' fica com ela…');
+    cena.destaqueId = roubador.id; cena.receptorId = roubador.id;
+    bola.voo = { deX: bola.x, deY: bola.y, paraId: roubador.id,
+      x: roubador.x, y: roubador.y, t: 0,
+      dur: clamp(distRoub / 20 * 1000, 280, 650) };
+    bola.donoId = null;
     return;
   }
   var cands = listaCena2D(cena).filter(function (j) {
     return j.lado === cena.posse && j.id !== dono.id && !j.saindo && !j.lesionado;
   });
   if (!cands.length) return;
-  var adversarios = listaCena2D(cena).filter(function (j) {
-    return j.lado !== cena.posse && !j.gk && !j.saindo;
-  });
+  var jogada = cena.jogada || {};
   var pesos = cands.map(function (j) {
     var avanco = (j.y - dono.y) * (dono.lado === 0 ? -1 : 1);
     var dist = Math.hypot(j.x - dono.x, j.y - dono.y);
-    var peso = 1 + Math.max(0, avanco) * 0.16 - Math.max(0, dist - 34) * 0.035;
-    if (dist < 7) peso *= 0.55; /* nao toca colado */
-    if (j.gk) peso *= durPosse > 9000 ? 0.35 : 0.08; /* recua p/ recomecar */
-    if (tat.concentrar === 'laterais' && Math.abs(j.ancora[0] - 50) > 26) peso *= 1.7;
-    if (tat.concentrar !== 'laterais' && Math.abs(j.ancora[0] - 50) < 20) peso *= 1.3;
-    if (tat.estilo === 'contra_ataque') peso *= 1 + Math.max(0, avanco) * 0.12;
-    /* linha de passe livre vale mais; receptor marcado vale menos */
+    /* passe curto/medio que serve ao plano; nada de balao p/ tras */
+    var peso = 1.2;
+    if (dist >= 8 && dist <= 20) peso *= 2.4;
+    else if (dist > 20 && dist <= 30) peso *= 1.1;
+    else if (dist > 34) peso *= 0.25;
+    if (dist < 6) peso *= 0.4;
+    if (avanco > 2) peso *= 1 + Math.min(avanco, 18) * 0.09;
+    if (avanco < -6) peso *= jogada.intencao === 'circular' ? 0.8 : 0.32;
+    if (j.gk) peso *= progresso < 32 && cena.passesNaPosse > 4 ? 0.5 : 0.04;
+    if (jogada.corredor != null)
+      peso *= 1 + Math.max(0, 1 - Math.abs(j.x - jogada.corredor) / 45) * 0.9;
+    if (tat.concentrar === 'laterais' && Math.abs(j.ancora[0] - 50) > 26) peso *= 1.6;
+    if (tat.concentrar === 'meio' && Math.abs(j.ancora[0] - 50) < 20) peso *= 1.5;
+    if (tat.estilo === 'contra_ataque' || jogada.intencao === 'contra_ataque')
+      peso *= 1 + Math.max(0, avanco) * 0.14;
     var marcado = adversarios.some(function (a) {
       return Math.hypot(a.x - j.x, a.y - j.y) < 5.5;
     });
-    if (marcado) peso *= 0.45;
+    if (marcado) peso *= 0.4;
     var meioX = (dono.x + j.x) / 2, meioY = (dono.y + j.y) / 2;
     if (adversarios.some(function (a) {
       return Math.hypot(a.x - meioX, a.y - meioY) < 4;
-    })) peso *= 0.5;
-    /* virada de jogo ocasional */
-    if (Math.abs(j.x - dono.x) > 42 && cena.rng() < 0.3) peso *= 1.8;
-    return Math.max(0.05, peso);
+    })) peso *= 0.45;
+    return Math.max(0.03, peso);
   });
   var soma = pesos.reduce(function (a, b) { return a + b; }, 0);
   var r = cena.rng() * soma, escolhido = cands[0];
   for (var i = 0; i < cands.length; i++) { r -= pesos[i]; if (r <= 0) { escolhido = cands[i]; break; } }
-  bola.voo = { deX: bola.x, deY: bola.y, paraId: escolhido.id,
-    x: escolhido.x, y: escolhido.y, t: 0,
-    dur: clamp(300 + Math.hypot(escolhido.x - bola.x, escolhido.y - bola.y) * 10, 320, 760) };
-  bola.donoId = null;
+  cena.receptorId = escolhido.id;
+  cena.passePendente = { paraId: escolhido.id, em: 450 };
+  cena.relogioPasse = 450;
 }
 /* Avanca a cena dtMs reais. velocidade escala roteiro e posse.
    opcoes.replay: replay curto do gol (1x/2x, teto proprio). */
@@ -28743,12 +28943,13 @@ function avancarCena2D(cena, dtMs, opcoes) {
     }
     moverJogadoresCena(cena, dt, opcoes, null);
     atualizarArbitrosCena(cena, dt);
+    cena._bolaAnt = [cena.bola.x, cena.bola.y];
     return true;
   }
   if (!cena.roteiro && cena.fila.length) {
     cena.roteiro = montarRoteiro2D(cena, cena.fila.shift());
     cena.legenda = cena.roteiro.legenda;
-    cena.legendaSelo = metaEvento(cena.roteiro.ev.tipo).icone;
+    cena.legendaSelo = '🎥'; /* selo so no desfecho (sem spoiler) */
     cena.destaqueId = cena.roteiro.destaqueId;
     cena.cartao = cena.roteiro.cartao;
     cena.bola.voo = null; cena.bola.donoId = null;
@@ -28757,9 +28958,97 @@ function avancarCena2D(cena, dtMs, opcoes) {
   if (rot) {
     rot.t += dt;
     var t01 = clamp(rot.t / rot.dur, 0, 1);
-    if (t01 >= rot.tLegenda && cena.legenda !== rot.legendaFinal)
+    /* v8.8 etapas com dono substituem keyframes livres da bola */
+    if (rot.etapas && rot.etapas.length) {
+      var etapa = rot.etapas[rot.etapaIdx];
+      if (etapa) {
+        if (etapa.de == null) {
+          etapa.de = [cena.bola.x, cena.bola.y];
+          if (etapa.desfecho) rot.legendaEm = cena.tempo + 130;
+          if (etapa.tipo === 'passe' || etapa.tipo === 'cruzamento')
+            cena.receptorId = etapa.paraId;
+        }
+        rot.etapaT += dt;
+        var fe = clamp(rot.etapaT / etapa.dur, 0, 1);
+        var feEase = 1 - Math.pow(1 - fe, 2); /* sai rapido, chega suave */
+        if (etapa.tipo === 'passe' || etapa.tipo === 'cruzamento') {
+          var rec = cena.jogadores[etapa.paraId];
+          var alvoP = etapa.tipo === 'cruzamento' && etapa.para ? etapa.para
+            : rec ? [rec.x, rec.y] : etapa.de;
+          cena.bola.donoId = null;
+          if (!cena.bola.voo || cena.bola.voo.paraId !== etapa.paraId)
+            cena.bola.voo = { deX: etapa.de[0], deY: etapa.de[1],
+              paraId: etapa.paraId, x: alvoP[0], y: alvoP[1],
+              t: rot.etapaT, dur: etapa.dur };
+          else { cena.bola.voo.x = alvoP[0]; cena.bola.voo.y = alvoP[1];
+            cena.bola.voo.t = rot.etapaT; }
+          cena.bola.x = etapa.de[0] + (alvoP[0] - etapa.de[0]) * feEase;
+          cena.bola.y = etapa.de[1] + (alvoP[1] - etapa.de[1]) * feEase;
+          cena.bolaAlturaExtra = Math.sin(fe * Math.PI) *
+            (etapa.altura || clamp(Math.hypot(alvoP[0] - etapa.de[0],
+              alvoP[1] - etapa.de[1]) * 0.04, 0.15, 1.1));
+          if (rec && fe > 0.55) cena.destaqueId = rec.id;
+        } else if (etapa.tipo === 'conduz') {
+          var cond = cena.jogadores[etapa.jogId];
+          cena.bola.voo = null; cena.bolaAlturaExtra = 0;
+          if (cond) {
+            cena.bola.donoId = cond.id; cena.destaqueId = cond.id;
+            var dirC = cond.lado === 0 ? -1 : 1;
+            var peX = cond.x, peY = cond.y + dirC * 0.55;
+            var dPe = Math.hypot(peX - cena.bola.x, peY - cena.bola.y);
+            var passoPe = Math.min(dPe, Math.max(0.35, dt / 1000 * 24));
+            if (dPe > 0.01) {
+              cena.bola.x += (peX - cena.bola.x) * passoPe / dPe;
+              cena.bola.y += (peY - cena.bola.y) * passoPe / dPe;
+            }
+          }
+        } else if (etapa.tipo === 'voo') {
+          cena.bola.donoId = null; cena.bola.voo = null;
+          cena.bola.x = etapa.de[0] + (etapa.para[0] - etapa.de[0]) * feEase;
+          cena.bola.y = etapa.de[1] + (etapa.para[1] - etapa.de[1]) * feEase;
+          cena.bolaAlturaExtra = Math.sin(fe * Math.PI) * (etapa.altura || 0.8);
+        } else { /* espera: bola com o dono atual, parada no pe */
+          cena.bolaAlturaExtra = 0;
+          var donoEsp = cena.bola.donoId ? cena.jogadores[cena.bola.donoId] : null;
+          if (donoEsp) { cena.bola.x = donoEsp.x;
+            cena.bola.y = donoEsp.y + (donoEsp.lado === 0 ? -0.55 : 0.55); }
+        }
+        /* teto fisico global da bola nas etapas (sem teleporte) */
+        if (cena._bolaAnt) {
+          var sdx = cena.bola.x - cena._bolaAnt[0];
+          var sdy = cena.bola.y - cena._bolaAnt[1];
+          var sd = Math.hypot(sdx, sdy), tetoSalto = Math.max(0.6, dt / 1000 * 34);
+          if (sd > tetoSalto && sd > 0) {
+            cena.bola.x = cena._bolaAnt[0] + sdx * tetoSalto / sd;
+            cena.bola.y = cena._bolaAnt[1] + sdy * tetoSalto / sd;
+          }
+        }
+        cena._bolaAnt = [cena.bola.x, cena.bola.y];
+        var etapaFim = fe >= 1;
+        if (etapa.tipo === 'conduz' && etapaFim && etapa.para) {
+          var cond2 = cena.jogadores[etapa.jogId];
+          /* contato so com autor no ponto: espera chegar (teto +900ms) */
+          if (cond2 && Math.hypot(cond2.x - etapa.para[0],
+              cond2.y - etapa.para[1]) > 2.4 && rot.etapaT < etapa.dur + 1900)
+            etapaFim = false;
+        }
+        if (etapaFim) {
+          if (etapa.tipo === 'passe' || etapa.tipo === 'cruzamento') {
+            cena.bola.donoId = etapa.paraId; cena.bola.voo = null;
+            cena.metricas.passes++; cena.metricas.passesComp++;
+          }
+          rot.etapaIdx++; rot.etapaT = 0; cena.receptorId = null;
+          if (rot.etapaIdx >= rot.etapas.length) rot.t = rot.dur;
+        }
+      }
+      if (rot.legendaEm != null && cena.tempo >= rot.legendaEm &&
+          cena.legenda !== rot.legendaFinal) {
+        cena.legenda = rot.legendaFinal;
+        cena.legendaSelo = metaEvento(rot.ev.tipo).icone;
+      }
+    } else if (t01 >= rot.tLegenda && cena.legenda !== rot.legendaFinal)
       cena.legenda = rot.legendaFinal; /* desfecho revelado so agora */
-    var pb = pontoRoteiro2D(rot, t01);
+    var pb = rot.etapas ? null : pontoRoteiro2D(rot, t01);
     if (pb) {
       var fBola = 1 - Math.exp(-dt / 55);
       var bx = cena.bola.x + (pb[0] - cena.bola.x) * fBola;
@@ -28790,20 +29079,40 @@ function avancarCena2D(cena, dtMs, opcoes) {
           return true;
         }
       }
-      cena.posse = rot.posseDepois;
-      cena.posseDesde = cena.tempo; cena.passesNaPosse = 0;
-      var donoNovo = escolherDonoInicial2D(cena);
+      if (rot.posseDepois !== cena.posse)
+        registrarVirada2D(cena, 'evento', rot.posseDepois, null);
+      else novaJogada2D(cena, rot.posseDepois, 'avancar');
+      cena.bolaAlturaExtra = 0;
+      var donoNovo = donoPertoDaBola2D(cena, cena.posse);
       if (donoNovo) {
-        cena.bola.voo = { deX: cena.bola.x, deY: cena.bola.y, paraId: donoNovo.id,
-          x: donoNovo.x, y: donoNovo.y, t: 0, dur: 460 };
+        var distNovo = Math.hypot(donoNovo.x - cena.bola.x,
+          donoNovo.y - cena.bola.y);
+        if (distNovo < 3.5) { cena.bola.donoId = donoNovo.id; cena.bola.voo = null; }
+        else cena.bola.voo = { deX: cena.bola.x, deY: cena.bola.y,
+          paraId: donoNovo.id, x: donoNovo.x, y: donoNovo.y, t: 0,
+          dur: clamp(distNovo / 20 * 1000, 300, 800) };
       }
-      cena.relogioPasse = 1500;
+      cena.relogioPasse = 1300;
     }
   } else {
     avancarPosse2D(cena, dt);
   }
   moverJogadoresCena(cena, dt, opcoes, rot);
   atualizarArbitrosCena(cena, dt);
+  /* teto fisico global da bola (posse, roteiro, replay): sem teleporte */
+  if (cena._bolaAnt && !cena.replay) {
+    var gdx = cena.bola.x - cena._bolaAnt[0];
+    var gdy = cena.bola.y - cena._bolaAnt[1];
+    var gd = Math.hypot(gdx, gdy), gTeto = Math.max(0.6, dt / 1000 * 34);
+    if (gd > gTeto && gd > 0) {
+      cena.bola.x = cena._bolaAnt[0] + gdx * gTeto / gd;
+      cena.bola.y = cena._bolaAnt[1] + gdy * gTeto / gd;
+    }
+  }
+  cena._bolaAnt = [cena.bola.x, cena.bola.y];
+  if (cena.bola.donoId) cena.metricas.tempoDono += dt;
+  else if (cena.bola.voo) cena.metricas.tempoVoo += dt;
+  else cena.metricas.tempoSemDono += dt;
   return !!cena.roteiro || cena.fila.length > 0 || !!cena.replay;
 }
 /* Steering: velocidade/aceleracao proprias, separacao, chegada suave.
@@ -28831,7 +29140,7 @@ function moverJogadoresCena(cena, dt, opcoes, rot) {
     else alvo = alvoJogador2D(cena, j);
     var dx = alvo[0] - j.x, dy = alvo[1] - j.y;
     var dist = Math.hypot(dx, dy);
-    var velMax = j.gk ? 3.4 : (rot ? 7.6 : (dono && dono.id === j.id ? 5.0 : 5.6));
+    var velMax = j.gk ? 3.4 : (rot ? 9.2 : (dono && dono.id === j.id ? 5.0 : 5.6));
     if (j.lesionado) velMax = 0.4;
     if (opcoes.reduzirMovimento) velMax *= 0.55;
     var velDesejada = Math.min(velMax, dist * 1.15); /* chegada suave */
@@ -29519,7 +29828,7 @@ function overlayAcao3D(cena, j, s) {
   }
   var t01 = clamp(rot.t / rot.dur, 0, 1);
   var autor = ev.jogadorId === j.id;
-  var tau = rot.t - 0.62 * rot.dur; /* contato do chute */
+  var tau = rot.t - (rot.contatoEm != null ? rot.contatoEm : 0.62 * rot.dur);
   /* chute / gol (autor) */
   if (autor && (ev.tipo === 'chute' || ev.tipo === 'gol')) {
     if (ev.origem === 'escanteio' && hash % 3 !== 0) { /* cabeceio */
@@ -29973,6 +30282,7 @@ function alturaBola3D(cena) {
       cena.bola.voo.y - cena.bola.voo.deY);
     return 0.22 + Math.sin(f * Math.PI) * clamp(dist * 0.05, 0.25, 1.6);
   }
+  if (cena.bolaAlturaExtra) return 0.22 + cena.bolaAlturaExtra;
   if (!rot) return 0.22;
   var t = clamp(rot.t / rot.dur, 0, 1), ev = rot.ev;
   if ((ev.tipo === 'chute' || ev.tipo === 'gol') && t > 0.62 && t < 0.88) {
@@ -30054,22 +30364,22 @@ function desenharDinamicoExtra3D(buf, bufT, cena, estado) {
 /* --- camera de transmissao: presets, antecipacao, zona morta --- */
 function presetCamera3D(cena, reduzir) {
   if (reduzir) return { nome: 'aberta', dist: 78 };
-  if (cena.replay) return { nome: 'replay', dist: 28 };
+  if (cena.replay) return { nome: 'replay', dist: 24 };
   if (cena.comemoracao && cena.tempo < cena.comemoracao.ate)
-    return { nome: 'comemoracao', dist: 24 };
+    return { nome: 'comemoracao', dist: 20 };
   var rot = cena.roteiro;
   if (rot) {
     if (rot.ev.tipo === 'penalti_marcado' ||
         (rot.ev.tipo === 'chute' && rot.ev.origem === 'penalti'))
-      return { nome: 'penalti', dist: 26 };
+      return { nome: 'penalti', dist: 22 };
     if (rot.ev.tipo === 'chute' || rot.ev.tipo === 'gol')
-      return { nome: 'chute', dist: 30 };
+      return { nome: 'chute', dist: 25 };
     if (rot.ev.tipo === 'escanteio' || rot.ev.tipo === 'falta_perigosa')
-      return { nome: 'ataque', dist: 36 };
+      return { nome: 'ataque', dist: 30 };
   }
   var bolaM = mundo3D(cena.bola.x, cena.bola.y);
-  if (Math.abs(bolaM[0]) > 30) return { nome: 'ataque', dist: 38 };
-  return { nome: 'corrido', dist: 46 };
+  if (Math.abs(bolaM[0]) > 30) return { nome: 'ataque', dist: 32 };
+  return { nome: 'corrido', dist: 37 };
 }
 function camera3D(cena, estado, dtMs, reduzirMovimento) {
   var bola = mundo3D(cena.bola.x, cena.bola.y);
@@ -30085,11 +30395,21 @@ function camera3D(cena, estado, dtMs, reduzirMovimento) {
   }
   estado.bolaAnterior = bola.slice();
   var foco = bola;
+  /* foco na jogada: bola + dono/receptor/autor ponderados */
+  var focoJog = cena.receptorId ? cena.jogadores[cena.receptorId]
+    : cena.bola.donoId ? cena.jogadores[cena.bola.donoId]
+    : cena.destaqueId ? cena.jogadores[cena.destaqueId] : null;
+  if (focoJog && preset.nome !== 'comemoracao') {
+    var fj = mundo3D(focoJog.x, focoJog.y);
+    foco = [bola[0] * 0.62 + fj[0] * 0.38, bola[1] * 0.62 + fj[1] * 0.38];
+  }
   if (preset.nome === 'comemoracao' && cena.comemoracao) {
     var autor = cena.jogadores[cena.comemoracao.autorId];
     if (autor) foco = mundo3D(autor.x, autor.y);
   }
-  var leadAtaque = cena.posse === 0 ? 3.2 : -3.2;
+  var ladoLead = cena.roteiro && cena.roteiro.ev.lado != null
+    ? cena.roteiro.ev.lado : cena.posse;
+  var leadAtaque = ladoLead === 0 ? 3.2 : -3.2;
   var alvoX = reduzirMovimento ? 0
     : clamp(foco[0] + velBola[0] * 0.35 + (preset.nome === 'corrido' ||
         preset.nome === 'ataque' ? leadAtaque : 0), -46, 46);
@@ -30396,12 +30716,16 @@ function atualizarTransmissaoDom(cena) {
   if (refs.lowerSelo && refs.lowerSelo.textContent !== (cena.legendaSelo || '🎥'))
     refs.lowerSelo.textContent = cena.legendaSelo || '🎥';
   if (refs.miniFeed) {
+    if (cena.roteiro || cena.replay) { /* sem spoiler do lance em cena */
+      if (refs.miniFeed.textContent !== '') refs.miniFeed.textContent = '';
+    } else {
     var evs = (UI.partida.eventos || []).slice(-2);
     var textoMini = evs.map(function (ev) {
       return minutoEvento(ev) + ' ' + textoEvento(ev);
     }).join('  ·  ');
     if (refs.miniFeed.textContent !== textoMini)
       refs.miniFeed.textContent = textoMini;
+    }
   }
   var estado = UI._estado3D;
   if (refs.plaquinha) {
@@ -30500,14 +30824,13 @@ function tickPartida() {
   if (UI.partidaPausada) return;
   /* v8.4: lance importante encenando segura o relógio (gol/pênalti
      respiram); no só-importantes, qualquer roteiro segura. */
-  if (modoCenaAtivo() && UI.cena2D && UI.cena2D.replay) return; /* v8.7 replay curto */
-  if (modoCenaAtivo() && UI.cena2D && UI.cena2D.roteiro) {
-    var tipoRot = UI.cena2D.roteiro.ev.tipo;
-    if (prefsPartida2D().soImportantes || tipoRot === 'gol' ||
-        tipoRot === 'penalti_marcado' || tipoRot === 'cartao_vermelho' ||
-        (tipoRot === 'chute' && UI.cena2D.roteiro.ev.origem === 'penalti'))
-      return;
-  }
+  /* v8.8 cena manda durante o lance: relogio segura em TODO lance
+     encenado/fila, senao a legenda atrasa ~9s atras do feed. Teto
+     de seguranca p/ nunca congelar a partida. */
+  if (modoCenaAtivo() && cena2DOcupada(UI.cena2D)) {
+    if (!ctx._esperaCenaDesde) ctx._esperaCenaDesde = Date.now();
+    if (Date.now() - ctx._esperaCenaDesde < 9000) return;
+  } else ctx._esperaCenaDesde = 0;
   try { if (p.tick) p.tick(); }
   catch (e) { toast('A partida foi encerrada por um erro interno.'); finalizarPartida(); return; }
   atualizarPartidaDom();
