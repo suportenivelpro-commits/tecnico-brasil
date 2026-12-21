@@ -5684,6 +5684,7 @@ table.fin td:first-child{text-align:left;font-weight:400}
       mercado: mercadoVazio(), leilaoAtivo: null, seqLeilao: 1,
       funcionariosMercado: null, noticias: [], noticiasExcluidasChaves: [],
       agencia: null, /* v6.0 modo Agente (garantirAgencia) */
+      dono: null, /* v9.3 modo Dono/SAF (garantirDono) */
       seqFuncionario: 1, seqNoticia: 1, avisoV52: true,
       preferencias: { velocidade: 1 }, elencosReais: true, avisoV41: true,
       seed: opts.seed == null ? 'tb3-' + Date.now() : opts.seed,
@@ -5716,6 +5717,7 @@ table.fin td:first-child{text-align:left;font-weight:400}
       var primeiro = D.CLUBES.filter(function (c) { return c.divisao === 1; })[0] || D.CLUBES[0];
       estado.tecnico.clubeId = primeiro.id;
     }
+    estado.dono = donoVazio(); /* v9.3 round-trip estavel */
     estado.agencia = agenciaVazia();
     estado.agencia.soAgente = soAgente;
     estado.agencia.criadaEmISO = estado.dataISO;
@@ -8517,6 +8519,80 @@ table.fin td:first-child{text-align:left;font-weight:400}
   function montarCalendario(estado) {
     drenarGen(montarCalendarioGen(estado, null, 0));
   }
+  /* v9.3: jogo (qualquer competicao) de um clube numa data.
+     Devolve {tipo, texto} ou null. Jogo ja jogado na data tambem
+     conta: ninguem joga duas vezes no mesmo dia. */
+  function conflitoJogoNaData(estado, clubeId, dataISO) {
+    var achado = null;
+    (estado.competicoes || []).forEach(function (comp) {
+      if (achado) return;
+      (comp.rodadas || []).forEach(function (rodada) {
+        (rodada || []).forEach(function (j) {
+          if (achado || !j || j.dataISO !== dataISO) return;
+          if (j.casa !== clubeId && j.fora !== clubeId) return;
+          var outroId = j.casa === clubeId ? j.fora : j.casa;
+          var outro = outroId && estado.clubes[outroId];
+          achado = { tipo: comp.tipo, competicao: comp.nome,
+            texto: (comp.tipo === 'amistoso' ? 'amistoso' : comp.nome) +
+              (outro ? ' contra o ' + outro.nome : '') };
+        });
+      });
+    });
+    return achado;
+  }
+  /* v9.3: save antigo pode ter amistosos duplicados (mesma data e
+     mesmos clubes, ou mesmo clube com 2+ amistosos no dia). Na carga
+     mantem o primeiro de cada clube/dia e remove as copias, sem
+     tocar em jogo oficial nem em amistoso ja jogado que seja o
+     unico do dia. Devolve quantos sairam. */
+  function deduplicarAmistosos(estado) {
+    var removidos = 0;
+    var ocupado = {}; /* clubeId|data -> 1 (oficial ou amistoso mantido) */
+    (estado.competicoes || []).forEach(function (comp) {
+      if (comp.tipo === 'amistoso') return;
+      (comp.rodadas || []).forEach(function (rodada) {
+        (rodada || []).forEach(function (j) {
+          if (!j || !j.dataISO) return;
+          if (j.casa) ocupado[j.casa + '|' + j.dataISO] = 1;
+          if (j.fora) ocupado[j.fora + '|' + j.dataISO] = 1;
+        });
+      });
+    });
+    (estado.competicoes || []).forEach(function (comp) {
+      if (comp.tipo !== 'amistoso') return;
+      comp.rodadas = (comp.rodadas || []).map(function (rodada) {
+        return (rodada || []).filter(function (j) {
+          if (!j || !j.dataISO || !j.casa || !j.fora) return false;
+          if (ocupado[j.casa + '|' + j.dataISO] || ocupado[j.fora + '|' + j.dataISO]) {
+            removidos++; return false;
+          }
+          ocupado[j.casa + '|' + j.dataISO] = 1;
+          ocupado[j.fora + '|' + j.dataISO] = 1;
+          return true;
+        });
+      }).filter(function (rodada) { return rodada.length; });
+      comp.rodadas.sort(function (a, b) {
+        return a[0].dataISO < b[0].dataISO ? -1 : a[0].dataISO > b[0].dataISO ? 1 : 0;
+      });
+    });
+    return removidos;
+  }
+  function cancelarAmistoso(estado, dataISO, casaId, foraId) {
+    var saiu = 0;
+    (estado.competicoes || []).forEach(function (comp) {
+      if (comp.tipo !== 'amistoso') return;
+      comp.rodadas = (comp.rodadas || []).map(function (rodada) {
+        return (rodada || []).filter(function (j) {
+          var alvo = j && !j.jogado && j.dataISO === dataISO &&
+            j.casa === casaId && j.fora === foraId;
+          if (alvo) saiu++;
+          return !alvo;
+        });
+      }).filter(function (rodada) { return rodada.length; });
+    });
+    return saiu ? { ok: true, removidos: saiu }
+      : { ok: false, erro: 'Amistoso não encontrado (ou já jogado).' };
+  }
   function marcarAmistoso(estado, adversarioId, dataISO, casa) {
     var meuId = estado.tecnico.clubeId;
     if (!meuId || !estado.clubes[adversarioId] || adversarioId === meuId) return { ok: false, erro: 'Adversário inválido' };
@@ -8532,18 +8608,20 @@ table.fin td:first-child{text-align:left;font-weight:400}
       return { ok: false, erro: 'Amistoso não pode ser marcado no passado' };
     if (dataAmistoso > iso(estado.ano, 12, 31))
       return { ok: false, erro: 'Amistoso precisa ser nesta temporada (' + estado.ano + ')' };
-    var conflitoOficial = null;
-    (estado.competicoes || []).forEach(function (comp) {
-      if (conflitoOficial || comp.tipo === 'amistoso') return;
-      (comp.rodadas || []).forEach(function (rodada) {
-        (rodada || []).forEach(function (j) {
-          if (!conflitoOficial && !j.jogado && j.dataISO === dataAmistoso &&
-              (j.casa === meuId || j.fora === meuId)) conflitoOficial = comp;
-        });
-      });
-    });
-    if (conflitoOficial)
-      return { ok: false, erro: 'Você já tem jogo oficial nesse dia (' + conflitoOficial.nome + ')' };
+    /* v9.3: NENHUM dos dois clubes pode ter jogo (oficial OU
+       amistoso) na data — antes so o oficial do usuario era checado
+       e dava p/ marcar 4 amistosos identicos no mesmo dia. */
+    var confMeu = conflitoJogoNaData(estado, meuId, dataAmistoso);
+    if (confMeu) return { ok: false, erro: confMeu.tipo === 'amistoso'
+      ? 'Você já tem um amistoso marcado nesse dia (' + confMeu.texto + '). Cancele-o ou escolha outra data.'
+      : 'Você já tem jogo oficial nesse dia (' + confMeu.texto + '). Escolha outra data.' };
+    var confAdv = conflitoJogoNaData(estado, adversarioId, dataAmistoso);
+    if (confAdv) {
+      var nomeAdv = estado.clubes[adversarioId].nome;
+      return { ok: false, erro: confAdv.tipo === 'amistoso'
+        ? 'O ' + nomeAdv + ' já tem um amistoso marcado nesse dia (' + confAdv.texto + '). Escolha outra data ou outro adversário.'
+        : 'O ' + nomeAdv + ' já tem jogo oficial nesse dia (' + confAdv.texto + '). Escolha outra data ou outro adversário.' };
+    }
     var comp = estado.competicoes.find(function (c) { return c.tipo === 'amistoso'; });
     if (!comp) comp = compNova(estado, 'amistoso', 'Amistosos', { participantes: [] });
     var jogo = jogoNovo(casa === false ? adversarioId : meuId, casa === false ? meuId : adversarioId,
@@ -9849,6 +9927,7 @@ table.fin td:first-child{text-align:left;font-weight:400}
         ctx, pesoPorMes ? pesoPorMes * 0.82 : 0);
       verificarContratosVencendo(estado, proximoMes);
       processarAgenciaMensal(estado, proximoMes); /* v6.0 comissões/manutenção */
+      processarDonoMensal(estado, proximoMes); /* v9.3 dividendos/decisões do Dono */
       if (ctx && pesoPorMes) {
         var faltaMes = pesoPorMes - (ctx.feito - feitoInicioMes);
         if (faltaMes > 0) yield ctx.avancar(faltaMes);
@@ -12590,6 +12669,36 @@ table.fin td:first-child{text-align:left;font-weight:400}
           fatorRevendaBase(estado, jogador) < 1 && valor > tetoBaseTransf)
         valor = tetoBaseTransf;
     }
+    /* v9.3 Dono: compra/venda acima do teto em clube do qual voce e
+       presidente espera sua aprovacao (decisao na aba Dono). Nao vale
+       p/ negocio que voce mesmo fez como tecnico nem p/ aprovacao. */
+    if (!opts.aprovadoDono && tipo !== 'emprestimo' && num(valor) > 0 &&
+        deClubeId !== estado.tecnico.clubeId &&
+        paraClubeId !== estado.tecnico.clubeId) {
+      var donoTetoClube = [deClubeId, paraClubeId].filter(function (id) {
+        return ehPresidente(estado, id) &&
+          num(garantirDono(estado).tetos[id]) > 0 &&
+          num(valor) > num(garantirDono(estado).tetos[id]);
+      })[0];
+      if (donoTetoClube) {
+        var jaPendente = garantirDono(estado).decisoes.some(function (x) {
+          return x.status === 'pendente' && x.tipo === 'transferencia' &&
+            x.transferencia && x.transferencia.jogadorId === jogadorId;
+        });
+        if (!jaPendente) criarDecisaoDono(estado, {
+          clubeId: donoTetoClube, tipo: 'transferencia', valor: Math.round(num(valor)),
+          titulo: 'Aprovar ' + (paraClubeId === donoTetoClube ? 'compra' : 'venda') +
+            ' de ' + jogador.nome,
+          texto: de.nome + ' -> ' + para.nome + ' por ' + fmtReais(valor) +
+            ', acima do seu teto de ' +
+            fmtReais(garantirDono(estado).tetos[donoTetoClube]) +
+            ' como presidente do ' + estado.clubes[donoTetoClube].nome + '.',
+          transferencia: { deClubeId: deClubeId, paraClubeId: paraClubeId,
+            jogadorId: jogadorId, valor: Math.round(num(valor)), tipo: tipo } });
+        return { ok: false, aguardandoAprovacaoDono: true,
+          erro: 'Negócio acima do teto do presidente: aguardando sua aprovação na aba Dono.' };
+      }
+    }
     if (tipo !== 'emprestimo' && !(valor > 0))
       return { ok: false, erro: 'Valor da compra precisa ser maior que zero' };
     if (valor < 0) return { ok: false, erro: 'Valor inválido' };
@@ -12729,6 +12838,19 @@ table.fin td:first-child{text-align:left;font-weight:400}
     /* v6.0: cliente transferido (IA×IA, leilão, oferta) rende comissão
        ao agente — com anti-exploit/conflito em registrarTransferenciaCliente. */
     var regComissao = registrarTransferenciaCliente(estado, deClubeId, paraClubeId, jogador, valor, tipo, dataISO, valorJogadorAntes);
+    /* v9.3: cliente da agencia indo p/ clube do dono gera reacao */
+    try {
+      var agDono = garantirAgencia(estado);
+      if (participacaoDono(estado, paraClubeId) > 0 &&
+          (agDono.clientes || []).some(function (c) { return c.jogadorId === jogadorId; }))
+        adicionarNoticia(estado, { tipo: 'dono',
+          titulo: 'Seu cliente ' + jogador.nome + ' agora joga no seu clube',
+          texto: 'Torcida e imprensa do ' + para.nome + ' comentam a chegada de ' +
+            jogador.nome + ', cliente da sua agência, ao clube do qual você é ' +
+            (ehPresidente(estado, paraClubeId) ? 'presidente' : 'acionista') + '.',
+          chave: 'dono-cliente-transf|' + jogadorId + '|' + dataISO,
+          acao: { tela: 'dono', clubeId: paraClubeId } });
+    } catch (eDono) { diagNucleo('dono-cliente-transf', eDono); }
     return { ok: true, jogador: jogador, valor: valor, tipo: tipo, luvas: luvasCompra, comissaoAgente: regComissao ? regComissao.comissao : 0, motivoComissaoZeroAgente: regComissao ? regComissao.motivoZero : null };
   }
   function colocarAVenda(estado, jogadorId, preco) {
@@ -14242,6 +14364,9 @@ table.fin td:first-child{text-align:left;font-weight:400}
     }
     var novo = estado.clubes[p.clubeId];
     if (!novo) return { ok: false, erro: 'Clube da proposta não existe mais' }; /* v7.7 QA5-4 valida antes de mutar */
+    if (ehPresidente(estado, p.clubeId))
+      return { ok: false, erro: 'Você é presidente/dono do ' + novo.nome +
+        ': nunca dono e técnico do mesmo clube. Venda participação até ficar abaixo de 51% para poder treinar esse clube.' };
     var anterior = estado.clubes[estado.tecnico.clubeId];
     if (anterior) anterior.tecnico = NOMES_TECNICOS[Math.floor(rngDe(estado)() * NOMES_TECNICOS.length)];
     estado.tecnico.clubeId = p.clubeId;
@@ -14272,6 +14397,9 @@ table.fin td:first-child{text-align:left;font-weight:400}
     if (!novo) return { ok: false, erro: 'Clube não encontrado' };
     if (estado.tecnico.clubeId === clubeId)
       return { ok: false, erro: 'Você já treina esse clube.' };
+    if (ehPresidente(estado, clubeId))
+      return { ok: false, erro: 'Você é presidente/dono do ' + novo.nome +
+        ': nunca dono e técnico do mesmo clube. Venda participação até ficar abaixo de 51% para poder treinar esse clube.' };
     var anterior = estado.clubes[estado.tecnico.clubeId];
     if (anterior) anterior.tecnico =
       NOMES_TECNICOS[Math.floor(rngDe(estado)() * NOMES_TECNICOS.length)];
@@ -16267,6 +16395,10 @@ table.fin td:first-child{text-align:left;font-weight:400}
         acao: { tela: 'agencia' }
       });
     }
+    /* v9.3: amistosos duplicados de save antigo saem na carga
+       (mantem um por clube/dia) e o modo Dono nasce zerado. */
+    deduplicarAmistosos(estado);
+    garantirDono(estado);
     return estado;
   }
 
@@ -18000,6 +18132,442 @@ table.fin td:first-child{text-align:left;font-weight:400}
     });
   }
 
+  /* ------------------------------------------------ Modo Dono/SAF (v9.3)
+   * Desenho aprovado pelo Felipe: compra de participacao (%) com o
+   * dinheiro pessoal (agencia/premios), aos poucos. <51% acionista:
+   * dividendos proporcionais + voto em decisoes grandes, sem mandar
+   * no dia a dia, pode vender. >=51% presidente/dono: orcamento,
+   * tecnico da IA, aprovar compra/venda acima do teto, investir em
+   * estadio/base, injetar dinheiro. REGRA: nunca dono/presidente e
+   * tecnico do MESMO clube — p/ chegar a 51% do clube que treina,
+   * renuncia como tecnico primeiro (ou para de comprar); e nao pode
+   * assumir como tecnico clube do qual ja e presidente. */
+  function donoVazio() {
+    return { versao: 1, participacoes: {}, decisoes: [], seqDecisao: 1,
+      tetos: {}, orcamentos: {}, tecnicosIA: {}, ultimoMesDividendos: null,
+      totalDividendos: 0 };
+  }
+  function garantirDono(estado) {
+    if (!estado || typeof estado !== 'object') return null;
+    if (!estado.dono || typeof estado.dono !== 'object') {
+      estado.dono = donoVazio(); return estado.dono;
+    }
+    var d = estado.dono, base = donoVazio();
+    if (!d.participacoes || typeof d.participacoes !== 'object') d.participacoes = {};
+    Object.keys(d.participacoes).forEach(function (id) {
+      var p = d.participacoes[id];
+      if (!p || typeof p !== 'object' || !estado.clubes[id] ||
+          !(num(p.pct) > 0)) { delete d.participacoes[id]; return; }
+      p.pct = clamp(Math.round(num(p.pct)), 1, 100);
+      p.custoTotal = Math.max(0, Math.round(num(p.custoTotal)));
+      if (!dataISOValida(p.desdeISO)) p.desdeISO = estado.dataISO || null;
+    });
+    if (!Array.isArray(d.decisoes)) d.decisoes = [];
+    d.decisoes = d.decisoes.filter(function (x) {
+      return x && typeof x === 'object' && x.id && x.clubeId && estado.clubes[x.clubeId];
+    }).slice(-40);
+    d.seqDecisao = Math.max(1, Math.round(num(d.seqDecisao, 1)));
+    d.decisoes.forEach(function (x) {
+      if (num(x.id) >= d.seqDecisao) d.seqDecisao = Math.round(num(x.id)) + 1;
+    });
+    ['tetos', 'orcamentos', 'tecnicosIA'].forEach(function (k) {
+      if (!d[k] || typeof d[k] !== 'object') d[k] = base[k];
+    });
+    d.totalDividendos = Math.max(0, Math.round(num(d.totalDividendos)));
+    /* Save adulterado/legado nunca deixa presidente treinando o
+       proprio clube: a participacao e cortada p/ 50% (acionista). */
+    var meuIdD = estado.tecnico && estado.tecnico.clubeId;
+    if (meuIdD && d.participacoes[meuIdD] && d.participacoes[meuIdD].pct >= 51)
+      d.participacoes[meuIdD].pct = 50;
+    return d;
+  }
+  function participacaoDono(estado, clubeId) {
+    var d = garantirDono(estado);
+    var p = d && d.participacoes[clubeId];
+    return p ? num(p.pct) : 0;
+  }
+  function ehPresidente(estado, clubeId) {
+    return participacaoDono(estado, clubeId) >= 51;
+  }
+  /* Valor do clube: elenco (descontado), estadio, caixa positivo e
+     base por divisao/pais. Gigante ~centenas de milhoes; clube
+     pequeno ~poucos milhoes (51% alcancavel via agencia). */
+  function valorClubeDono(estado, clube) {
+    if (!clube) return 0;
+    var elenco = (clube.elenco || []).reduce(function (s, j) {
+      return s + Math.max(0, num(j.valor));
+    }, 0);
+    var baseDiv = clube.divisao === 1 ? 18000000 : clube.divisao === 2 ? 7000000
+      : clube.divisao === 3 ? 3000000 : clube.divisao === 4 ? 1500000 : 700000;
+    if ((clube.pais || 'BRA') !== 'BRA') baseDiv = Math.round(baseDiv * 1.6);
+    var valor = elenco * 0.55 + capacidadeTotal(clube) * 700 +
+      Math.max(0, num(clube.caixa)) * 0.5 + baseDiv;
+    return Math.max(500000, Math.round(valor / 10000) * 10000);
+  }
+  function precoParticipacao(estado, clubeId, pct) {
+    var clube = estado.clubes[clubeId];
+    if (!clube) return 0;
+    var atual = participacaoDono(estado, clubeId);
+    var cruzaControle = atual < 51 && atual + pct >= 51;
+    var preco = valorClubeDono(estado, clube) * pct / 100;
+    if (cruzaControle) preco *= 1.15; /* premio de controle */
+    return Math.max(1000, Math.round(preco / 1000) * 1000);
+  }
+  function resumoDono(estado) {
+    var d = garantirDono(estado), a = garantirAgencia(estado);
+    var lista = Object.keys(d.participacoes).map(function (id) {
+      var clube = estado.clubes[id], p = d.participacoes[id];
+      var valor = valorClubeDono(estado, clube);
+      var valorParte = Math.round(valor * p.pct / 100);
+      return { clubeId: id, nome: clube.nome, pais: clube.pais || 'BRA',
+        divisao: clube.divisao, pct: p.pct, presidente: p.pct >= 51,
+        valorClube: valor, valorParte: valorParte,
+        custoTotal: p.custoTotal, lucroNaoRealizado: valorParte - p.custoTotal,
+        caixa: Math.round(num(clube.caixa)), desdeISO: p.desdeISO,
+        teto: num(d.tetos[id]) || null, orcamento: num(d.orcamentos[id]) || null,
+        tecnicoIA: d.tecnicosIA[id] || null,
+        treinando: estado.tecnico.clubeId === id };
+    }).sort(function (x, y) { return y.valorParte - x.valorParte; });
+    var patrimonio = lista.reduce(function (s, x) { return s + x.valorParte; }, 0);
+    return { dinheiroPessoal: a.dinheiroPessoal, participacoes: lista,
+      patrimonioParticipacoes: patrimonio,
+      patrimonioTotal: a.dinheiroPessoal + patrimonio,
+      decisoesPendentes: d.decisoes.filter(function (x) { return x.status === 'pendente'; }),
+      totalDividendos: d.totalDividendos };
+  }
+  function clubesAVendaDono(estado, opcoes) {
+    opcoes = opcoes || {};
+    var limite = clamp(Math.round(num(opcoes.limite, 30)), 1, 100);
+    var pais = opcoes.pais || null;
+    return Object.values(estado.clubes)
+      .filter(function (c) { return !pais || (c.pais || 'BRA') === pais; })
+      .map(function (c) {
+        var valor = valorClubeDono(estado, c);
+        var pct = participacaoDono(estado, c.id);
+        return { clubeId: c.id, nome: c.nome, pais: c.pais || 'BRA',
+          divisao: c.divisao, valorClube: valor, pctAtual: pct,
+          preco1: precoParticipacao(estado, c.id, 1),
+          preco51: pct >= 51 ? 0 : precoParticipacao(estado, c.id, 51 - pct),
+          caixa: Math.round(num(c.caixa)), capacidade: capacidadeTotal(c),
+          treinando: estado.tecnico.clubeId === c.id };
+      })
+      .sort(function (x, y) {
+        return opcoes.ordem === 'maior' ? y.valorClube - x.valorClube
+          : x.valorClube - y.valorClube;
+      })
+      .slice(0, limite);
+  }
+  function comprarParticipacao(estado, clubeId, pct, opts) {
+    opts = opts || {};
+    var clube = estado.clubes[clubeId];
+    if (!clube) return { ok: false, erro: 'Clube não encontrado' };
+    pct = Math.round(num(pct));
+    if (!(pct >= 1)) return { ok: false, erro: 'Informe ao menos 1% de participação.' };
+    var d = garantirDono(estado), a = garantirAgencia(estado);
+    var atual = participacaoDono(estado, clubeId);
+    if (atual + pct > 100)
+      return { ok: false, erro: 'Você já tem ' + atual + '% do ' + clube.nome +
+        '; o máximo é 100%.' };
+    var viraPresidente = atual < 51 && atual + pct >= 51;
+    var treinandoEste = estado.tecnico.clubeId === clubeId;
+    if (treinandoEste && atual + pct >= 51 && !opts.renunciar)
+      return { ok: false, precisaRenunciar: true,
+        erro: 'Você treina o ' + clube.nome + ': para chegar a ' + (atual + pct) +
+          '% e virar presidente, precisa renunciar como técnico dele primeiro ' +
+          '(nunca dono e técnico do mesmo clube). Compre até 50% ou renuncie e assuma a presidência.' };
+    var preco = precoParticipacao(estado, clubeId, pct);
+    if (a.dinheiroPessoal < preco)
+      return { ok: false, erro: 'Dinheiro pessoal insuficiente: ' + pct + '% do ' +
+        clube.nome + ' custa ' + fmtReais(preco) + ' e seu saldo pessoal é ' +
+        fmtReais(a.dinheiroPessoal) + '. Ganhe como agente/técnico ou compre menos %.' };
+    if (treinandoEste && atual + pct >= 51 && opts.renunciar) {
+      var rDem = pedirDemissao(estado);
+      if (!rDem.ok) return rDem;
+    }
+    lancarExtratoPessoal(estado, 'dono-compra',
+      'Compra de ' + pct + '% do ' + clube.nome + ' (agora ' + (atual + pct) + '%)', -preco);
+    if (!d.participacoes[clubeId])
+      d.participacoes[clubeId] = { pct: 0, custoTotal: 0, desdeISO: estado.dataISO };
+    d.participacoes[clubeId].pct = atual + pct;
+    d.participacoes[clubeId].custoTotal += preco;
+    if (viraPresidente) {
+      if (!d.tetos[clubeId])
+        d.tetos[clubeId] = Math.max(500000,
+          Math.round(valorClubeDono(estado, clube) * 0.05 / 10000) * 10000);
+      adicionarNoticia(estado, { tipo: 'dono',
+        titulo: estado.tecnico.nome + ' assume a presidência do ' + clube.nome,
+        texto: 'Com ' + (atual + pct) + '% das ações, você virou presidente/dono do ' +
+          clube.nome + ': orçamento, técnico da IA, teto de aprovação e investimentos ' +
+          'passam por você na aba Dono.',
+        chave: 'dono-presidente|' + clubeId + '|' + estado.dataISO,
+        acao: { tela: 'dono', clubeId: clubeId } });
+    } else if (atual === 0) {
+      adicionarNoticia(estado, { tipo: 'dono',
+        titulo: 'Você virou acionista do ' + clube.nome,
+        texto: 'Participação de ' + (atual + pct) + '% no ' + clube.nome +
+          ': dividendos mensais proporcionais ao lucro e voto nas decisões grandes, na aba Dono.',
+        chave: 'dono-acionista|' + clubeId + '|' + estado.dataISO,
+        acao: { tela: 'dono', clubeId: clubeId } });
+    }
+    /* Cliente da agencia jogando no clube do dono: reacao. */
+    var clienteAqui = (a.clientes || []).some(function (c) {
+      return (clube.elenco || []).some(function (j) { return j.id === c.jogadorId; });
+    });
+    if (clienteAqui && atual === 0)
+      adicionarNoticia(estado, { tipo: 'dono',
+        titulo: 'Cliente seu joga no clube que você comprou',
+        texto: 'A torcida e a imprensa do ' + clube.nome + ' comentam: um cliente da ' +
+          'sua agência atua no clube do qual você agora é ' +
+          (viraPresidente ? 'presidente' : 'acionista') + '.',
+        chave: 'dono-cliente|' + clubeId + '|' + estado.dataISO,
+        acao: { tela: 'dono', clubeId: clubeId } });
+    return { ok: true, clubeId: clubeId, pct: atual + pct, preco: preco,
+      presidente: atual + pct >= 51, dinheiroPessoal: a.dinheiroPessoal };
+  }
+  function venderParticipacao(estado, clubeId, pct) {
+    var clube = estado.clubes[clubeId];
+    if (!clube) return { ok: false, erro: 'Clube não encontrado' };
+    var d = garantirDono(estado), a = garantirAgencia(estado);
+    var atual = participacaoDono(estado, clubeId);
+    pct = Math.round(num(pct));
+    if (!(pct >= 1) || pct > atual)
+      return { ok: false, erro: 'Você tem ' + atual + '% do ' + clube.nome +
+        '; informe de 1% até ' + atual + '% para vender.' };
+    /* Venda com desconto de liquidez de 5% sobre o valor da parte. */
+    var valor = Math.round(valorClubeDono(estado, clube) * pct / 100 * 0.95 / 1000) * 1000;
+    var parte = d.participacoes[clubeId];
+    var custoParte = atual > 0 ? Math.round(parte.custoTotal * pct / atual) : 0;
+    lancarExtratoPessoal(estado, 'dono-venda',
+      'Venda de ' + pct + '% do ' + clube.nome, valor);
+    parte.pct = atual - pct;
+    parte.custoTotal = Math.max(0, parte.custoTotal - custoParte);
+    if (parte.pct <= 0) {
+      delete d.participacoes[clubeId];
+      delete d.tetos[clubeId]; delete d.orcamentos[clubeId];
+    }
+    return { ok: true, clubeId: clubeId, pctRestante: Math.max(0, atual - pct),
+      valor: valor, lucro: valor - custoParte, dinheiroPessoal: a.dinheiroPessoal };
+  }
+  function exigirPresidente(estado, clubeId) {
+    var clube = estado.clubes[clubeId];
+    if (!clube) return { ok: false, erro: 'Clube não encontrado' };
+    if (!ehPresidente(estado, clubeId))
+      return { ok: false, erro: 'Só o presidente/dono (51% ou mais) decide isso no ' +
+        clube.nome + '. Sua participação é ' + participacaoDono(estado, clubeId) + '%.' };
+    return null;
+  }
+  function injetarDinheiroDono(estado, clubeId, valor) {
+    var erroP = exigirPresidente(estado, clubeId);
+    if (erroP) return erroP;
+    valor = Math.round(num(valor));
+    if (!(valor > 0)) return { ok: false, erro: 'Informe um valor maior que zero.' };
+    var a = garantirAgencia(estado), clube = estado.clubes[clubeId];
+    if (a.dinheiroPessoal < valor)
+      return { ok: false, erro: 'Seu dinheiro pessoal é ' + fmtReais(a.dinheiroPessoal) +
+        '; não dá para injetar ' + fmtReais(valor) + '.' };
+    lancarExtratoPessoal(estado, 'dono-injecao',
+      'Injeção pessoal no caixa do ' + clube.nome, -valor);
+    clube.caixa += valor;
+    return { ok: true, caixa: clube.caixa, dinheiroPessoal: a.dinheiroPessoal };
+  }
+  function investirDono(estado, clubeId, tipo, valor) {
+    var erroP = exigirPresidente(estado, clubeId);
+    if (erroP) return erroP;
+    valor = Math.round(num(valor));
+    if (!(valor > 0)) return { ok: false, erro: 'Informe um valor maior que zero.' };
+    var clube = estado.clubes[clubeId];
+    if (clube.caixa < valor)
+      return { ok: false, erro: 'Caixa do ' + clube.nome + ' é ' + fmtReais(clube.caixa) +
+        '; injete dinheiro pessoal ou invista menos.' };
+    clube.caixa -= valor;
+    if (tipo === 'estadio') {
+      var lugares = Math.max(100, Math.round(valor / 900));
+      clube.capacidade = capacidadeTotal(clube) + lugares;
+      clube.estadioSetores = setoresDeCapacidade(clube.capacidade);
+      clube.financas.despesas.estadio += valor;
+      return { ok: true, tipo: tipo, lugares: lugares,
+        capacidade: clube.capacidade, caixa: clube.caixa };
+    }
+    /* base: juniores melhores + moral */
+    clube.financas.despesas.diversos += valor;
+    clube.moral = clamp(num(clube.moral, 50) + Math.min(6, valor / 500000), 0, 100);
+    (clube.juniores || []).forEach(function (j) {
+      j.forca = clamp(num(j.forca) + Math.min(2, valor / 2000000), 1, 70);
+    });
+    return { ok: true, tipo: 'base', caixa: clube.caixa,
+      juniores: (clube.juniores || []).length };
+  }
+  function definirTetoDono(estado, clubeId, valor) {
+    var erroP = exigirPresidente(estado, clubeId);
+    if (erroP) return erroP;
+    valor = Math.round(num(valor));
+    if (!(valor > 0)) return { ok: false, erro: 'Teto precisa ser maior que zero.' };
+    garantirDono(estado).tetos[clubeId] = valor;
+    return { ok: true, teto: valor };
+  }
+  function definirOrcamentoDono(estado, clubeId, valor) {
+    var erroP = exigirPresidente(estado, clubeId);
+    if (erroP) return erroP;
+    valor = Math.round(num(valor));
+    if (!(valor >= 0)) return { ok: false, erro: 'Orçamento inválido.' };
+    garantirDono(estado).orcamentos[clubeId] = valor;
+    return { ok: true, orcamento: valor };
+  }
+  var TECNICOS_IA_DONO = [
+    { nome: 'Treinador promissor', forca: 55, salario: 30000 },
+    { nome: 'Treinador experiente', forca: 68, salario: 90000 },
+    { nome: 'Treinador de elite', forca: 82, salario: 250000 }
+  ];
+  function contratarTecnicoIA(estado, clubeId, nivel) {
+    var erroP = exigirPresidente(estado, clubeId);
+    if (erroP) return erroP;
+    var clube = estado.clubes[clubeId];
+    var perfil = TECNICOS_IA_DONO[clamp(Math.round(num(nivel, 1)), 0, 2)];
+    var d = garantirDono(estado);
+    var nome = NOMES_TECNICOS[Math.floor(rngDe(estado)() * NOMES_TECNICOS.length)];
+    d.tecnicosIA[clubeId] = { nome: nome, perfil: perfil.nome,
+      forca: perfil.forca, salario: perfil.salario, desdeISO: estado.dataISO };
+    clube.tecnico = nome;
+    clube.moral = clamp(num(clube.moral, 50) + (perfil.forca - 60) / 8, 0, 100);
+    clube.confiancaTor = clamp(num(clube.confiancaTor, 65) + (perfil.forca - 60) / 10, 0, 100);
+    adicionarNoticia(estado, { tipo: 'dono',
+      titulo: clube.nome + ' anuncia novo técnico',
+      texto: 'Como presidente, você contratou ' + nome + ' (' + perfil.nome +
+        ', salário ' + fmtReais(perfil.salario) + '/mês) para comandar o ' + clube.nome + '.',
+      chave: 'dono-tecnico|' + clubeId + '|' + estado.dataISO,
+      acao: { tela: 'dono', clubeId: clubeId } });
+    return { ok: true, tecnico: d.tecnicosIA[clubeId] };
+  }
+  function demitirTecnicoIA(estado, clubeId) {
+    var erroP = exigirPresidente(estado, clubeId);
+    if (erroP) return erroP;
+    var clube = estado.clubes[clubeId], d = garantirDono(estado);
+    var atual = d.tecnicosIA[clubeId];
+    var multa = atual ? Math.round(num(atual.salario) * 3) : 50000;
+    if (clube.caixa < multa)
+      return { ok: false, erro: 'Multa de rescisão de ' + fmtReais(multa) +
+        ' não cabe no caixa (' + fmtReais(clube.caixa) + ').' };
+    clube.caixa -= multa;
+    delete d.tecnicosIA[clubeId];
+    clube.tecnico = NOMES_TECNICOS[Math.floor(rngDe(estado)() * NOMES_TECNICOS.length)];
+    clube.moral = clamp(num(clube.moral, 50) - 4, 0, 100);
+    return { ok: true, multa: multa, tecnico: clube.tecnico };
+  }
+  function criarDecisaoDono(estado, dados) {
+    var d = garantirDono(estado);
+    var pendentes = d.decisoes.filter(function (x) { return x.status === 'pendente'; });
+    if (pendentes.length >= 12) return null;
+    var dec = Object.assign({ id: d.seqDecisao++, status: 'pendente',
+      dataISO: estado.dataISO, expiraISO: addDias(estado.dataISO, 45) }, dados);
+    d.decisoes.push(dec);
+    if (d.decisoes.length > 40) d.decisoes = d.decisoes.slice(-40);
+    return dec;
+  }
+  function decidirDono(estado, decisaoId, aprovar) {
+    var d = garantirDono(estado);
+    var dec = d.decisoes.find(function (x) {
+      return x.id === Math.round(num(decisaoId)) && x.status === 'pendente';
+    });
+    if (!dec) return { ok: false, erro: 'Decisão não encontrada ou já resolvida.' };
+    var clube = estado.clubes[dec.clubeId];
+    dec.status = aprovar ? 'aprovada' : 'recusada';
+    dec.resolvidaISO = estado.dataISO;
+    if (!clube) return { ok: true, decisao: dec };
+    if (dec.tipo === 'transferencia' && aprovar && dec.transferencia) {
+      var t = dec.transferencia;
+      var r = executarTransferencia(estado, t.deClubeId, t.paraClubeId,
+        t.jogadorId, t.valor, t.tipo, { aprovadoDono: true });
+      dec.resultado = r.ok ? 'Transferência executada.' :
+        'Não executou: ' + (r.erro || 'condições mudaram');
+      return { ok: true, decisao: dec, transferencia: r };
+    }
+    if (aprovar && dec.tipo === 'investimento') {
+      var valorInv = Math.min(num(dec.valor), Math.max(0, num(clube.caixa)));
+      if (valorInv > 0) {
+        clube.caixa -= valorInv;
+        if (dec.area === 'estadio') {
+          clube.capacidade = capacidadeTotal(clube) +
+            Math.max(100, Math.round(valorInv / 900));
+          clube.estadioSetores = setoresDeCapacidade(clube.capacidade);
+        } else {
+          clube.moral = clamp(num(clube.moral, 50) + 3, 0, 100);
+        }
+        dec.resultado = 'Investimento de ' + fmtReais(valorInv) + ' executado.';
+      } else dec.resultado = 'Sem caixa para investir agora.';
+    }
+    if (aprovar && dec.tipo === 'orcamento') {
+      d.orcamentos[dec.clubeId] = Math.round(num(dec.valor));
+      dec.resultado = 'Orçamento aprovado: ' + fmtReais(dec.valor) + '.';
+    }
+    if (!aprovar) {
+      clube.confiancaTor = clamp(num(clube.confiancaTor, 65) - 2, 0, 100);
+      dec.resultado = dec.resultado || 'Recusada por você.';
+    }
+    return { ok: true, decisao: dec };
+  }
+  /* Mensal: dividendos (saem do caixa do clube, proporcionais ao
+     lucro operacional e a participacao, com teto) + decisoes
+     grandes p/ acionista/presidente + salario do tecnico IA. */
+  function processarDonoMensal(estado, dataRefISO) {
+    var d = garantirDono(estado);
+    if (!d || !Object.keys(d.participacoes).length) return;
+    var mes = String(dataRefISO || estado.dataISO || '').slice(0, 7);
+    if (d.ultimoMesDividendos && mes && d.ultimoMesDividendos >= mes) return;
+    d.ultimoMesDividendos = mes;
+    /* decisoes expiradas saem de pendente */
+    d.decisoes.forEach(function (x) {
+      if (x.status === 'pendente' && x.expiraISO && x.expiraISO < estado.dataISO)
+        x.status = 'expirada';
+    });
+    Object.keys(d.participacoes).forEach(function (clubeId) {
+      var clube = estado.clubes[clubeId];
+      if (!clube) return;
+      var pct = participacaoDono(estado, clubeId);
+      var tecIA = d.tecnicosIA[clubeId];
+      if (tecIA && pct >= 51) clube.caixa -= Math.round(num(tecIA.salario));
+      var lucro = num(clube.patrocinio && clube.patrocinio.mensal) -
+        folhaSalarial(clube) - folhaFuncionarios(clube);
+      var tetoDiv = valorClubeDono(estado, clube) * 0.004;
+      var dividendo = Math.round(Math.min(tetoDiv,
+        Math.max(0, lucro) * 0.5 * pct / 100));
+      dividendo = Math.min(dividendo, Math.max(0, Math.round(num(clube.caixa) * 0.2)));
+      if (dividendo >= 1000) {
+        clube.caixa -= dividendo;
+        d.totalDividendos += dividendo;
+        lancarExtratoPessoal(estado, 'dono-dividendo',
+          'Dividendos do ' + clube.nome + ' (' + pct + '%)', dividendo, null, dataRefISO);
+      }
+      /* decisao grande do mes (acionista vota; presidente decide) */
+      var jaTem = d.decisoes.some(function (x) {
+        return x.clubeId === clubeId && x.status === 'pendente' &&
+          x.tipo !== 'transferencia';
+      });
+      if (!jaTem) {
+        var rng = rngDe(estado);
+        var sorteio = rng();
+        if (sorteio < 0.45) {
+          var area = rng() < 0.5 ? 'estadio' : 'base';
+          var valorInv = Math.max(100000, Math.round(
+            valorClubeDono(estado, clube) * 0.02 / 10000) * 10000);
+          criarDecisaoDono(estado, { clubeId: clubeId, tipo: 'investimento',
+            area: area, valor: valorInv,
+            titulo: (pct >= 51 ? 'Investir em ' : 'Votar investimento em ') +
+              (area === 'estadio' ? 'estádio' : 'base') + ' do ' + clube.nome,
+            texto: 'Proposta de ' + fmtReais(valorInv) + ' do caixa do clube em ' +
+              (area === 'estadio' ? 'ampliação do estádio' : 'categorias de base') +
+              '. Sua participação: ' + pct + '%.' });
+        } else if (sorteio < 0.75 && pct >= 51) {
+          var orc = Math.max(500000, Math.round(
+            folhaSalarial(clube) * 6 / 10000) * 10000);
+          criarDecisaoDono(estado, { clubeId: clubeId, tipo: 'orcamento',
+            valor: orc, titulo: 'Orçamento do ' + clube.nome,
+            texto: 'Aprovar orçamento de ' + fmtReais(orc) +
+              ' para o próximo período (referência de gasto do clube).' });
+        }
+      }
+    });
+  }
+
   /* ---------------------------------------------------------- Exports */
   var Nucleo = {
     novaCarreira: novaCarreira,
@@ -18008,7 +18576,20 @@ table.fin td:first-child{text-align:left;font-weight:400}
     criarPartidaAoVivo: criarPartidaAoVivo, restaurarPartidaAoVivo: restaurarPartidaAoVivo, /* v7.8 QA3-3 */
     simularJogoRapido: simularJogoRapido,
     tabela: tabela, ordenarTabela: ordenarTabela, notaEscalacao: notaEscalacao, atribuicaoExata: atribuicaoExata, /* v7.3 */
-    marcarAmistoso: marcarAmistoso,
+    marcarAmistoso: marcarAmistoso, cancelarAmistoso: cancelarAmistoso,
+    garantirDono: garantirDono, valorClubeDono: valorClubeDono,
+    participacaoDono: participacaoDono, ehPresidente: ehPresidente,
+    precoParticipacao: precoParticipacao, resumoDono: resumoDono,
+    clubesAVendaDono: clubesAVendaDono,
+    comprarParticipacao: comprarParticipacao,
+    venderParticipacao: venderParticipacao,
+    injetarDinheiroDono: injetarDinheiroDono, investirDono: investirDono,
+    definirTetoDono: definirTetoDono,
+    definirOrcamentoDono: definirOrcamentoDono,
+    contratarTecnicoIA: contratarTecnicoIA,
+    demitirTecnicoIA: demitirTecnicoIA, decidirDono: decidirDono,
+    processarDonoMensal: processarDonoMensal,
+    conflitoJogoNaData: conflitoJogoNaData, deduplicarAmistosos: deduplicarAmistosos,
     // Mercado
     estimativaCompra: function (estado, deId, paraId, jogador) {
       /* v7.0 QA4-1: salario pos-recalibracao + luvas (mesma conta) */
@@ -18495,7 +19076,7 @@ function toast(msg) {
    Tela em Opcoes -> Diagnostico (Copiar/Limpar), sem envio automatico.
    Regra p/ catch novo: vazio so p/ cosmetico/audio/feature-detect;
    quem muda estado, persiste, sincroniza ou degrada regra registra. */
-var VERSAO_DIAG = '9.2'; /* acompanhar a versao do Sobre */
+var VERSAO_DIAG = '9.3'; /* acompanhar a versao do Sobre */
 var DIAG_KEY = 'tb3-diagnostico-v1', DIAG_MAX = 50, DIAG_MAX_CHARS = 30000;
 var _diag = { lista: null, timer: null };
 function diagLimparTexto(txt) {
@@ -23713,7 +24294,7 @@ var MENUS = {
   bola: { icone: '⚽', rotulo: 'Elenco', itens: [['principal', 'Tela principal / elenco'], ['escalacao', 'Escalação e tática']] },
   calendario: { icone: '📅', rotulo: 'Jogos', itens: [['classificacao', 'Classificação e jogos'], ['meus-jogos', 'Jogos do seu time'], ['amistosos', 'Marcar amistosos']] },
   tecnico: { icone: '👔', rotulo: 'Clube', itens: [['times', 'Times'], ['estadio', 'Estádio'], ['juniores', 'Juniores'], ['funcionarios', 'Funcionários'], ['procura', 'Procura (buscar jogadores)'], ['financas', 'Finanças']] },
-  agencia: { icone: '🤝', rotulo: 'Agência', itens: [['agencia', 'Minha agência'], ['procura', 'Procurar jogadores p/ assinar'], ['noticias', 'Notícias da agência']] },
+  agencia: { icone: '🤝', rotulo: 'Agência', itens: [['agencia', 'Minha agência'], ['dono', 'Modo Dono / SAF'], ['procura', 'Procurar jogadores p/ assinar'], ['noticias', 'Notícias da agência']] },
   trofeu: { icone: '🏆', rotulo: 'Prêmios', itens: [['ranking-times', 'Ranking Times'], ['ranking-tecnicos', 'Ranking Técnicos'], ['campeoes', 'Campeões'], ['artilheiros', 'Artilheiros'], ['time-rodada', 'Time da Rodada'], ['time-ano', 'Time do Ano'], ['bola-ouro', 'Bola de Ouro']] },
   engrenagens: { icone: '⚙️', rotulo: 'Opções', itens: [['noticias', 'Notícias'], ['propostas', 'Propostas recebidas'], ['salvar-jogo', 'Arquivos de save'], ['preferencias', 'Preferências'], ['pedir-demissao', 'Pedir demissão'], ['conta', 'Conta e nuvem'], ['diagnostico', 'Diagnóstico'], ['ir-menu', 'Voltar ao Menu Principal'], ['sobre', 'Sobre']] }
 };
@@ -23739,7 +24320,7 @@ function secaoAtualMenu() {
     amistosos: 'calendario', times: 'tecnico', estadio: 'tecnico',
     juniores: 'tecnico', funcionarios: 'tecnico',
     'ficha-funcionario': 'tecnico', procura: 'tecnico', financas: 'tecnico',
-    agencia: 'agencia', 'agencia-cliente': 'agencia',
+    agencia: 'agencia', 'agencia-cliente': 'agencia', dono: 'agencia',
     'ranking-times': 'trofeu', 'ranking-tecnicos': 'trofeu',
     campeoes: 'trofeu', artilheiros: 'trofeu', 'time-rodada': 'trofeu',
     'time-ano': 'trofeu', 'bola-ouro': 'trofeu', noticias: 'engrenagens',
@@ -24585,6 +25166,109 @@ TELAS.agencia = function () {
     (meuClubeId() ? ' · técnico e agente'
       : soAgente() ? ' · só agente' : ' · sem clube') + '</p>', corpo, ''); /* v7.0 UX5-4 */
 };
+/* ---- Modo Dono/SAF (v9.3) ---- */
+function donoResumoUi() {
+  try { return Nucleo.resumoDono(UI.estado); } catch (e) { return null; }
+}
+TELAS.dono = function () {
+  var r = donoResumoUi();
+  if (!r) return telaHtml(tituloTela('👑 Modo Dono', 'voltar-historico'),
+    '<div class="card">Modo Dono indisponível neste save.</div>', '');
+  var corpo = '<div class="card destaque"><div class="row"><div class="grow">' +
+    '<div class="small">Patrimônio total</div><b class="agencia-saldo">' +
+    dinheiro(r.patrimonioTotal) + '</b>' +
+    '<div class="small">Dinheiro pessoal ' + dinheiro(r.dinheiroPessoal) +
+    ' · participações ' + dinheiro(r.patrimonioParticipacoes) + '</div></div>' +
+    '<div class="right"><div class="small">Dividendos recebidos</div><b>' +
+    dinheiro(r.totalDividendos) + '</b></div></div>' +
+    '<p class="small">Compre % de clubes com seu dinheiro pessoal (agência/prêmios), ' +
+    'aos poucos. Abaixo de 51% você é acionista: dividendos mensais e voto nas ' +
+    'decisões grandes. Com 51% ou mais, presidente/dono: orçamento, técnico da IA, ' +
+    'teto de aprovação, investimentos e injeção de dinheiro. Nunca dono e técnico ' +
+    'do mesmo clube — para presidir o clube que treina, renuncie como técnico primeiro.</p></div>';
+  if (r.decisoesPendentes.length) {
+    corpo += '<h2>Decisões pendentes (' + r.decisoesPendentes.length + ')</h2>' +
+      r.decisoesPendentes.map(function (dec) {
+        return '<div class="card"><b>' + esc(dec.titulo) + '</b>' +
+          '<p class="muted">' + esc(dec.texto) + '</p>' +
+          '<p class="small">Chegou em ' + fmtData(dec.dataISO) +
+          (dec.expiraISO ? ' · vence ' + fmtData(dec.expiraISO) : '') + '</p>' +
+          '<div class="grid-2">' +
+          '<button class="btn primario" data-action="dono-decidir" data-id="' + dec.id +
+          '" data-aprovar="1">✅ Aprovar</button>' +
+          '<button class="btn perigo" data-action="dono-decidir" data-id="' + dec.id +
+          '" data-aprovar="0">❌ Recusar</button></div></div>';
+      }).join('');
+  }
+  corpo += '<h2>Suas participações</h2>';
+  if (!r.participacoes.length) {
+    corpo += '<div class="card"><b>Nenhuma participação ainda.</b>' +
+      '<p class="muted">Comece pequeno: 1% de clube pequeno custa pouco e já paga ' +
+      'dividendo quando o clube lucra. Clube pequeno inteiro pode custar menos que ' +
+      '1% de um gigante — a lista abaixo vai do mais barato ao mais caro.</p></div>';
+  } else {
+    corpo += r.participacoes.map(function (p) {
+      var botoes = '<div class="grid-2">' +
+        '<button class="btn" data-action="dono-comprar" data-id="' + esc(p.clubeId) +
+        '" data-pct="1">Comprar +1% (' + dinheiro(Nucleo.precoParticipacao(UI.estado, p.clubeId, 1)) + ')</button>' +
+        '<button class="btn" data-action="dono-comprar" data-id="' + esc(p.clubeId) +
+        '" data-pct="10">Comprar +10% (' + dinheiro(Nucleo.precoParticipacao(UI.estado, p.clubeId, Math.min(10, 100 - p.pct))) + ')</button>' +
+        '<button class="btn" data-action="dono-vender" data-id="' + esc(p.clubeId) +
+        '" data-pct="' + Math.min(10, p.pct) + '">Vender ' + Math.min(10, p.pct) + '%</button>' +
+        '<button class="btn perigo" data-action="dono-vender" data-id="' + esc(p.clubeId) +
+        '" data-pct="' + p.pct + '">Vender tudo (' + p.pct + '%)</button></div>';
+      var presidente = '';
+      if (p.presidente) {
+        presidente = '<p class="small">👑 Presidente/dono · caixa do clube ' +
+          dinheiro(p.caixa) + ' · teto de aprovação ' +
+          (p.teto ? dinheiro(p.teto) : 'não definido') +
+          (p.orcamento ? ' · orçamento ' + dinheiro(p.orcamento) : '') +
+          (p.tecnicoIA ? ' · técnico ' + esc(p.tecnicoIA.nome) + ' (' +
+            dinheiro(p.tecnicoIA.salario) + '/mês)' : '') + '</p>' +
+          '<div class="grid-2">' +
+          '<button class="btn" data-action="dono-injetar" data-id="' + esc(p.clubeId) + '">💰 Injetar dinheiro</button>' +
+          '<button class="btn" data-action="dono-investir" data-id="' + esc(p.clubeId) + '" data-tipo="estadio">🏟️ Investir no estádio</button>' +
+          '<button class="btn" data-action="dono-investir" data-id="' + esc(p.clubeId) + '" data-tipo="base">🌱 Investir na base</button>' +
+          '<button class="btn" data-action="dono-teto" data-id="' + esc(p.clubeId) + '">🧾 Definir teto/orçamento</button>' +
+          '<button class="btn" data-action="dono-tecnico" data-id="' + esc(p.clubeId) + '">👔 Contratar técnico</button>' +
+          '<button class="btn perigo" data-action="dono-demitir-tecnico" data-id="' + esc(p.clubeId) + '">Demitir técnico</button></div>';
+      }
+      return '<div class="card"><div class="row"><div class="grow"><b>' +
+        esc(p.nome) + ' — ' + p.pct + '%</b>' +
+        '<div class="small">' + (p.presidente ? '👑 Presidente/dono' : '📈 Acionista') +
+        (p.treinando ? ' · você treina este clube (máx. 50%)' : '') +
+        ' · clube vale ' + dinheiro(p.valorClube) + '</div></div>' +
+        '<div class="right"><b>' + dinheiro(p.valorParte) + '</b>' +
+        '<div class="small">' + (p.lucroNaoRealizado >= 0 ? '+' : '') +
+        dinheiro(p.lucroNaoRealizado) + ' vs custo</div></div></div>' +
+        presidente + botoes + '</div>';
+    }).join('');
+  }
+  var venda = [];
+  try { venda = Nucleo.clubesAVendaDono(UI.estado, { limite: 15 }); } catch (e) {}
+  corpo += '<h2>Clubes à venda (mais baratos)</h2>' +
+    '<p class="small legenda-linha">Valor do clube · 1% · 51% (controle)</p>' +
+    venda.map(function (c) {
+      return '<div class="card"><div class="row"><div class="grow"><b>' +
+        esc(c.nome) + '</b><div class="small">' + esc(c.pais) +
+        (c.divisao ? ' · divisão ' + c.divisao : ' · estadual') +
+        ' · vale ' + dinheiro(c.valorClube) +
+        (c.pctAtual ? ' · você já tem ' + c.pctAtual + '%' : '') +
+        (c.treinando ? ' · você treina (máx. 50% sem renunciar)' : '') +
+        '</div></div><div class="right"><div class="small">1% ' +
+        dinheiro(c.preco1) + '</div><div class="small">51% ' +
+        (c.preco51 ? dinheiro(c.preco51) : '—') + '</div></div></div>' +
+        '<div class="grid-2">' +
+        '<button class="btn" data-action="dono-comprar" data-id="' + esc(c.clubeId) +
+        '" data-pct="1">Comprar 1%</button>' +
+        '<button class="btn primario" data-action="dono-comprar" data-id="' + esc(c.clubeId) +
+        '" data-pct="' + Math.max(1, 51 - c.pctAtual) + '">Controle 51%</button>' +
+        '</div></div>';
+    }).join('');
+  return telaHtml(tituloTela('👑 Modo Dono / SAF', 'voltar-historico') +
+    '<p class="muted linha-compacta">' + fmtData(UI.estado.dataISO) + ' · ' +
+    esc(UI.estado.tecnico.nome || 'Dono') + '</p>', corpo, '');
+};
 function agenciaFichaCardHtml(j) {
   var cliente = clienteDaAgencia(j.id);
   var r = agenciaResumo();
@@ -24962,7 +25646,7 @@ TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   var clubesBrasil = clubesBrasilDados().length; /* v7.6 UX5-5 contagem calculada */
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.2</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.3</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     (ehWeb()
       ? 'Na web, você joga logado com seu e-mail e a carreira fica ' +
@@ -24971,6 +25655,14 @@ TELAS.sobre = function () {
         'na nuvem e a mesma carreira continua no navegador e no APK. ') +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v9.3 — modo Dono/SAF e amistosos sem duplicar:</b> ' +
+    'compre participação (%) em clubes com seu dinheiro pessoal, aos poucos: ' +
+    'acionista recebe dividendos e vota nas decisões grandes; com 51% ou mais ' +
+    'você é presidente/dono (orçamento, técnico da IA, teto de aprovação, ' +
+    'investimentos, injeção de dinheiro) — nunca dono e técnico do mesmo clube. ' +
+    'E não dá mais para marcar dois amistosos no mesmo dia: nenhum dos dois ' +
+    'clubes pode ter jogo (oficial ou amistoso) na data; duplicados antigos ' +
+    'são limpos ao carregar o save.</p>' +
     '<p class="muted"><b>v9.2 — gol na rede e bola parada de verdade:</b> ' +
     'no gol a bola agora cruza a linha e entra na rede (que balança); ' +
     'chute defendido mostra o goleiro segurando ou espalmando, chute ' +
@@ -33568,7 +34260,8 @@ TELAS.amistosos = function () {
     (UI.amistosoErro ? '<div class="erro" role="alert">' +
       esc(UI.amistosoErro) + '</div>' : '') +
     '<p class="small">Sugerimos ' + fmtData(dataSugerida) + ', a próxima data livre do seu ' +
-    'calendário. Dia de jogo oficial não aceita amistoso — escolha outra data. ' +
+    'calendário. Nenhum dos dois clubes pode ter jogo (oficial ou amistoso) ' +
+    'na data — se já houver, o jogo avisa qual é o conflito. ' +
     'A data precisa ser de hoje até o fim desta temporada.</p></div>' +
     '<h2>Amistosos marcados</h2>' +
     (marcados.length ? marcados.map(function (m) {
@@ -38594,19 +39287,20 @@ var ACOES = {
       falhar('Amistoso precisa ser nesta temporada (' + UI.estado.ano + ').');
       return;
     }
-    var conflito = null;
-    competicoes().forEach(function (comp) {
-      if (comp.tipo === 'amistoso') return;
-      (comp.rodadas || []).forEach(function (rodada) {
-        rodada.forEach(function (j) {
-          if (!j.jogado && j.dataISO === dataISO &&
-              (j.casa === meu || j.fora === meu)) conflito = comp;
-        });
-      });
-    });
-    if (conflito) {
-      falhar('Você já joga em ' + fmtData(dataISO) + ' (' +
-        nomeCompeticao(conflito) + '). Escolha outra data.');
+    /* v9.3: conflito completo (oficial/amistoso, seu clube e
+       adversario) — mesma regra do nucleo, com data formatada. */
+    var confMeuUi = Nucleo.conflitoJogoNaData
+      ? Nucleo.conflitoJogoNaData(UI.estado, meu, dataISO) : null;
+    if (confMeuUi) {
+      falhar('Você já tem ' + confMeuUi.texto + ' em ' + fmtData(dataISO) +
+        '. Cancele o amistoso ou escolha outra data.');
+      return;
+    }
+    var confAdvUi = Nucleo.conflitoJogoNaData
+      ? Nucleo.conflitoJogoNaData(UI.estado, adv, dataISO) : null;
+    if (confAdvUi) {
+      falhar('O ' + clube(adv).nome + ' já tem ' + confAdvUi.texto + ' em ' +
+        fmtData(dataISO) + '. Escolha outra data ou outro adversário.');
       return;
     }
     var r = null;
@@ -38629,15 +39323,20 @@ var ACOES = {
       clube(casa).nome + ' x ' + clube(fora).nome +
       (data ? ' em ' + fmtData(data) : '') + ' sai do calendário.',
       function () {
-        var comp = competicao(id);
-        if (comp) {
-          comp.rodadas = (comp.rodadas || []).map(function (rodada) {
-            return rodada.filter(function (j) {
-              return !(j.dataISO === data && j.casa === casa && j.fora === fora);
-            });
-          }).filter(function (rodada) { return rodada.length; });
+        var rCanc = Nucleo.cancelarAmistoso
+          ? Nucleo.cancelarAmistoso(UI.estado, data, casa, fora) : null;
+        if (!rCanc || !rCanc.ok) {
+          var comp = competicao(id);
+          if (comp) {
+            comp.rodadas = (comp.rodadas || []).map(function (rodada) {
+              return rodada.filter(function (j) {
+                return !(j.dataISO === data && j.casa === casa && j.fora === fora);
+              });
+            }).filter(function (rodada) { return rodada.length; });
+          }
         }
-        salvarAuto(); render(); toast('Amistoso cancelado.');
+        UI.amistosoErro = '';
+        salvarAuto(); render(); toast('Amistoso cancelado. A data ficou livre.');
       }, 'Cancelar amistoso');
   },
   'procura-aba': function (el) {
@@ -39206,6 +39905,117 @@ var ACOES = {
       if (cloudIdRen) renomearSaveNuvem(cloudIdRen, r.arquivo.nome)
         .then(function () { renderSeContaVisivel(); });
     } catch (e) {}
+  },
+  /* ---- modo Dono/SAF (v9.3) ---- */
+  'dono-comprar': function (el) {
+    var id = el.getAttribute('data-id'), pct = num(el.getAttribute('data-pct'), 1);
+    var clube = clube(id); if (!clube) return;
+    var preco = Nucleo.precoParticipacao(UI.estado, id, pct);
+    var atual = Nucleo.participacaoDono(UI.estado, id);
+    var treinando = meuClubeId() === id;
+    var cruza = atual + pct >= 51;
+    pedirConfirmacao('Comprar ' + pct + '% do ' + clube.nome + '?',
+      'Custa ' + dinheiro(preco) + ' do seu dinheiro pessoal. Você fica com ' +
+      (atual + pct) + '%' + (cruza ? ' e vira presidente/dono' : ' (acionista)') + '.' +
+      (treinando && cruza
+        ? ' ATENÇÃO: você treina este clube — confirmar renuncia como técnico dele ' +
+          'primeiro e assume a presidência (nunca dono e técnico do mesmo clube).'
+        : ''),
+      function () {
+        var r = Nucleo.comprarParticipacao(UI.estado, id, pct,
+          { renunciar: treinando && cruza });
+        if (r.ok) salvarAuto();
+        toast(r.ok ? '👑 Agora você tem ' + r.pct + '% do ' + clube.nome +
+          (r.presidente ? ' — presidente!' : '') : r.erro);
+        render();
+      }, 'Comprar (' + dinheiro(preco) + ')');
+  },
+  'dono-vender': function (el) {
+    var id = el.getAttribute('data-id'), pct = num(el.getAttribute('data-pct'), 1);
+    var clube = clube(id); if (!clube) return;
+    pedirConfirmacao('Vender ' + pct + '% do ' + clube.nome + '?',
+      'A venda sai com 5% de desconto de liquidez sobre o valor atual da parte. ' +
+      'O dinheiro volta para o seu saldo pessoal.',
+      function () {
+        var r = Nucleo.venderParticipacao(UI.estado, id, pct);
+        if (r.ok) salvarAuto();
+        toast(r.ok ? 'Vendido por ' + dinheiro(r.valor) + ' (' +
+          (r.lucro >= 0 ? 'lucro ' : 'prejuízo ') + dinheiro(Math.abs(r.lucro)) + ').'
+          : r.erro);
+        render();
+      }, 'Vender ' + pct + '%');
+  },
+  'dono-decidir': function (el) {
+    var r = Nucleo.decidirDono(UI.estado, num(el.getAttribute('data-id')),
+      el.getAttribute('data-aprovar') === '1');
+    if (r.ok) salvarAuto();
+    toast(r.ok ? (r.decisao.resultado || 'Decisão registrada.') : r.erro);
+    render();
+  },
+  'dono-injetar': function (el) {
+    var id = el.getAttribute('data-id'), clube = clube(id); if (!clube) return;
+    var valor = 500000;
+    pedirConfirmacao('Injetar ' + dinheiro(valor) + ' no ' + clube.nome + '?',
+      'Sai do seu dinheiro pessoal e entra no caixa do clube.',
+      function () {
+        var r = Nucleo.injetarDinheiroDono(UI.estado, id, valor);
+        if (r.ok) salvarAuto();
+        toast(r.ok ? 'Caixa do clube: ' + dinheiro(r.caixa) + '.' : r.erro);
+        render();
+      }, 'Injetar ' + dinheiro(valor));
+  },
+  'dono-investir': function (el) {
+    var id = el.getAttribute('data-id'), tipo = el.getAttribute('data-tipo');
+    var clube = clube(id); if (!clube) return;
+    var valor = 500000;
+    pedirConfirmacao('Investir ' + dinheiro(valor) + ' em ' +
+      (tipo === 'estadio' ? 'estádio' : 'base') + ' do ' + clube.nome + '?',
+      'Sai do caixa do clube (' + dinheiro(clube.caixa) + ' hoje).',
+      function () {
+        var r = Nucleo.investirDono(UI.estado, id, tipo, valor);
+        if (r.ok) salvarAuto();
+        toast(r.ok ? (tipo === 'estadio'
+          ? 'Estádio ampliado: +' + fmtMilhar(r.lugares) + ' lugares (' +
+            fmtMilhar(r.capacidade) + ').'
+          : 'Base reforçada.') : r.erro);
+        render();
+      }, 'Investir ' + dinheiro(valor));
+  },
+  'dono-teto': function (el) {
+    var id = el.getAttribute('data-id'), clube = clube(id); if (!clube) return;
+    pedirConfirmacao('Teto de aprovação do ' + clube.nome,
+      'Compras/vendas da IA acima de ' + dinheiro(1000000) +
+      ' vão esperar sua aprovação na aba Dono, e o orçamento de referência ' +
+      'fica em ' + dinheiro(5000000) + '.',
+      function () {
+        var r1 = Nucleo.definirTetoDono(UI.estado, id, 1000000);
+        var r2 = Nucleo.definirOrcamentoDono(UI.estado, id, 5000000);
+        if (r1.ok && r2.ok) salvarAuto();
+        toast(r1.ok && r2.ok ? 'Teto e orçamento definidos.' : (r1.erro || r2.erro));
+        render();
+      }, 'Definir');
+  },
+  'dono-tecnico': function (el) {
+    var id = el.getAttribute('data-id'), clube = clube(id); if (!clube) return;
+    pedirConfirmacao('Contratar técnico experiente p/ o ' + clube.nome + '?',
+      'Salário de ' + dinheiro(90000) + '/mês pago pelo clube enquanto você for presidente.',
+      function () {
+        var r = Nucleo.contratarTecnicoIA(UI.estado, id, 1);
+        if (r.ok) salvarAuto();
+        toast(r.ok ? 'Novo técnico: ' + r.tecnico.nome + '.' : r.erro);
+        render();
+      }, 'Contratar');
+  },
+  'dono-demitir-tecnico': function (el) {
+    var id = el.getAttribute('data-id'), clube = clube(id); if (!clube) return;
+    pedirConfirmacao('Demitir o técnico do ' + clube.nome + '?',
+      'A multa de rescisão sai do caixa do clube e um interino assume.',
+      function () {
+        var r = Nucleo.demitirTecnicoIA(UI.estado, id);
+        if (r.ok) salvarAuto();
+        toast(r.ok ? 'Técnico demitido (multa ' + dinheiro(r.multa) + ').' : r.erro);
+        render();
+      }, 'Demitir');
   },
   /* ---- agência (v6.0) ---- */
   'agencia-aba': function (el) {
