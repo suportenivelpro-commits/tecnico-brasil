@@ -19076,7 +19076,7 @@ function toast(msg) {
    Tela em Opcoes -> Diagnostico (Copiar/Limpar), sem envio automatico.
    Regra p/ catch novo: vazio so p/ cosmetico/audio/feature-detect;
    quem muda estado, persiste, sincroniza ou degrada regra registra. */
-var VERSAO_DIAG = '9.3'; /* acompanhar a versao do Sobre */
+var VERSAO_DIAG = '9.4'; /* acompanhar a versao do Sobre */
 var DIAG_KEY = 'tb3-diagnostico-v1', DIAG_MAX = 50, DIAG_MAX_CHARS = 30000;
 var _diag = { lista: null, timer: null };
 function diagLimparTexto(txt) {
@@ -25646,7 +25646,7 @@ TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   var clubesBrasil = clubesBrasilDados().length; /* v7.6 UX5-5 contagem calculada */
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.3</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.4</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     (ehWeb()
       ? 'Na web, você joga logado com seu e-mail e a carreira fica ' +
@@ -25655,6 +25655,14 @@ TELAS.sobre = function () {
         'na nuvem e a mesma carreira continua no navegador e no APK. ') +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v9.4 — escanteio do canto e 3D mais fluido:</b> ' +
+    'o escanteio agora é cobrado do canto de verdade, com o cobrador na bola ' +
+    'e a disputa montada na área (corte de transmissão, como na TV, quando a ' +
+    'bola está longe; falta e pênalti ganharam o mesmo cuidado). Nenhum ' +
+    'escanteio, chute ou gol é mais descartado da fila da transmissão. E o 3D ' +
+    'ficou mais fluido: câmera, animação e fade andam pelo tempo real do ' +
+    'quadro (sem pulso de velocidade), a qualidade adaptativa parou de oscilar ' +
+    'e o desenho faz menos trabalho invisível por quadro.</p>' +
     '<p class="muted"><b>v9.3 — modo Dono/SAF e amistosos sem duplicar:</b> ' +
     'compre participação (%) em clubes com seu dinheiro pessoal, aos poucos: ' +
     'acionista recebe dividendos e vota nas decisões grandes; com 51% ou mais ' +
@@ -28929,6 +28937,7 @@ function criarCena2D(p, clubesInfo) {
       roteirosPreMontados: 0, roteirosPreUsados: 0,
       golsEncenados: 0, golsCruzaram: 0, defesasEncenadas: 0,
       batidasFalta: 0, batidasEscanteio: 0, disputasArea: 0,
+      cortesBolaParada: 0, batidasForaDoPonto: 0,
       transicoesComCausa: 0, transicoesSemCausa: 0,
       reposicoesEncenadas: 0 }, legendaAte: 0,
     comemoracao: null, replay: null, proximoNumero: [12, 12],
@@ -29062,6 +29071,8 @@ function enfileirarEventos2D(cena, eventos) {
           cena.roteiro.ev.tipo === tipoPrecCena &&
           cena.roteiro.ev.lado === ev.lado &&
           Math.abs(num(cena.roteiro.ev.minuto) - num(ev.minuto)) <= 1) {
+        /* v9.4 cobrador certo: quem cobrou o precursor cobra o lance */
+        ev._cobradorId = cena.roteiro.ev.jogadorId || ev._cobradorId;
         cena._substituirRoteiro = ev; novos++; return;
       }
       var tipoPrec = ev.origem === 'escanteio' ? 'escanteio'
@@ -29072,24 +29083,36 @@ function enfileirarEventos2D(cena, eventos) {
           var prec = cena.fila[ip];
           if (prec.tipo === tipoPrec && prec.lado === ev.lado &&
               Math.abs(num(prec.minuto) - num(ev.minuto)) <= 1) {
+            ev._cobradorId = prec.jogadorId || ev._cobradorId; /* v9.4 */
             cena.fila.splice(ip, 1); break;
           }
         }
       }
     }
     cena.fila.push(ev);
-    /* teto total da fila: mantem os ultimos lances; gol/penalti so
-       caem se a fila inteira for de lances grandes (teto duro 12). */
+    /* v9.4 teto da fila por PRIORIDADE: escanteio/chute/gol (e os
+       precursores falta/penalti) NUNCA caem no cap — antes o cap de 8
+       descartava escanteio/chute em 1x/Só lances. Cai primeiro o
+       descartavel (cartao/sub/lesao/inicio/fim); se a fila inteira
+       for de lance grande, ela cresce (a cena acelera com fila>3 e
+       o relogio segura por roteiro, entao drena) ate o teto duro. */
+    var PROTEGIDOS_FILA = { escanteio: 1, chute: 1, gol: 1,
+      falta_perigosa: 1, penalti_marcado: 1 };
+    var ORDEM_DESCARTE_FILA = ['cartao_amarelo', 'substituicao', 'lesao',
+      'cartao_vermelho', 'inicio', 'inicio_segundo_tempo',
+      'fim_primeiro_tempo', 'fim'];
     while (cena.fila.length > 8) {
-      var idxCai = cena.fila.findIndex(function (e) {
-        return e.tipo !== 'gol' && e.tipo !== 'penalti_marcado';
-      });
-      if (idxCai < 0) {
-        if (cena.fila.length <= 12) break;
-        idxCai = cena.fila.findIndex(function (e) { return e.tipo !== 'gol'; });
-        if (idxCai < 0) idxCai = 0;
-      }
+      var idxCai = -1;
+      for (var od = 0; od < ORDEM_DESCARTE_FILA.length && idxCai < 0; od++)
+        idxCai = cena.fila.findIndex(function (e) {
+          return e.tipo === ORDEM_DESCARTE_FILA[od]; });
+      if (idxCai < 0)
+        idxCai = cena.fila.findIndex(function (e) {
+          return !PROTEGIDOS_FILA[e.tipo]; });
+      if (idxCai < 0) break; /* so lance grande: mantem todos (drena
+        com relogio segurado por roteiro + cena acelerada fila>3) */
       cena.fila.splice(idxCai, 1);
+      cena.metricas.descartesFila = (cena.metricas.descartesFila || 0) + 1;
     }
     novos++;
   });
@@ -29333,6 +29356,9 @@ function montarRoteiro2D(cena, ev) {
     contato2Em: null };
   function pontoBola(t, x, y) { rot.bola.push({ t: t, x: x, y: y }); }
   function moverPara(jog, x, y) { if (jog) rot.mover[jog.id] = [clamp(x, 2, 98), clamp(y, 2, 98)]; }
+  /* v9.4 cobrador atras da bola pode ficar FORA da linha (canto):
+     sem o clamp 2..98, senao ele nasce dentro do campo colado na bola */
+  function moverParaLivre(jog, x, y) { if (jog) rot.mover[jog.id] = [x, y]; }
   /* elenco inteiro no lance: bloco compacto em volta do foco, linha
      defensiva, apoio, rebote — ninguem fica plantado na ancora. */
   function moverBloco(focoX, focoY, atacando) {
@@ -29369,7 +29395,9 @@ function montarRoteiro2D(cena, ev) {
       });
       break;
     case 'escanteio': {
-      var cantoX = rng() < 0.5 ? 1.4 : 98.6;
+      /* v9.4 canto do mesmo lado do destino na area: canto oposto
+         fazia cruzamento de ate 62u que a bola nao alcancava no tempo */
+      var cantoX = ladoX < 50 ? 1.4 : 98.6;
       var cantoY = yAtaque2D(li, 1.4);
       rot.cobradorId = autor ? autor.id : null;
       rot.dur = ev.resultado === 'afastado' ? 2000 : 1600;
@@ -29623,10 +29651,16 @@ function montarRoteiro2D(cena, ev) {
       function (j) { return !j.gk; });
     /* bola parada de verdade: cobrador busca, leva e coloca a bola;
        espera atras dela (barreira/GK/area se montam) antes da batida */
-    function prepararBolaParada(cobrador, ponto, atras) {
+    function prepararBolaParada(cobrador, ponto, atras, tipoParada) {
       if (!cobrador) return [];
       var alvos = {}; alvos[cobrador.id] = atras;
-      moverPara(cobrador, atras[0], atras[1]);
+      moverParaLivre(cobrador, atras[0], atras[1]);
+      /* v9.4 metadados p/ o corte de transmissao + gate da batida:
+         ponto exato, cobrador e posicao atras da bola (sem clamp) */
+      rot.bolaParada = { tipo: tipoParada || 'bola-parada',
+        ponto: [ponto[0], ponto[1]], atras: [atras[0], atras[1]],
+        cobradorId: cobrador.id };
+      rot.cobradorId = cobrador.id;
       return [
         { tipo: 'busca', jogId: cobrador.id, causa: 'colocacao',
           fase: 'preparacao',
@@ -29719,17 +29753,28 @@ function montarRoteiro2D(cena, ev) {
       var destino = rot.golPos || [50, yAtaque2D(li, -1.35)];
       if (ev.origem === 'escanteio') {
         var canto = [rot.chutePos[0] < 50 ? 1.4 : 98.6, yAtaque2D(li, 1.4)];
-        var cobrador = listaCena2D(cena).filter(function (j) {
+        /* v9.4 cobrador certo: o do precursor (_cobradorId) ou o
+           assistente do gol; so sem nenhum dos dois, o mais perto */
+        var cobrador = null;
+        [ev._cobradorId, ev.tipo === 'gol' ? ev.jogador2Id : null]
+          .forEach(function (idCob) {
+            if (cobrador || !idCob || idCob === autor.id) return;
+            var candCob = cena.jogadores[idCob];
+            if (candCob && candCob.lado === li && !candCob.gk &&
+                !candCob.saindo) cobrador = candCob;
+          });
+        if (!cobrador) cobrador = listaCena2D(cena).filter(function (j) {
           return j.lado === li && !j.gk && j.id !== autor.id && !j.saindo;
         }).sort(function (a, b) {
           return Math.hypot(a.x - canto[0], a.y - canto[1]) -
             Math.hypot(b.x - canto[0], b.y - canto[1]);
         })[0];
+        rot.cantoPos = canto;
         if (cobrador) {
           rot.cobradorId = cobrador.id;
           etapas = etapas.concat(prepararBolaParada(cobrador, canto,
-            [canto[0] + (canto[0] < 50 ? -1.7 : 1.7),
-             yAtaque2D(li, -0.6)]));
+            [canto[0] + (canto[0] < 50 ? -1.5 : 1.5),
+             yAtaque2D(li, -0.1)], 'escanteio'));
           etapas.push({ tipo: 'cruzamento', paraId: autor.id,
             para: rot.chutePos, causa: 'escanteio', batida: 'escanteio',
             fase: 'cruzamento',
@@ -29739,11 +29784,13 @@ function montarRoteiro2D(cena, ev) {
         }
         acrescentarDesfecho(etapas, destino, null);
       } else if (ev.origem === 'falta' || ev.origem === 'penalti') {
+        /* atras dentro do gate da batida (cobrador <=2,5u da bola) */
         var atrasF = ev.origem === 'penalti'
-          ? [rot.chutePos[0], rot.chutePos[1] + (li === 0 ? 3.2 : -3.2)]
-          : [rot.chutePos[0] + (rot.chutePos[0] < 50 ? -2.2 : 2.2),
-             rot.chutePos[1] + (li === 0 ? 2.4 : -2.4)];
-        etapas = etapas.concat(prepararBolaParada(autor, rot.chutePos, atrasF));
+          ? [rot.chutePos[0], rot.chutePos[1] + (li === 0 ? 2.2 : -2.2)]
+          : [rot.chutePos[0] + (rot.chutePos[0] < 50 ? -1.6 : 1.6),
+             rot.chutePos[1] + (li === 0 ? 1.7 : -1.7)];
+        etapas = etapas.concat(prepararBolaParada(autor, rot.chutePos, atrasF,
+          ev.origem === 'penalti' ? 'penalti' : 'falta'));
         acrescentarDesfecho(etapas, destino,
           ev.origem === 'falta' ? 'falta' : 'penalti');
       } else if (parceiro && parceiro.lado === li && !parceiro.gk &&
@@ -29775,18 +29822,24 @@ function montarRoteiro2D(cena, ev) {
       if (afastadorE) moverPara(afastadorE, destinoArea[0], destinoArea[1]);
       var repoE = maisPerto(1 - li, [50, yAtaque2D(li, 34)],
         function (j) { return !j.gk && (!afastadorE || j.id !== afastadorE.id); });
+      rot.cantoPos = cantoE;
       etapas = prepararBolaParada(autor, cantoE,
-        [cantoE[0] + (cantoE[0] < 50 ? -1.7 : 1.7), yAtaque2D(li, -0.6)]);
+        [cantoE[0] + (cantoE[0] < 50 ? -1.5 : 1.5), yAtaque2D(li, -0.1)],
+        'escanteio');
+      /* v9.4 desfecho/contato = afastamento, nao a batida: a legenda
+         final so entra quando a zaga tira a bola da area */
       etapas.push({ tipo: 'cruzamento',
         paraId: afastadorE ? afastadorE.id : null, para: destinoArea,
-        causa: 'escanteio', batida: 'escanteio', desfecho: true,
-        fase: 'cruzamento', dur: 1180, altura: 2.4, alturaFinal: 1.55,
+        causa: 'escanteio', batida: 'escanteio',
+        fase: 'cruzamento',
+        dur: durVoo(cantoE, destinoArea, 22, 950, 1500),
+        altura: 2.4, alturaFinal: 1.55,
         curva: cantoE[0] < 50 ? 3.2 : -3.2 });
       if (repoE) {
         moverPara(repoE, 50, yAtaque2D(li, 34));
         etapas.push({ tipo: 'voo', para: [50, yAtaque2D(li, 34)],
           paraId: repoE.id, causa: 'afastamento', contato2: true,
-          fase: 'rebote', dur: 900, altura: 1.1 });
+          desfecho: true, fase: 'rebote', dur: 900, altura: 1.1 });
         etapas.push({ tipo: 'espera', jogId: repoE.id,
           causa: 'afastamento', fase: 'reposicao', dur: 300 });
       }
@@ -29802,9 +29855,9 @@ function montarRoteiro2D(cena, ev) {
       var repoF = maisPerto(1 - li, [50, yAtaque2D(li, 36)],
         function (j) { return !j.gk && (!afastadorF || j.id !== afastadorF.id); });
       etapas = prepararBolaParada(autor, pontoFalta,
-        [pontoFalta[0] + (pontoFalta[0] < 50 ? -2.2 : 2.2),
-         pontoFalta[1] + (li === 0 ? 2.4 : -2.4)]);
-      etapas.push({ tipo: 'voo', para: destinoFalta, desfecho: true,
+        [pontoFalta[0] + (pontoFalta[0] < 50 ? -1.6 : 1.6),
+         pontoFalta[1] + (li === 0 ? 1.7 : -1.7)], 'falta');
+      etapas.push({ tipo: 'voo', para: destinoFalta,
         causa: 'falta', batida: 'falta', fase: 'cruzamento', dur: 920,
         altura: 2.0, alturaFinal: 1.4,
         curva: pontoFalta[0] < 50 ? -2.4 : 2.4,
@@ -29813,7 +29866,7 @@ function montarRoteiro2D(cena, ev) {
         moverPara(repoF, 50, yAtaque2D(li, 36));
         etapas.push({ tipo: 'voo', para: [50, yAtaque2D(li, 36)],
           paraId: repoF.id, causa: 'afastamento', contato2: true,
-          fase: 'rebote', dur: 880, altura: 1.0 });
+          desfecho: true, fase: 'rebote', dur: 880, altura: 1.0 });
         etapas.push({ tipo: 'espera', jogId: repoF.id,
           causa: 'afastamento', fase: 'reposicao', dur: 300 });
       }
@@ -29821,9 +29874,14 @@ function montarRoteiro2D(cena, ev) {
     } else if (ev.tipo === 'penalti_marcado' && autor) {
       rot.chutePos = [50, yAtaque2D(li, 11.5)];
       etapas = prepararBolaParada(autor, rot.chutePos,
-        [50, yAtaque2D(li, 14.7)]);
+        [50, yAtaque2D(li, 13.7)], 'penalti');
       etapas.push({ tipo: 'espera', jogId: autor.id, para: rot.chutePos,
         causa: 'penalti', fase: 'preparacao', dur: 700, desfecho: true });
+    }
+    if (etapas && (ev.tipo === 'escanteio' || ev.tipo === 'falta_perigosa') &&
+        !etapas.some(function (e) { return e && e.desfecho; })) {
+      var etBat = etapas.filter(function (e) { return e && e.batida; })[0];
+      if (etBat) etBat.desfecho = true; /* sem afastamento: contato na area */
     }
     if (etapas) {
       rot.etapas = etapas.filter(Boolean);
@@ -29848,10 +29906,10 @@ function legendaGenericaCena(ev, autor) {
     case 'gol': case 'chute':
       return ev.origem === 'penalti' ? 'Pênalti! ' + nome + ' ajeita a bola e respira…'
         : ev.origem === 'falta' ? 'Falta perigosa! ' + nome + ' prepara a cobrança…'
-        : ev.origem === 'escanteio' ? 'Escanteio na área! ' + nome + ' sobe pra disputar…'
+        : ev.origem === 'escanteio' ? 'Escanteio! A cobrança vem do canto…'
         : 'Ataque perigoso! ' + nome + ' recebe e prepara…';
-    case 'escanteio': return 'Escanteio! A bola vai pra área…';
-    case 'falta_perigosa': return 'Falta perigosa! Barreira montada…';
+    case 'escanteio': return 'Escanteio! A cobrança vem do canto…';
+    case 'falta_perigosa': return 'Falta perigosa! ' + nome + ' prepara a cobrança…';
     case 'penalti_marcado': return 'Pênalti marcado! O árbitro aponta a marca…';
     case 'cartao_amarelo': case 'cartao_vermelho':
       return 'O árbitro chama ' + nome + ' pra conversa…';
@@ -30147,6 +30205,16 @@ function snapshotPrevCena(cena) {
   });
   var pb = cena._prevBola || (cena._prevBola = [0, 0]);
   pb[0] = cena.bola.x; pb[1] = cena.bola.y;
+  /* v9.4 arbitros e altura da bola tambem interpolam (antes pulavam
+     no passo quantizado de 16/32ms = judder visivel) */
+  var pa = cena._prevArbitro || (cena._prevArbitro = [0, 0]);
+  pa[0] = cena.arbitro.x; pa[1] = cena.arbitro.y;
+  var pas = cena._prevAssistentes || (cena._prevAssistentes = [[0, 0], [0, 0]]);
+  cena.assistentes.forEach(function (a, i) {
+    if (!pas[i]) pas[i] = [0, 0];
+    pas[i][0] = a.x; pas[i][1] = a.y;
+  });
+  cena._prevBolaAltura = cena.bolaAlturaExtra || 0;
 }
 /* v9.1 timestep fixo: a simulacao anda em passos iguais (60/s de
    cena) independente do RAF do aparelho; o resto acumula e vira
@@ -30155,7 +30223,14 @@ function snapshotPrevCena(cena) {
 function avancarCena2D(cena, dtMs, opcoes) {
   if (!cena) return false;
   opcoes = opcoes || {};
-  var vel = [1, 2, 4].indexOf(num(opcoes.velocidade, 1)) >= 0 ? num(opcoes.velocidade, 1) : 1;
+  var velBase = [1, 2, 4].indexOf(num(opcoes.velocidade, 1)) >= 0 ? num(opcoes.velocidade, 1) : 1;
+  /* v9.4 fila grande acelera a CENA (nunca descarta lance p/ drenar):
+     fila>3 => ate +2x sobre a velocidade escolhida, teto 8x */
+  var fatorFila = cena.fila && cena.fila.length > 3
+    ? 1 + Math.min(2, (cena.fila.length - 3) * 0.5) : 1;
+  cena._fatorFila = fatorFila;
+  var vel = Math.min(8, velBase * fatorFila);
+  cena._velocidadeCena = vel;
   garantirPlanoCena(cena); /* so recria se houve alteracao */
   var passo = 16 * vel; /* ~60 passos/s de cena */
   cena._acumPasso = (cena._acumPasso || 0) + clamp(num(dtMs), 0, 100) * vel;
@@ -30169,6 +30244,68 @@ function avancarCena2D(cena, dtMs, opcoes) {
   cena._interpAlpha = clamp(cena._acumPasso / passo, 0, 1);
   cena._passosUltimoFrame = passos;
   return ret || cena2DOcupada(cena);
+}
+/* v9.4 CORTE DE TRANSMISSAO da bola parada: como na TV, quando a bola
+   esta longe do ponto da cobranca a camera corta (fade curto via
+   cortePendente) ja com bola no ponto, cobrador atras dela e a
+   disputa/barreira nas marcas. Antes a preparacao tinha orcamento de
+   tempo mas distancia ilimitada: a bola comecava 40-70u do canto, os
+   tetos estouravam e o cruzamento comecava onde a bola estivesse,
+   deslizando sozinha, com o cobrador ~12u longe. */
+function aplicarCorteBolaParada(cena, rot) {
+  var bp = rot && rot.bolaParada;
+  if (!bp) return false;
+  var cob = cena.jogadores[bp.cobradorId];
+  cena.bola.x = bp.ponto[0]; cena.bola.y = bp.ponto[1];
+  cena.bola.voo = null; cena.bolaAlturaExtra = 0;
+  cena.bola.donoId = cob ? cob.id : null;
+  function posicionar(jog, alvo) {
+    if (!jog || !alvo) return;
+    jog.x = alvo[0]; jog.y = alvo[1]; jog.vx = 0; jog.vy = 0;
+  }
+  posicionar(cob, bp.atras); /* atras da bola, fora do clamp do canto */
+  var idsMarcas = (rot.disputaIds || []).concat(rot.barreiraIds || []);
+  if (rot.afastadorId) idsMarcas.push(rot.afastadorId);
+  if (rot.ev && rot.ev.jogadorId && rot.ev.jogadorId !== bp.cobradorId)
+    idsMarcas.push(rot.ev.jogadorId); /* autor na area (escanteio) */
+  listaCena2D(cena).forEach(function (j) {
+    if (j.gk && rot.mover[j.id]) idsMarcas.push(j.id); /* GK na marca */
+  });
+  idsMarcas.forEach(function (id) {
+    posicionar(cena.jogadores[id], rot.mover[id]);
+  });
+  cena.cortePendente = 1; /* fade curto do corte */
+  cena.metricas.cortesBolaParada++;
+  cena.metricas.transicoesComCausa++;
+  cena._bolaAnt = [cena.bola.x, cena.bola.y];
+  snapshotPrevCena(cena); /* interpolacao nao arrasta do lugar antigo */
+  return true;
+}
+function distBolaParada(cena, rot) {
+  var bp = rot && rot.bolaParada;
+  if (!bp) return null;
+  var cob = cena.jogadores[bp.cobradorId];
+  return { bolaPonto: Math.hypot(cena.bola.x - bp.ponto[0],
+      cena.bola.y - bp.ponto[1]),
+    cobBola: cob ? Math.hypot(cob.x - cena.bola.x, cob.y - cena.bola.y)
+      : 999 };
+}
+/* Ao iniciar bola parada: busca/leva so se a bola ja esta perto
+   (<12u do ponto); longe, corta direto p/ a cobranca montada. */
+function iniciarBolaParadaCena(cena, rot) {
+  if (!rot || !rot.bolaParada || rot._bolaParadaIniciada) return;
+  rot._bolaParadaIniciada = true;
+  var d = distBolaParada(cena, rot);
+  if (!d || d.bolaPonto < 12) return; /* perto: busca/leva natural */
+  aplicarCorteBolaParada(cena, rot);
+  /* pula busca/leva (ja esta montado); mantem a espera de preparacao */
+  while (rot.etapas && rot.etapaIdx < rot.etapas.length &&
+      (rot.etapas[rot.etapaIdx].tipo === 'busca' ||
+       rot.etapas[rot.etapaIdx].tipo === 'leva')) {
+    rot.t += rot.etapas[rot.etapaIdx].dur;
+    rot.etapaIdx++;
+  }
+  rot.etapaT = 0;
 }
 function avancarCenaPasso2D(cena, dt, opcoes, vel) {
   cena.tempo += dt;
@@ -30239,6 +30376,7 @@ function avancarCenaPasso2D(cena, dt, opcoes, vel) {
     cena.destaqueId = cena.roteiro.destaqueId;
     cena.cartao = cena.roteiro.cartao;
     cena.bola.voo = null; cena.bola.donoId = null;
+    iniciarBolaParadaCena(cena, cena.roteiro); /* v9.4 corte se longe */
   }
   if (cena._substituirRoteiro) {
     cena.roteiro = montarRoteiro2D(cena, cena._substituirRoteiro);
@@ -30247,6 +30385,7 @@ function avancarCenaPasso2D(cena, dt, opcoes, vel) {
     cena._legendaFinal = null; cena.legendaSelo = '🎥';
     cena.destaqueId = cena.roteiro.destaqueId;
     cena.bola.voo = null;
+    iniciarBolaParadaCena(cena, cena.roteiro); /* v9.4 */
   }
   var rot = cena.roteiro;
   if (rot) {
@@ -30269,20 +30408,41 @@ function avancarCenaPasso2D(cena, dt, opcoes, vel) {
       var etapa = rot.etapas[rot.etapaIdx];
       if (etapa) {
         if (etapa.de == null) {
+          /* v9.4 GATE da batida: cruzamento/cobranca so com bola no
+             ponto (<=2u) e cobrador junto dela (<=2,5u). Se a
+             preparacao natural nao chegou, corta p/ a posicao certa
+             ANTES de bater — nunca bate de onde estiver. */
+          if (etapa.batida && rot.bolaParada) {
+            var dGate = distBolaParada(cena, rot);
+            if (dGate && (dGate.bolaPonto > 2 || dGate.cobBola > 2.5))
+              aplicarCorteBolaParada(cena, rot);
+          }
           etapa.de = [cena.bola.x, cena.bola.y];
           if (etapa.causa) cena.metricas.transicoesComCausa++;
           else if (etapa.tipo === 'voo' || etapa.tipo === 'passe' ||
               etapa.tipo === 'cruzamento')
             cena.metricas.transicoesSemCausa++;
-          if (etapa.batida === 'falta') cena.metricas.batidasFalta++;
-          if (etapa.batida === 'escanteio') {
+          /* v9.4 metrica HONESTA: so conta batida com bola no ponto
+             (<=3u) e cobrador junto (<=3u) — antes contava a etapa
+             comecando, com a bola a 30u+ do canto */
+          var dBatida = etapa.batida ? distBolaParada(cena, rot) : null;
+          var batidaNoPonto = !dBatida ||
+            (dBatida.bolaPonto <= 3 && dBatida.cobBola <= 3);
+          if (etapa.batida && !batidaNoPonto)
+            cena.metricas.batidasForaDoPonto++;
+          if (etapa.batida === 'falta' && batidaNoPonto)
+            cena.metricas.batidasFalta++;
+          if (etapa.batida === 'escanteio' && batidaNoPonto) {
             cena.metricas.batidasEscanteio++;
             if (rot.disputaIds && rot.disputaIds.length)
               cena.metricas.disputasArea++;
           }
           if (etapa.reposicao) cena.metricas.reposicoesEncenadas++;
           if (etapa.desfecho)
+            /* afastamento: legenda no contato (inicio da etapa);
+               batida com desfecho: perto da chegada; resto: voo */
             rot.legendaEm = cena.tempo + (etapa.tipo === 'espera' ? 130
+              : etapa.contato2 ? etapa.dur * 0.12
               : etapa.dur * (etapa.batida ? 0.84 : 0.62));
           if (etapa.tipo === 'passe' || etapa.tipo === 'cruzamento')
             cena.receptorId = etapa.paraId;
@@ -31666,10 +31826,19 @@ function poseJogador3D(anim, cena, j, dtCena, reduzir) {
 /* --- desenho FK do boneco --- */
 var _cacheGk3D = {};
 function corContrasteGK3D(cena) {
-  var chaveGk = [0, 1].map(function (li) {
-    var inf = cena.clubes[li] || {}; return (inf.cor1 || '') + '/' + (inf.cor2 || '');
-  }).join('|');
-  if (_cacheGk3D[chaveGk]) return _cacheGk3D[chaveGk];
+  /* v9.4 cache na cena por identidade+cores (sem string por frame) */
+  var inf0 = cena.clubes[0] || {}, inf1 = cena.clubes[1] || {};
+  var cacheCena = cena._corGkCache;
+  if (cacheCena && cacheCena.inf0 === inf0 && cacheCena.inf1 === inf1 &&
+      cacheCena.cor0 === inf0.cor1 && cacheCena.cor1 === inf1.cor1)
+    return cacheCena.cor;
+  var chaveGk = (inf0.cor1 || '') + '/' + (inf0.cor2 || '') + '|' +
+    (inf1.cor1 || '') + '/' + (inf1.cor2 || '');
+  if (_cacheGk3D[chaveGk]) {
+    cena._corGkCache = { inf0: inf0, inf1: inf1, cor0: inf0.cor1,
+      cor1: inf1.cor1, cor: _cacheGk3D[chaveGk] };
+    return _cacheGk3D[chaveGk];
+  }
   var opcoes = [[0.98, 0.82, 0.10], [0.98, 0.35, 0.65], [0.55, 0.95, 0.20],
     [0.98, 0.48, 0.10], [0.20, 0.85, 0.90]];
   var cores = [];
@@ -31686,6 +31855,8 @@ function corContrasteGK3D(cena) {
     if (d > melhorDist) { melhorDist = d; melhor = op; }
   });
   _cacheGk3D[chaveGk] = melhor;
+  cena._corGkCache = { inf0: inf0, inf1: inf1, cor0: inf0.cor1,
+    cor1: inf1.cor1, cor: melhor };
   return melhor;
 }
 function direcaoMembro3D(F, L, pitchGraus, abdGraus, sinal) {
@@ -31859,14 +32030,19 @@ function desenharPose3D(buf, bufT, cena, j, pose, anim, lod) {
   membro3D(buf, cintura, ombroC, 0.38 * s, 0.50 * s, 0.27 * s, camisa, F);
   var centroTronco = v3Soma(raiz, v3Esc(T, 0.33 * s));
   if (!j.gk && !ehArbitro && lod < 2) {
+    /* v9.4 spec cacheado por lado na cena (identidade+cor+padrao),
+       sem montar chaveSpec string p/ cada jogador/frame */
     var spec = null;
-    var chaveSpec = (info.id || '') + '|' + (info.cor1 || '') + '|' + (info.padrao || '');
-    if (desenharPose3D._specCache && desenharPose3D._specCache[chaveSpec])
-      spec = desenharPose3D._specCache[chaveSpec];
+    var cacheSpec = cena._specCacheLado || (cena._specCacheLado = [{}, {}]);
+    var entradaSpec = cacheSpec[j.lado];
+    if (entradaSpec && entradaSpec.info === info &&
+        entradaSpec.cor1 === info.cor1 &&
+        entradaSpec.padrao === info.padrao)
+      spec = entradaSpec.spec;
     else {
       try { spec = escudoSpec(info); } catch (e) {}
-      desenharPose3D._specCache = desenharPose3D._specCache || {};
-      desenharPose3D._specCache[chaveSpec] = spec;
+      cacheSpec[j.lado] = { info: info, cor1: info.cor1,
+        padrao: info.padrao, spec: spec };
     }
     padraoCamisa3D(buf, centroTronco, F, latT, T, 0.46 * s, 0.46 * s,
       spec ? spec.padrao : 'solido', camisa, camisa2);
@@ -32095,8 +32271,19 @@ function sujeitosCamera3D(cena) {
     var desfecho = !!(etapa && etapa.desfecho) ||
       (rot.contatoEm != null && rot.t >= rot.contatoEm);
     if (etapa && etapa.fase === 'preparacao' &&
-        (ev.tipo === 'escanteio' || ev.origem === 'escanteio' ||
-         ev.tipo === 'penalti_marcado' || ev.origem === 'penalti'))
+        (ev.tipo === 'escanteio' || ev.origem === 'escanteio')) {
+      /* v9.4 preparacao do escanteio ja enquadra canto + area, p/ o
+         cruzamento nao precisar de corte/zoom na hora da batida */
+      var areaPrep = rot.chutePos
+        ? [mundoX3D(rot.chutePos[1]), mundoZ3D(rot.chutePos[0])]
+        : [gol[0] - (li === 0 ? 11 : -11), 0];
+      return { nome: 'preparacao-escanteio', min: 22, max: 38, base: 28,
+        pontos: [jog(rot.cobradorId) || autor, bola, areaPrep, autor]
+          .filter(Boolean),
+        autor: jog(rot.cobradorId) || autor };
+    }
+    if (etapa && etapa.fase === 'preparacao' &&
+        (ev.tipo === 'penalti_marcado' || ev.origem === 'penalti'))
       return { nome: 'preparacao', min: 18, max: 24, base: 20,
         pontos: [jog(rot.cobradorId) || autor, bola].filter(Boolean),
         autor: jog(rot.cobradorId) || autor };
@@ -32153,9 +32340,18 @@ function sujeitosCamera3D(cena) {
     if (ev.tipo === 'escanteio' ||
         ((ev.tipo === 'chute' || ev.tipo === 'gol') && ev.origem === 'escanteio')) {
       var cobrador = jog(rot.cobradorId) || autor;
-      if (voo || desfecho)
-        return { nome: 'escanteio-voo', min: 20, max: 26, base: 22,
-          pontos: pontosVoo(gol), autor: autor };
+      if (voo || desfecho) {
+        /* v9.4 cruzamento enquadra [bola, area/autor]: antes era
+           bola+gol e a area (destino) ficava fora em ~40% dos frames */
+        var areaAlvo = etapa && etapa.para
+          ? [mundoX3D(etapa.para[1]), mundoZ3D(etapa.para[0])]
+          : rot.chutePos
+            ? [mundoX3D(rot.chutePos[1]), mundoZ3D(rot.chutePos[0])]
+            : autor;
+        return { nome: 'escanteio-voo', min: 22, max: 38, base: 28,
+          pontos: [bola, areaAlvo, autor, gol].filter(Boolean),
+          autor: autor };
+      }
       var area = [gol[0] - (li === 0 ? 11 : -11), 0];
       return { nome: 'escanteio', min: 24, max: 32, base: 26,
         pontos: [cobrador, bola, area, autor].filter(Boolean), autor: autor };
@@ -32278,7 +32474,7 @@ function presetCamera3D(cena, reduzir, aspecto) {
   return { nome: dir.nome, dist: melhor.dist, alvoX: melhor.alvoX,
     alvoZ: melhor.alvoZ, sujeitos: dir.pontos, autor: dir.autor };
 }
-function camera3D(cena, estado, dtMs, reduzirMovimento) {
+function camera3D(cena, estado, dtMs, reduzirMovimento, dtFadeMs) {
   var bola = [mundoX3D(cena.bola.y), mundoZ3D(cena.bola.x)];
   var dt = clamp(num(dtMs, 16), 1, 120) / 1000;
   var preset = presetCamera3D(cena, reduzirMovimento, estado.aspecto);
@@ -32342,7 +32538,10 @@ function camera3D(cena, estado, dtMs, reduzirMovimento) {
     estado.camDist += (preset.dist - estado.camDist) *
       (1 - Math.exp(-dt / tauZoom));
   }
-  estado.fade = Math.max(0, (estado.fade || 0) - dt * 3.2);
+  /* v9.4 fade decai pelo tempo REAL do quadro (nao pelo dt de cena
+     quantizado nem acelerado pela velocidade do jogo) */
+  var dtFade = dtFadeMs == null ? dt : clamp(num(dtFadeMs), 0, 120) / 1000;
+  estado.fade = Math.max(0, (estado.fade || 0) - dtFade * 3.2);
   estado.camX = estado.camAlvoX;
   estado.zoom = 58 / estado.camDist;
   estado.presetCamera = preset.nome;
@@ -32363,12 +32562,18 @@ function criarEstado3D() {
     tempoAnteriorCena: null, estaticoChave: null, estaticoEnviado: false,
     escalaIdx: 0, qualidade: 0, _resCooldownAte: 0, _intervalosRaf: [],
     _ultimoRafMs: 0, _rafDesdeAval: 0, _bolaRot: null, _bolaPosAnt: null,
+    intervaloAlvo: 15, _temposJs: [], _folgaDesde: 0,
+    _mudancasQualidade: 0, _ultimoGetErrorMs: 0, _getErrorCount: 0,
+    _slotDinamico: 0,
     _cssW: 0, _cssH: 0, _cssFrame: -99, ultimoUploadBytes: 0,
     bufEstatico: criarAcumulador3D(16000),
     bufDinamico: criarAcumulador3D(16000),
     bufTransparente: criarAcumulador3D(4000),
     glBufEstatico: null, glBufDinamico: null, glBufTransparente: null,
     glIdxEstatico: null, glIdxDinamico: null, glIdxTransparente: null,
+    /* v9.4 double-buffer dos dinamicos (slot alternado por frame) */
+    glBufDinamicoAlt: null, glBufTransparenteAlt: null,
+    glIdxDinamicoAlt: null, glIdxTransparenteAlt: null,
     projecaoPlaquinha: null, _framePausadoCanvas: null };
 }
 /* v8.9 TELA PRETA: buffer GL novo nasce com tamanho 0. Se _capGl do
@@ -32378,7 +32583,10 @@ function criarEstado3D() {
 function resetarCapsGl3D(estado) {
   if (!estado) return;
   [estado.bufEstatico, estado.bufDinamico, estado.bufTransparente]
-    .forEach(function (b) { if (b) { b._capGl = 0; b._capIdxGl = 0; } });
+    .forEach(function (b) {
+      if (b) { b._capGl = 0; b._capIdxGl = 0;
+        b._capsGl = [0, 0]; b._capsIdxGl = [0, 0]; }
+    });
   estado.estaticoEnviado = false;
 }
 function liberarContextoEstado3D(estado) {
@@ -32394,6 +32602,8 @@ function liberarContextoEstado3D(estado) {
       estado.glBufTransparente = null;
     estado.glIdxEstatico = estado.glIdxDinamico =
       estado.glIdxTransparente = null;
+    estado.glBufDinamicoAlt = estado.glBufTransparenteAlt = null;
+    estado.glIdxDinamicoAlt = estado.glIdxTransparenteAlt = null;
     resetarCapsGl3D(estado);
   }
 }
@@ -32460,6 +32670,10 @@ function iniciarWebGL3D(canvas, estado) {
   estado.glIdxEstatico = gl.createBuffer();
   estado.glIdxDinamico = gl.createBuffer();
   estado.glIdxTransparente = gl.createBuffer();
+  estado.glBufDinamicoAlt = gl.createBuffer();
+  estado.glBufTransparenteAlt = gl.createBuffer();
+  estado.glIdxDinamicoAlt = gl.createBuffer();
+  estado.glIdxTransparenteAlt = gl.createBuffer();
   resetarCapsGl3D(estado); /* contexto novo: buffers com tamanho 0 */
   estado.locPos = gl.getAttribLocation(prog, 'aPos');
   estado.locNormal = gl.getAttribLocation(prog, 'aNormal');
@@ -32529,23 +32743,41 @@ function montarBuffers3D(cena, estado, dtCena, reduzir) {
 }
 var COR_BOLA3D = [0.97, 0.97, 0.97], COR_BOLA_FAIXA3D = [0.10, 0.12, 0.10];
 /* compatibilidade de teste: monta e devolve o resumo dos buffers */
-function montarVertices3D(cena, estado) {
+function montarVertices3D(cena, estado, dtMs) {
   if (!estado) estado = criarEstado3D();
   if (estado.partidaRef !== cena.p) {
     estado.partidaRef = cena.p; estado.anim = {};
     estado.tempoAnteriorCena = null; estado.camAlvoX = null;
     estado._bolaPosAnt = null;
   }
-  var dtCena = estado.tempoAnteriorCena == null ? 16
-    : clamp(cena.tempo - estado.tempoAnteriorCena, 0, 120);
+  /* v9.4 dt real do quadro x velocidade (nao o delta quantizado
+     da simulacao em passos de 16/32ms) */
+  var dtCena = clamp(num(dtMs, 16.7), 0, 100) *
+    clamp(num(cena._velocidadeCena, 1), 1, 8);
   estado.tempoAnteriorCena = cena.tempo;
   return montarBuffers3D(cena, estado, dtCena, false);
 }
-/* resolucao adaptativa por intervalo REAL entre RAFs (v8.9): degraus
-   quantizados com cooldown/histerese; so redimensiona quando o degrau
-   ou o CSS muda (antes: DPR por CPU redimensionando todo frame). */
-function registrarIntervaloRaf3D(estado, agoraMs) {
-  if (!estado || !agoraMs) return;
+/* v9.4 CONTROLADOR UNICO de qualidade adaptativa (antes dois
+   independentes — resolucao/qualidade aqui e teto de render em
+   avaliarRitmoRender3D — oscilavam em ciclo de ~7s: um degradava,
+   o outro subia). Agora um so, com histerese de verdade:
+   - degrada RAPIDO (cooldown 1,2s) quando o p95 do intervalo RAF
+     passa de 20ms;
+   - CPU vs GPU: tempo de JS alto (>8ms p95) degrada QUALIDADE
+     (LOD/montagem) primeiro; JS leve com RAF lento = GPU, degrada
+     RESOLUCAO primeiro; teto de render 30fps e o ultimo degrau;
+   - sobe SO apos 25s de folga sustentada (p95<17,2ms e JS leve),
+     um degrau por vez — ciclo de oscilacao impossivel em segundos.
+   registrarIntervaloRaf3D e avaliarRitmoRender3D delegam p/ ca
+   (dedupe por timestamp: chamar os dois nao conta o frame 2x). */
+function controladorQualidade3D(estado, agoraMs, tempoJsMs) {
+  if (!estado || !agoraMs) return estado ? (estado.intervaloAlvo || 15) : 15;
+  if (estado.intervaloAlvo == null) estado.intervaloAlvo = 15;
+  if (estado.escalaIdx == null) estado.escalaIdx = 0;
+  if (estado.qualidade == null) estado.qualidade = 0;
+  if (!estado._intervalosRaf) estado._intervalosRaf = [];
+  if (!estado._temposJs) estado._temposJs = [];
+  if (estado._ultimoRafMs === agoraMs) return estado.intervaloAlvo;
   if (estado._ultimoRafMs) {
     var intervalo = agoraMs - estado._ultimoRafMs;
     if (intervalo > 0 && intervalo < 250) {
@@ -32554,31 +32786,61 @@ function registrarIntervaloRaf3D(estado, agoraMs) {
     }
   }
   estado._ultimoRafMs = agoraMs;
-  /* v9.0 avalia a cada 30 frames (antes ordenava 90 TODO frame) e
-     degrada em cascata: resolucao primeiro, depois qualidade visual
-     (LOD/rede/confete) — aparelho fraco degrada sem travar; sobrando
-     folga sustentada, sobe de volta (qualidade antes da resolucao). */
+  var jsMs = tempoJsMs != null ? num(tempoJsMs)
+    : (estado.ultimoMs != null ? num(estado.ultimoMs) : null);
+  if (jsMs != null && jsMs >= 0 && jsMs < 250) {
+    estado._temposJs.push(jsMs);
+    if (estado._temposJs.length > 90) estado._temposJs.shift();
+  }
   estado._rafDesdeAval = (estado._rafDesdeAval || 0) + 1;
   if (estado._rafDesdeAval < 30 || estado._intervalosRaf.length < 30 ||
-      agoraMs < estado._resCooldownAte) return;
+      agoraMs < (estado._resCooldownAte || 0)) return estado.intervaloAlvo;
   estado._rafDesdeAval = 0;
-  var ordenados = estado._intervalosRaf.slice().sort(function (a, b) { return a - b; });
-  var p95 = ordenados[Math.floor(ordenados.length * 0.95)] || 16.7;
-  estado._ultimoP95Raf = p95;
-  if (p95 > 20) {
-    if (estado.escalaIdx < ESCALAS_RES3D.length - 1) estado.escalaIdx++;
-    else if ((estado.qualidade || 0) < 2)
-      estado.qualidade = (estado.qualidade || 0) + 1;
-    else return;
-    estado._resCooldownAte = agoraMs + 1200;
-    estado._intervalosRaf.length = 0;
-  } else if (p95 < 17.2) {
-    if ((estado.qualidade || 0) > 0) estado.qualidade--;
-    else if (estado.escalaIdx > 0) estado.escalaIdx--;
-    else return;
-    estado._resCooldownAte = agoraMs + 6000;
-    estado._intervalosRaf.length = 0;
+  function p95De(arr) {
+    if (!arr.length) return 0;
+    var ord = arr.slice().sort(function (a, b) { return a - b; });
+    return ord[Math.floor(ord.length * 0.95)] || ord[ord.length - 1];
   }
+  var p95 = p95De(estado._intervalosRaf);
+  var p95Js = estado._temposJs.length >= 15 ? p95De(estado._temposJs) : 0;
+  estado._ultimoP95Raf = p95; estado._ultimoP95Js = p95Js;
+  function mudou() {
+    estado._mudancasQualidade = (estado._mudancasQualidade || 0) + 1;
+    estado._ultimaMudancaQualidadeEm = agoraMs;
+    estado._intervalosRaf.length = 0; estado._temposJs.length = 0;
+  }
+  if (p95 > 20) {
+    estado._folgaDesde = 0;
+    /* subiu e teve que degradar logo depois: aprende o teto do
+       aparelho e nao sobe mais nesta partida (fim do ciclo) */
+    if (estado._subiuEm && agoraMs - estado._subiuEm < 15000)
+      estado._naoSubirMais = true;
+    var cpuPesada = p95Js > 8;
+    if (cpuPesada && estado.qualidade < 2) estado.qualidade++;
+    else if (estado.escalaIdx < ESCALAS_RES3D.length - 1) estado.escalaIdx++;
+    else if (estado.qualidade < 2) estado.qualidade++;
+    else if (estado.intervaloAlvo < 30) estado.intervaloAlvo = 30;
+    else return estado.intervaloAlvo;
+    estado._resCooldownAte = agoraMs + 1200; /* degrada rapido */
+    mudou();
+  } else if (p95 < 17.2 && p95Js < 6 && !estado._naoSubirMais) {
+    /* folga: so sobe apos 25s SUSTENTADOS assim */
+    if (!estado._folgaDesde) estado._folgaDesde = agoraMs;
+    if (agoraMs - estado._folgaDesde >= 25000) {
+      if (estado.qualidade > 0) estado.qualidade--;
+      else if (estado.escalaIdx > 0) estado.escalaIdx--;
+      else if (estado.intervaloAlvo >= 30) estado.intervaloAlvo = 15;
+      else { estado._folgaDesde = 0; return estado.intervaloAlvo; }
+      estado._folgaDesde = 0; /* proximo degrau: outros 25s de folga */
+      estado._subiuEm = agoraMs;
+      estado._resCooldownAte = agoraMs + 2000;
+      mudou();
+    }
+  } else estado._folgaDesde = 0;
+  return estado.intervaloAlvo;
+}
+function registrarIntervaloRaf3D(estado, agoraMs, tempoJsMs) {
+  return controladorQualidade3D(estado, agoraMs, tempoJsMs);
 }
 function ajustarCanvas3D(canvas, estado) {
   if (!canvas || !canvas.getBoundingClientRect) return;
@@ -32626,11 +32888,35 @@ function desenharCena3D(canvas, cena, dtMs, reduzirMovimento) {
     cena.bola.x = cena._prevBola[0] + (bx - cena._prevBola[0]) * alpha;
     cena.bola.y = cena._prevBola[1] + (by - cena._prevBola[1]) * alpha;
   }
+  /* v9.4 arbitro/assistentes e altura da bola interpolam junto */
+  var arbX = cena.arbitro.x, arbY = cena.arbitro.y;
+  if (cena._prevArbitro) {
+    cena.arbitro.x = cena._prevArbitro[0] +
+      (arbX - cena._prevArbitro[0]) * alpha;
+    cena.arbitro.y = cena._prevArbitro[1] +
+      (arbY - cena._prevArbitro[1]) * alpha;
+  }
+  var assistGuardados = cena.assistentes.map(function (a) { return [a.x, a.y]; });
+  if (cena._prevAssistentes) cena.assistentes.forEach(function (a, i) {
+    var pa = cena._prevAssistentes[i];
+    if (!pa) return;
+    a.x = pa[0] + (a.x - pa[0]) * alpha;
+    a.y = pa[1] + (a.y - pa[1]) * alpha;
+  });
+  var alturaGuardada = cena.bolaAlturaExtra || 0;
+  if (cena._prevBolaAltura != null)
+    cena.bolaAlturaExtra = cena._prevBolaAltura +
+      (alturaGuardada - cena._prevBolaAltura) * alpha;
   try {
     return desenharCena3DInterno(canvas, cena, dtMs, reduzirMovimento);
   } finally {
     guardados.forEach(function (g) { g[0].x = g[1]; g[0].y = g[2]; });
     cena.bola.x = bx; cena.bola.y = by;
+    cena.arbitro.x = arbX; cena.arbitro.y = arbY;
+    cena.assistentes.forEach(function (a, i) {
+      a.x = assistGuardados[i][0]; a.y = assistGuardados[i][1];
+    });
+    cena.bolaAlturaExtra = alturaGuardada;
   }
 }
 function desenharCena3DInterno(canvas, cena, dtMs, reduzirMovimento) {
@@ -32647,11 +32933,16 @@ function desenharCena3DInterno(canvas, cena, dtMs, reduzirMovimento) {
   var gl = estado.gl, inicio = Date.now();
   ajustarCanvas3D(canvas, estado);
   if (!canvas.width || !canvas.height) return false;
-  var dtCena = estado.tempoAnteriorCena == null ? 16
-    : clamp(cena.tempo - estado.tempoAnteriorCena, 0, 120);
+  /* v9.4 dt REAL do quadro x velocidade da cena: antes camera,
+     animacao e fade usavam o delta quantizado da simulacao
+     (16/32ms alternando) = pulso de velocidade ~2x a cada ~23
+     frames (judder), mesmo com jogadores/bola interpolados */
+  var dtRealMs = clamp(num(dtMs, 16.7), 0, 100);
+  var dtCena = dtRealMs * clamp(num(cena._velocidadeCena, 1), 1, 8);
   estado.tempoAnteriorCena = cena.tempo;
-  /* dt da camera = dt da cena (antes divergiam com a velocidade) */
-  var cam = camera3D(cena, estado, Math.max(dtCena, 1), reduzirMovimento);
+  estado._dtRenderMs = dtRealMs; estado._dtCenaRenderMs = dtCena;
+  var cam = camera3D(cena, estado, Math.max(dtCena, 1), reduzirMovimento,
+    dtRealMs);
   var resumo = montarBuffers3D(cena, estado, dtCena, reduzirMovimento);
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.enable(gl.DEPTH_TEST);
@@ -32667,14 +32958,28 @@ function desenharCena3DInterno(canvas, cena, dtMs, reduzirMovimento) {
     gl.uniform3f(estado.locCamera, cam.olho[0], cam.olho[1], cam.olho[2]);
   }
   var uploadBytes = 0, erroGl = 0;
-  function checarErro() {
-    if (gl.getError) { var e = gl.getError(); if (e) erroGl = e; }
+  /* v9.4 getError e sincrono/caro em driver Android e era chamado
+     5x/frame: agora so na inicializacao (primeiros frames), 1x/s e
+     no retry de erro — o fallback de tela preta continua valendo */
+  function checarErro(forcar) {
+    if (!gl.getError) return;
+    var agoraErro = Date.now();
+    if (!forcar && estado.frames >= 5 &&
+        agoraErro - (estado._ultimoGetErrorMs || 0) < 1000) return;
+    estado._ultimoGetErrorMs = agoraErro;
+    estado._getErrorCount = (estado._getErrorCount || 0) + 1;
+    var e = gl.getError(); if (e) erroGl = e;
   }
-  function enviar(glBuf, glIdx, acumulador, estatico) {
+  function enviar(glBuf, glIdx, acumulador, estatico, slot) {
     if (!acumulador.n) return;
+    /* v9.4 caps por slot do double-buffer (dinamicos alternam) */
+    if (!acumulador._capsGl) acumulador._capsGl = [acumulador._capGl || 0, 0];
+    if (!acumulador._capsIdxGl)
+      acumulador._capsIdxGl = [acumulador._capIdxGl || 0, 0];
+    var sl = estatico ? 0 : (slot || 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, glBuf);
     if (!(estatico && estado.estaticoEnviado)) {
-      if (gl.bufferSubData && acumulador._capGl >= acumulador.n) {
+      if (gl.bufferSubData && acumulador._capsGl[sl] >= acumulador.n) {
         gl.bufferSubData(gl.ARRAY_BUFFER, 0,
           acumulador.dados.subarray(0, acumulador.n * STRIDE3D));
         uploadBytes += acumulador.n * STRIDE3D * 4;
@@ -32683,11 +32988,12 @@ function desenharCena3DInterno(canvas, cena, dtMs, reduzirMovimento) {
         gl.bufferData(gl.ARRAY_BUFFER,
           acumulador.dados.subarray(0, acumulador.n * STRIDE3D),
           estatico ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW);
-        acumulador._capGl = acumulador.n;
+        acumulador._capsGl[sl] = acumulador.n;
+        if (sl === 0) acumulador._capGl = acumulador.n;
         uploadBytes += acumulador.n * STRIDE3D * 4;
       }
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glIdx);
-      if (gl.bufferSubData && acumulador._capIdxGl >= acumulador.ni) {
+      if (gl.bufferSubData && acumulador._capsIdxGl[sl] >= acumulador.ni) {
         gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0,
           acumulador.indices.subarray(0, acumulador.ni));
         uploadBytes += acumulador.ni * 2;
@@ -32695,11 +33001,11 @@ function desenharCena3DInterno(canvas, cena, dtMs, reduzirMovimento) {
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,
           acumulador.indices.subarray(0, acumulador.ni),
           estatico ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW);
-        acumulador._capIdxGl = acumulador.ni;
+        acumulador._capsIdxGl[sl] = acumulador.ni;
+        if (sl === 0) acumulador._capIdxGl = acumulador.ni;
         uploadBytes += acumulador.ni * 2;
       }
       if (estatico) estado.estaticoEnviado = true;
-      checarErro();
     } else {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glIdx);
     }
@@ -32715,29 +33021,37 @@ function desenharCena3DInterno(canvas, cena, dtMs, reduzirMovimento) {
     if (gl.drawElements)
       gl.drawElements(gl.TRIANGLES, acumulador.ni, gl.UNSIGNED_SHORT, 0);
     else gl.drawArrays(gl.TRIANGLES, 0, acumulador.n);
-    checarErro();
   }
   function desenharTudo() {
     gl.clearColor(0.03, 0.07, 0.10, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     /* blend so no transparente; opacos sem blend (v8.9) */
     if (gl.disable && gl.BLEND != null) gl.disable(gl.BLEND);
-    enviar(estado.glBufEstatico, estado.glIdxEstatico, estado.bufEstatico, true);
-    enviar(estado.glBufDinamico, estado.glIdxDinamico, estado.bufDinamico, false);
+    /* v9.4 double-buffer: dinamicos alternam de slot a cada frame,
+       p/ o upload nao sincronizar com o buffer em uso na GPU */
+    var slot = estado._slotDinamico || 0;
+    enviar(estado.glBufEstatico, estado.glIdxEstatico, estado.bufEstatico, true, 0);
+    enviar(slot ? estado.glBufDinamicoAlt : estado.glBufDinamico,
+      slot ? estado.glIdxDinamicoAlt : estado.glIdxDinamico,
+      estado.bufDinamico, false, slot);
     if (gl.enable && gl.BLEND != null) gl.enable(gl.BLEND);
-    enviar(estado.glBufTransparente, estado.glIdxTransparente,
-      estado.bufTransparente, false);
+    enviar(slot ? estado.glBufTransparenteAlt : estado.glBufTransparente,
+      slot ? estado.glIdxTransparenteAlt : estado.glIdxTransparente,
+      estado.bufTransparente, false, slot);
     if (gl.disable && gl.BLEND != null) gl.disable(gl.BLEND);
     return 3;
   }
   estado.drawCalls = desenharTudo();
+  checarErro(false); /* inicializacao + 1x/s (v9.4) */
   if (erroGl) {
     /* erro de GL nao vira tela preta silenciosa: forca bufferData
        uma vez; persistindo, false p/ o fallback Acontecimentos */
     resetarCapsGl3D(estado); erroGl = 0;
     estado.drawCalls = desenharTudo();
+    checarErro(true);
     if (erroGl) { estado.falhou = true; return false; }
   }
+  estado._slotDinamico = (estado._slotDinamico || 0) ? 0 : 1;
   estado.frames++;
   estado.ultimoMs = Date.now() - inicio;
   estado.ultimoUploadBytes = uploadBytes;
@@ -32874,32 +33188,11 @@ function atualizarTransmissaoDom(cena) {
     }
   }
 }
-/* teto de render (v8.9): 60fps; p95 do intervalo RAF >20ms sustentado
-   -> 30fps de render (a simulacao acumula o dt e continua no ritmo).
-   Tela 120Hz nao dobra mais a carga. */
+/* v9.4 teto de render faz parte do controlador unico de qualidade
+   (controladorQualidade3D): esta funcao so delega, p/ nao existirem
+   dois controladores brigando (oscilacao de ~7s da v9.3). */
 function avaliarRitmoRender3D(ritmo, agora) {
-  if (!ritmo._amostras) { ritmo._amostras = []; ritmo.intervaloAlvo = 15; }
-  if (ritmo._ultimo) {
-    var iv = agora - ritmo._ultimo;
-    if (iv > 0 && iv < 250) ritmo._amostras.push(iv);
-    if (ritmo._amostras.length > 240) ritmo._amostras.shift();
-  }
-  ritmo._ultimo = agora;
-  ritmo._desdeAval = (ritmo._desdeAval || 0) + 1;
-  if (ritmo._desdeAval >= 30 && ritmo._amostras.length >= 60 &&
-      agora >= (ritmo._cooldownAte || 0)) {
-    ritmo._desdeAval = 0;
-    var ord = ritmo._amostras.slice().sort(function (a, b) { return a - b; });
-    var p95 = ord[Math.floor(ord.length * 0.95)] || 16.7;
-    if (p95 > 20 && ritmo.intervaloAlvo < 30) {
-      ritmo.intervaloAlvo = 30; ritmo._cooldownAte = agora + 4000;
-      ritmo._amostras.length = 0;
-    } else if (p95 < 17.2 && ritmo.intervaloAlvo >= 30) {
-      ritmo.intervaloAlvo = 15; ritmo._cooldownAte = agora + 6000;
-      ritmo._amostras.length = 0;
-    }
-  }
-  return ritmo.intervaloAlvo;
+  return controladorQualidade3D(ritmo, agora);
 }
 function iniciarAnimacao2D() {
   pararAnimacao2D();
@@ -32913,8 +33206,11 @@ function iniciarAnimacao2D() {
     if (!refs || !refs.canvas3D) return;
     var dtRaf = UI._ultimoFrame2D ? agora - UI._ultimoFrame2D : 16;
     UI._ultimoFrame2D = agora;
-    var alvo = avaliarRitmoRender3D(UI._ritmoRender, agora);
-    if (UI._estado3D) registrarIntervaloRaf3D(UI._estado3D, agora);
+    /* v9.4 um controlador so (qualidade+resolucao+teto de render),
+       alimentado com intervalo RAF + tempo de JS do frame anterior */
+    if (!UI._estado3D) UI._estado3D = criarEstado3D();
+    var alvo = registrarIntervaloRaf3D(UI._estado3D, agora,
+      UI._estado3D.ultimoMs);
     UI._dtAcumulado2D = Math.min(100, (UI._dtAcumulado2D || 0) + dtRaf);
     var oculto = typeof document !== 'undefined' && document.hidden;
     /* pula o render se chegou cedo demais (120Hz); dt acumula */
@@ -32971,30 +33267,48 @@ function comecarTimerPartida() {
 function pararTimerPartida() {
   if (UI.partidaTimer) { clearInterval(UI.partidaTimer); UI.partidaTimer = null; }
 }
+/* Teto de segurar o relogio por roteiro/fila/replay atual: troca de
+   roteiro zera o relogio da espera. Teto = duracao do roteiro na
+   velocidade atual x1,6 + 2s (min 6s) — folga p/ extensoes de etapa,
+   mas nunca congela a partida se algo travar. */
+function segurarRelogioCena(ctx, cena, prefixo) {
+  if (!ctx || !cena) return false;
+  var rot = cena.roteiro;
+  var chave = rot ? 'rot:' + (rot.ev.id != null ? rot.ev.id : rot.ev.tipo + rot.ev.minuto)
+    : cena.replay ? 'replay'
+    : cena.fila.length ? 'fila:' + (cena.fila[0].id != null
+        ? cena.fila[0].id : cena.fila[0].tipo) : 'livre';
+  var campoChave = prefixo + 'Chave', campoDesde = prefixo + 'Desde';
+  if (ctx[campoChave] !== chave) {
+    ctx[campoChave] = chave; ctx[campoDesde] = Date.now();
+  }
+  var teto = rot && rot.dur
+    ? Math.max(6000, rot.dur / Math.max(1, velocidadeAtual()) * 1.6 + 2000)
+    : 6000;
+  return Date.now() - num(ctx[campoDesde], Date.now()) < teto;
+}
 function tickPartida() {
   var p = UI.partida, ctx = UI.partidaCtx;
   if (!p || !ctx || ctx.finalizada) return;
   /* v7.9 QA3-2 pausa nao congela finalizacao de encerrada/W.O. */
   if (p.encerrada) {
     /* v8.4: deixa o lance final (gol nos acréscimos) terminar de
-       encenar na transmissão, com teto p/ nunca travar a finalização. */
+       encenar na transmissão, com teto POR ROTEIRO (v9.4) p/ nunca
+       travar a finalização nem cortar o lance final no meio. */
     if (modoCenaAtivo() && cena2DOcupada(UI.cena2D) &&
-        Date.now() - num(ctx._espera2dDesde, Date.now()) < 6000) {
-      if (!ctx._espera2dDesde) ctx._espera2dDesde = Date.now();
-      return;
-    }
+        segurarRelogioCena(ctx, UI.cena2D, '_espera2d')) return;
     finalizarPartida(); return;
   } /* v8.3 90+ ainda joga */
   if (UI.partidaPausada) return;
-  /* v8.4: lance importante encenando segura o relógio (gol/pênalti
-     respiram); no só-importantes, qualquer roteiro segura. */
   /* v8.8 cena manda durante o lance: relogio segura em TODO lance
-     encenado/fila, senao a legenda atrasa ~9s atras do feed. Teto
-     de seguranca p/ nunca congelar a partida. */
+     encenado/fila, senao a legenda atrasa atras do feed.
+     v9.4 teto POR ROTEIRO: antes 9s do backlog inteiro — com fila,
+     o relogio destravava no meio, gerava mais eventos e o cap da
+     fila descartava escanteio/chute. Agora cada roteiro tem seu
+     teto (duracao/velocidade com folga) e a fila drena inteira. */
   if (modoCenaAtivo() && cena2DOcupada(UI.cena2D)) {
-    if (!ctx._esperaCenaDesde) ctx._esperaCenaDesde = Date.now();
-    if (Date.now() - ctx._esperaCenaDesde < 9000) return;
-  } else ctx._esperaCenaDesde = 0;
+    if (segurarRelogioCena(ctx, UI.cena2D, '_esperaCena')) return;
+  } else { ctx._esperaCenaDesde = 0; ctx._esperaCenaChave = null; }
   try { if (p.tick) p.tick(); }
   catch (e) { toast('A partida foi encerrada por um erro interno.'); finalizarPartida(); return; }
   atualizarPartidaDom();
@@ -42075,6 +42389,9 @@ var api = { UI: UI, TELAS: TELAS, ACOES: ACOES, dinheiro: dinheiro, render: rend
   overlayAcao3D: overlayAcao3D, alturaBola3D: alturaBola3D,
   avaliarRitmoRender3D: avaliarRitmoRender3D,
   registrarIntervaloRaf3D: registrarIntervaloRaf3D,
+  controladorQualidade3D: controladorQualidade3D, /* v9.4 */
+  aplicarCorteBolaParada: aplicarCorteBolaParada,
+  distBolaParada: distBolaParada, segurarRelogioCena: segurarRelogioCena,
   resetarCapsGl3D: resetarCapsGl3D, ESCALAS_RES3D: ESCALAS_RES3D,
   modoCenaAtivo: modoCenaAtivo, liberarWebGL3D: liberarWebGL3D,
   desenharBola3D: desenharBola3D, criarAcumulador3D: criarAcumulador3D,
