@@ -18495,7 +18495,7 @@ function toast(msg) {
    Tela em Opcoes -> Diagnostico (Copiar/Limpar), sem envio automatico.
    Regra p/ catch novo: vazio so p/ cosmetico/audio/feature-detect;
    quem muda estado, persiste, sincroniza ou degrada regra registra. */
-var VERSAO_DIAG = '9.1'; /* acompanhar a versao do Sobre */
+var VERSAO_DIAG = '9.2'; /* acompanhar a versao do Sobre */
 var DIAG_KEY = 'tb3-diagnostico-v1', DIAG_MAX = 50, DIAG_MAX_CHARS = 30000;
 var _diag = { lista: null, timer: null };
 function diagLimparTexto(txt) {
@@ -24962,7 +24962,7 @@ TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   var clubesBrasil = clubesBrasilDados().length; /* v7.6 UX5-5 contagem calculada */
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.1</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.2</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     (ehWeb()
       ? 'Na web, você joga logado com seu e-mail e a carreira fica ' +
@@ -24971,6 +24971,12 @@ TELAS.sobre = function () {
         'na nuvem e a mesma carreira continua no navegador e no APK. ') +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v9.2 — gol na rede e bola parada de verdade:</b> ' +
+    'no gol a bola agora cruza a linha e entra na rede (que balança); ' +
+    'chute defendido mostra o goleiro segurando ou espalmando, chute ' +
+    'para fora sai do campo e o goleiro busca para repor — nada de bola ' +
+    'voando sozinha de volta. Falta e escanteio têm preparação, barreira/' +
+    'disputa na área e batida com curva, acompanhados pela câmera.</p>' +
     '<p class="muted"><b>v9.1 — transmissão pré-pronta e mais fluida:</b> ' +
     'a encenação 3D agora nasce pré-calculada ao entrar na partida e só é ' +
     'recriada quando você altera algo na intervenção (formação, tática ou ' +
@@ -28228,7 +28234,11 @@ function criarCena2D(p, clubesInfo) {
       tempoDono: 0, tempoVoo: 0, tempoSemDono: 0,
       planosGerados: 0, recalculosPlano: 0, extensoesPlano: 0,
       tempoPrecalculoMs: 0, ultimoPrecalculoMs: 0,
-      roteirosPreMontados: 0, roteirosPreUsados: 0 }, legendaAte: 0,
+      roteirosPreMontados: 0, roteirosPreUsados: 0,
+      golsEncenados: 0, golsCruzaram: 0, defesasEncenadas: 0,
+      batidasFalta: 0, batidasEscanteio: 0, disputasArea: 0,
+      transicoesComCausa: 0, transicoesSemCausa: 0,
+      reposicoesEncenadas: 0 }, legendaAte: 0,
     comemoracao: null, replay: null, proximoNumero: [12, 12],
     arbitro: { x: 38, y: 62 }, assistentes: [{ x: 2.5, y: 30 }, { x: 97.5, y: 70 }]
   };
@@ -28353,6 +28363,15 @@ function enfileirarEventos2D(cena, eventos) {
        seguido do chute/gol da mesma origem nao volta ao canto 2x) */
     if ((ev.tipo === 'chute' || ev.tipo === 'gol') && ev.origem &&
         ev.origem !== 'jogada') {
+      var tipoPrecCena = ev.origem === 'escanteio' ? 'escanteio'
+        : ev.origem === 'falta' ? 'falta_perigosa'
+        : ev.origem === 'penalti' ? 'penalti_marcado' : null;
+      if (tipoPrecCena && cena.roteiro &&
+          cena.roteiro.ev.tipo === tipoPrecCena &&
+          cena.roteiro.ev.lado === ev.lado &&
+          Math.abs(num(cena.roteiro.ev.minuto) - num(ev.minuto)) <= 1) {
+        cena._substituirRoteiro = ev; novos++; return;
+      }
       var tipoPrec = ev.origem === 'escanteio' ? 'escanteio'
         : ev.origem === 'falta' ? 'falta_perigosa'
         : ev.origem === 'penalti' ? 'penalti_marcado' : null;
@@ -28407,7 +28426,7 @@ function registrarVirada2D(cena, causa, novoLado, legenda) {
   novaJogada2D(cena, novoLado, causa === 'desarme' || causa === 'interceptacao'
     ? 'contra_ataque' : 'avancar');
   if (legenda) { cena.legenda = legenda; cena.legendaSelo = '🎥';
-    cena.legendaAte = cena.tempo + 2200; cena._legendaFinal = legenda; }
+    cena.legendaAte = cena.tempo + 2000; cena._legendaFinal = legenda; }
 }
 function donoPertoDaBola2D(cena, lado) {
   var cands = listaCena2D(cena).filter(function (j) {
@@ -28616,7 +28635,10 @@ function montarRoteiro2D(cena, ev) {
     destaqueId: autor ? autor.id : null, cartao: null,
     legenda: legendaGenericaCena(ev, autor), legendaFinal: textoEvento(ev),
     etapas: null, etapaIdx: 0, etapaT: 0, contatoEm: null, legendaEm: null,
-    tLegenda: 0.82, posseDepois: li, chutePos: null, golPos: null };
+    tLegenda: 0.82, posseDepois: li, chutePos: null, golPos: null,
+    cobradorId: null, barreiraIds: [], disputaIds: [],
+    afastadorId: null, defesaTipo: null, reposicaoFinal: null,
+    contato2Em: null };
   function pontoBola(t, x, y) { rot.bola.push({ t: t, x: x, y: y }); }
   function moverPara(jog, x, y) { if (jog) rot.mover[jog.id] = [clamp(x, 2, 98), clamp(y, 2, 98)]; }
   /* elenco inteiro no lance: bloco compacto em volta do foco, linha
@@ -28655,8 +28677,9 @@ function montarRoteiro2D(cena, ev) {
       });
       break;
     case 'escanteio': {
-      var cantoX = rng() < 0.5 ? 3 : 97;
-      var cantoY = yAtaque2D(li, 3);
+      var cantoX = rng() < 0.5 ? 1.4 : 98.6;
+      var cantoY = yAtaque2D(li, 1.4);
+      rot.cobradorId = autor ? autor.id : null;
       rot.dur = ev.resultado === 'afastado' ? 2000 : 1600;
       moverPara(autor, cantoX, cantoY);
       /* area ocupada: atacantes atacam as traves, defensores marcam,
@@ -28667,6 +28690,7 @@ function montarRoteiro2D(cena, ev) {
             Math.abs(b.ancora[1] - (li === 0 ? 12 : 88));
         }).slice(0, 12).forEach(function (j, i) {
           if (autor && j.id === autor.id) return;
+          rot.disputaIds.push(j.id);
           moverPara(j, 38 + (i % 4) * 8 + rng() * 3,
             yAtaque2D(li, 8 + Math.floor(i / 4) * 5 + rng() * 2));
         });
@@ -28676,6 +28700,7 @@ function montarRoteiro2D(cena, ev) {
       pontoBola(0.8, ladoX, yAtaque2D(li, 12));
       pontoBola(1, ev.resultado === 'afastado'
         ? 50 + (rng() * 30 - 15) : ladoX, yAtaque2D(li, ev.resultado === 'afastado' ? 34 : 12));
+      rot.chutePos = [ladoX, yAtaque2D(li, 12)];
       if (ev.resultado === 'afastado') rot.posseDepois = 1 - li;
       moverBloco(ladoX, yAtaque2D(li, 18), true);
       break;
@@ -28683,13 +28708,17 @@ function montarRoteiro2D(cena, ev) {
     case 'falta_perigosa': {
       var faltaY = yAtaque2D(li, 24);
       rot.dur = ev.resultado === 'afastada' ? 2100 : 1700;
-      moverPara(autor, ladoX, faltaY + (li === 0 ? 1.2 : -1.2));
+      rot.cobradorId = autor ? autor.id : null;
+      moverPara(autor, ladoX + (ladoX < 50 ? -2.2 : 2.2),
+        faltaY + (li === 0 ? 2.4 : -2.4));
       listaCena2D(cena).filter(function (j) {
         return j.lado === 1 - li && !j.gk && !j.saindo;
       }).sort(function (a, b) {
         return Math.abs(a.y - faltaY) - Math.abs(b.y - faltaY);
-      }).slice(0, 3).forEach(function (j, i) {
-        moverPara(j, ladoX + (i - 1) * 4.5, yAtaque2D(li, 17));
+      }).slice(0, 4).forEach(function (j, i) {
+        rot.barreiraIds.push(j.id);
+        moverPara(j, ladoX + (50 - ladoX) * 0.36 + (i - 1.5) * 3.4,
+          yAtaque2D(li, 15.3));
       });
       moverPara(gkAdv, 50 + (ladoX - 50) * 0.45, yAtaque2D(li, 6));
       pontoBola(0, bolaAtual[0], bolaAtual[1]);
@@ -28733,6 +28762,34 @@ function montarRoteiro2D(cena, ev) {
       /* pe de apoio planta a ~0,4 unidade da bola */
       moverPara(autor, chuteX, chuteY + (li === 0 ? 0.4 : -0.4));
       moverPara(gkAdv, 50 + (chuteX - 50) * 0.28, yAtaque2D(li, 4));
+      if (origem === 'falta') {
+        rot.cobradorId = autor ? autor.id : null;
+        moverPara(autor, chuteX + (chuteX < 50 ? -2.2 : 2.2),
+          chuteY + (li === 0 ? 2.4 : -2.4));
+        listaCena2D(cena).filter(function (j) {
+          return j.lado === 1 - li && !j.gk && !j.saindo;
+        }).sort(function (a, b) {
+          return Math.hypot(a.x - chuteX, a.y - chuteY) -
+            Math.hypot(b.x - chuteX, b.y - chuteY);
+        }).slice(0, 4).forEach(function (j, i) {
+          rot.barreiraIds.push(j.id);
+          moverPara(j, chuteX + (50 - chuteX) * 0.36 + (i - 1.5) * 3.4,
+            yAtaque2D(li, Math.max(8,
+              (li === 0 ? chuteY : 100 - chuteY) - 8.7)));
+        });
+      }
+      if (origem === 'escanteio') {
+        listaCena2D(cena).filter(function (j) {
+          return !j.gk && !j.saindo && (!autor || j.id !== autor.id);
+        }).sort(function (a, b) {
+          return Math.abs(a.ancora[1] - (li === 0 ? 12 : 88)) -
+            Math.abs(b.ancora[1] - (li === 0 ? 12 : 88));
+        }).slice(0, 12).forEach(function (j, i) {
+          rot.disputaIds.push(j.id);
+          moverPara(j, 38 + (i % 4) * 8 + rng() * 3,
+            yAtaque2D(li, 8 + Math.floor(i / 4) * 5 + rng() * 2));
+        });
+      }
       var tChute = 0.62;
       if (origem === 'escanteio') {
         var cx2 = chuteX < 50 ? 3 : 97;
@@ -28751,11 +28808,13 @@ function montarRoteiro2D(cena, ev) {
         pontoBola(0.38, chuteX, chuteY);
       }
       pontoBola(tChute, chuteX, chuteY);
-      var golX = 50 + (rng() * 14 - 7);
-      rot.golPos = [golX, yAtaque2D(li, 1.5)];
+      var golX = 50 + (rng() * 7.6 - 3.8); /* dentro das traves (44,6..55,4) */
+      /* v9.2: destino DENTRO da rede, alem da linha (y=0/100);
+         antes parava a 1,5 unidade antes da linha = nao entrava */
+      rot.golPos = [golX, yAtaque2D(li, -1.35)];
       if (ev.tipo === 'gol') {
-        pontoBola(0.78, golX, yAtaque2D(li, 1.5));
-        pontoBola(1, golX, yAtaque2D(li, 1.5));
+        pontoBola(0.78, golX, yAtaque2D(li, -1.35));
+        pontoBola(1, golX, yAtaque2D(li, -1.35));
         rot.posseDepois = 1 - li;
         /* companheiros correm p/ o autor (abraco da comemoracao) */
         if (autor) listaCena2D(cena).filter(function (j) {
@@ -28767,25 +28826,42 @@ function montarRoteiro2D(cena, ev) {
           moverPara(j, chuteX + (i - 1) * 3.2, chuteY + (li === 0 ? 4 : -4));
         });
       } else if (ev.resultado === 'defesa') {
-        var defX = gkAdv ? 50 + (chuteX - 50) * 0.28 : 50, defY = yAtaque2D(li, 4.5);
+        /* contato nas maos do GK, perto da linha; ele segura ou espalma */
+        var defX = clamp(golX + (golX < 50 ? -1.2 : 1.2), 45.5, 54.5);
+        var defY = yAtaque2D(li, 2.6);
         rot.golPos = [defX, defY];
+        rot.defesaTipo = rng() < 0.45 ? 'segura' : 'espalma';
+        moverPara(gkAdv, defX, yAtaque2D(li, 2.2));
         pontoBola(0.8, defX, defY);
-        pontoBola(1, defX + (rng() < 0.5 ? -14 : 14), yAtaque2D(li, 20));
+        pontoBola(1, defX + (defX < 50 ? -13 : 13), yAtaque2D(li, 19));
         rot.posseDepois = 1 - li;
       } else if (ev.resultado === 'trave') {
-        var traveX = rng() < 0.5 ? 41 : 59;
-        rot.golPos = [traveX, yAtaque2D(li, 2)];
-        pontoBola(0.8, traveX, yAtaque2D(li, 2));
-        pontoBola(1, traveX + (rng() * 20 - 10), yAtaque2D(li, 22));
+        var traveX = rng() < 0.5 ? 44.62 : 55.38; /* poste de verdade */
+        rot.golPos = [traveX, yAtaque2D(li, 0)];
+        pontoBola(0.8, traveX, yAtaque2D(li, 0));
+        pontoBola(1, traveX + (traveX < 50 ? -9 : 9), yAtaque2D(li, 20));
+        rot.posseDepois = 1 - li;
       } else if (ev.resultado === 'bloqueado') {
         var bloq = parceiro && parceiro.lado !== li ? parceiro : null;
-        moverPara(bloq, chuteX, yAtaque2D(li, 11));
-        pontoBola(0.76, chuteX, yAtaque2D(li, 11));
-        pontoBola(1, 50 + (rng() * 40 - 20), yAtaque2D(li, 38));
+        if (!bloq) bloq = listaCena2D(cena).filter(function (j) {
+          return j.lado === 1 - li && !j.gk && !j.saindo;
+        }).sort(function (a, b) {
+          return Math.hypot(a.x - chuteX, a.y - chuteY) -
+            Math.hypot(b.x - chuteX, b.y - chuteY);
+        })[0] || null;
+        rot.afastadorId = bloq ? bloq.id : null;
+        var bloqY = yAtaque2D(li, Math.max(7,
+          (li === 0 ? chuteY : 100 - chuteY) - 6));
+        moverPara(bloq, chuteX, bloqY);
+        rot.golPos = [chuteX, bloqY];
+        pontoBola(0.76, chuteX, bloqY);
+        pontoBola(1, 50 + (rng() * 36 - 18), yAtaque2D(li, 36));
         rot.posseDepois = 1 - li;
-      } else {
-        pontoBola(0.85, golX + (golX < 50 ? -13 : 13), yAtaque2D(li, 0.5));
-        pontoBola(1, golX + (golX < 50 ? -13 : 13), yAtaque2D(li, 0.5));
+      } else { /* fora: cruza a linha de fundo, fora das traves */
+        var foraX = golX < 50 ? 39 + rng() * 3 : 58 + rng() * 3;
+        rot.golPos = [foraX, yAtaque2D(li, -3.4)];
+        pontoBola(0.85, foraX, yAtaque2D(li, -3.4));
+        pontoBola(1, foraX, yAtaque2D(li, -3.4));
         rot.posseDepois = 1 - li;
       }
       moverBloco(chuteX, chuteY, true);
@@ -28829,110 +28905,246 @@ function montarRoteiro2D(cena, ev) {
       pontoBola(0, bolaAtual[0], bolaAtual[1]); pontoBola(1, bolaAtual[0], bolaAtual[1]);
   }
   rot.bola.sort(function (a, b) { return a.t - b.t; });
-  /* v8.8 etapas com dono: a bola so sai do pe de alguem e chega em
-     alguem; autor recebe/conduz ANTES do contato, desfecho no tempo
-     da legenda final. Nada de bola interpolando sozinha. */
+  /* v9.2 etapas com dono E causa em TODA transicao da bola:
+     preparacao da bola parada (busca/leva/coloca), batida de falta/
+     escanteio, desfecho (rede/defesa/trave/bloqueio/fora) e reposicao
+     encenada. Nada de bola voando sozinha de fora p/ dentro. */
   (function montarEtapas() {
     function durVoo(de, para, vel, min, max) {
       return clamp(Math.hypot(para[0] - de[0], para[1] - de[1]) / vel * 1000, min, max);
     }
-    function passePara(jog, de) {
+    function passePara(jog, de, causa) {
       if (!jog) return null;
-      return { tipo: 'passe', paraId: jog.id,
-        dur: durVoo(de, [jog.x, jog.y], 19, 480, 1500) };
+      return { tipo: 'passe', paraId: jog.id, causa: causa || 'passe',
+        dur: durVoo(de, [jog.x, jog.y], 16, 520, 1600) };
+    }
+    function maisPerto(lado, ponto, filtro) {
+      return listaCena2D(cena).filter(function (j) {
+        return j.lado === lado && !j.saindo && !j.lesionado &&
+          (!filtro || filtro(j));
+      }).sort(function (a, b) {
+        return Math.hypot(a.x - ponto[0], a.y - ponto[1]) -
+          Math.hypot(b.x - ponto[0], b.y - ponto[1]);
+      })[0] || null;
+    }
+    var defensorRepo = maisPerto(1 - li, [50, yAtaque2D(li, 22)],
+      function (j) { return !j.gk; });
+    /* bola parada de verdade: cobrador busca, leva e coloca a bola;
+       espera atras dela (barreira/GK/area se montam) antes da batida */
+    function prepararBolaParada(cobrador, ponto, atras) {
+      if (!cobrador) return [];
+      var alvos = {}; alvos[cobrador.id] = atras;
+      moverPara(cobrador, atras[0], atras[1]);
+      return [
+        { tipo: 'busca', jogId: cobrador.id, causa: 'colocacao',
+          fase: 'preparacao',
+          dur: clamp(Math.hypot(cobrador.x - bolaAtual[0],
+            cobrador.y - bolaAtual[1]) / 8 * 1000, 380, 950) },
+        { tipo: 'leva', jogId: cobrador.id, para: ponto, causa: 'colocacao',
+          fase: 'preparacao',
+          dur: clamp(Math.hypot(ponto[0] - bolaAtual[0],
+            ponto[1] - bolaAtual[1]) / 7 * 1000, 450, 1150) },
+        { tipo: 'espera', jogId: cobrador.id, para: ponto,
+          causa: 'colocacao', fase: 'preparacao', alvos: alvos, dur: 560 }
+      ];
+    }
+    function acrescentarDesfecho(etapas, destino, batida) {
+      var ehGol = ev.tipo === 'gol';
+      etapas.push({ tipo: 'voo', para: destino, desfecho: true,
+        causa: batida || 'chute', batida: batida || null,
+        defesa: ev.resultado === 'defesa',
+        dur: durVoo(rot.chutePos, destino, 19, 480, 980),
+        altura: ehGol ? 1.15 : ev.resultado === 'fora' ? 2.1 : 0.95,
+        alturaFinal: ehGol ? 0.75 : ev.resultado === 'fora' ? 2.4 : 0.35,
+        curva: batida === 'falta' ? (destino[0] < 50 ? -2.6 : 2.6) : 0 });
+      if (ehGol) {
+        etapas.push({ tipo: 'espera', para: destino, causa: 'rede',
+          fase: 'rede', dur: 950 });
+        rot.reposicaoFinal = { tipo: 'saida', lado: 1 - li, ponto: [50, 50] };
+      } else if (ev.resultado === 'defesa' && gkAdv) {
+        if (rot.defesaTipo === 'segura') {
+          etapas.push({ tipo: 'espera', jogId: gkAdv.id, para: destino,
+            causa: 'defesa-segura', fase: 'defesa', dur: 480 });
+          if (defensorRepo) {
+            moverPara(defensorRepo, destino[0] < 50 ? 30 : 70,
+              yAtaque2D(li, 24));
+            etapas.push({ tipo: 'passe', paraId: defensorRepo.id,
+              causa: 'reposicao-gk', reposicao: true, fase: 'reposicao',
+              dur: 620 });
+            etapas.push({ tipo: 'espera', jogId: defensorRepo.id,
+              causa: 'reposicao-gk', fase: 'reposicao', dur: 260 });
+          }
+        } else {
+          var espalmaPara = [clamp(destino[0] +
+            (destino[0] < 50 ? -14 : 14), 12, 88), yAtaque2D(li, 19)];
+          if (defensorRepo) moverPara(defensorRepo,
+            espalmaPara[0], espalmaPara[1]);
+          etapas.push({ tipo: 'voo', para: espalmaPara, causa: 'espalma',
+            fase: 'defesa', dur: 760, altura: 0.8,
+            paraId: defensorRepo ? defensorRepo.id : null });
+          etapas.push({ tipo: 'espera',
+            jogId: defensorRepo ? defensorRepo.id : null,
+            para: espalmaPara, causa: 'espalma', fase: 'reposicao',
+            dur: 300 });
+        }
+      } else if (ev.resultado === 'trave' || ev.resultado === 'bloqueado') {
+        var rebotePara = ev.resultado === 'trave'
+          ? [destino[0] + (destino[0] < 50 ? -10 : 10), yAtaque2D(li, 21)]
+          : [50 + (destino[0] < 50 ? -16 : 16), yAtaque2D(li, 35)];
+        if (defensorRepo) moverPara(defensorRepo, rebotePara[0], rebotePara[1]);
+        etapas.push({ tipo: 'voo', para: rebotePara,
+          causa: ev.resultado === 'trave' ? 'rebote-trave' : 'bloqueio',
+          fase: 'rebote', dur: 820, altura: 0.7,
+          paraId: defensorRepo ? defensorRepo.id : null });
+        etapas.push({ tipo: 'espera',
+          jogId: defensorRepo ? defensorRepo.id : null, para: rebotePara,
+          causa: 'rebote', fase: 'reposicao', dur: 300 });
+      } else { /* fora: GK busca atras do gol e repoe (tiro de meta) */
+        if (gkAdv) {
+          var pontoMeta = [50, yAtaque2D(li, 6)];
+          etapas.push({ tipo: 'espera', para: destino, causa: 'fora',
+            fase: 'fora', dur: 420 });
+          etapas.push({ tipo: 'busca', jogId: gkAdv.id, causa: 'reposicao',
+            fase: 'reposicao', reposicao: true, dur: 800 });
+          etapas.push({ tipo: 'leva', jogId: gkAdv.id, para: pontoMeta,
+            causa: 'reposicao', fase: 'reposicao', dur: 900 });
+          etapas.push({ tipo: 'espera', jogId: gkAdv.id, para: pontoMeta,
+            causa: 'tiro-meta', fase: 'reposicao', dur: 460 });
+          if (defensorRepo) {
+            moverPara(defensorRepo, destino[0] < 50 ? 28 : 72,
+              yAtaque2D(li, 26));
+            etapas.push({ tipo: 'passe', paraId: defensorRepo.id,
+              causa: 'tiro-meta', fase: 'reposicao', dur: 680 });
+            etapas.push({ tipo: 'espera', jogId: defensorRepo.id,
+              causa: 'tiro-meta', fase: 'reposicao', dur: 260 });
+          }
+        }
+      }
     }
     var etapas = null;
     if ((ev.tipo === 'chute' || ev.tipo === 'gol') && autor && rot.chutePos) {
       etapas = [];
-      var destino = rot.golPos || [50, yAtaque2D(li, 1.5)];
-      var rebote = rot.bola.length ? rot.bola[rot.bola.length - 1] : null;
+      var destino = rot.golPos || [50, yAtaque2D(li, -1.35)];
       if (ev.origem === 'escanteio') {
-        var canto = [rot.chutePos[0] < 50 ? 3 : 97, yAtaque2D(li, 3)];
+        var canto = [rot.chutePos[0] < 50 ? 1.4 : 98.6, yAtaque2D(li, 1.4)];
         var cobrador = listaCena2D(cena).filter(function (j) {
           return j.lado === li && !j.gk && j.id !== autor.id && !j.saindo;
         }).sort(function (a, b) {
           return Math.hypot(a.x - canto[0], a.y - canto[1]) -
             Math.hypot(b.x - canto[0], b.y - canto[1]);
         })[0];
-        if (cobrador) { moverPara(cobrador, canto[0], canto[1]);
-          etapas.push(passePara(cobrador, bolaAtual));
-          etapas.push({ tipo: 'espera', dur: 320 }); }
-        etapas.push({ tipo: 'cruzamento', paraId: autor.id, para: rot.chutePos,
-          dur: durVoo(canto, rot.chutePos, 24, 520, 900), altura: 2.3 });
-        etapas.push({ tipo: 'conduz', jogId: autor.id, para: rot.chutePos, dur: 240 });
+        if (cobrador) {
+          rot.cobradorId = cobrador.id;
+          etapas = etapas.concat(prepararBolaParada(cobrador, canto,
+            [canto[0] + (canto[0] < 50 ? -1.7 : 1.7),
+             yAtaque2D(li, -0.6)]));
+          etapas.push({ tipo: 'cruzamento', paraId: autor.id,
+            para: rot.chutePos, causa: 'escanteio', batida: 'escanteio',
+            fase: 'cruzamento',
+            dur: durVoo(canto, rot.chutePos, 18, 780, 1350),
+            altura: 2.4, alturaFinal: 1.55,
+            curva: canto[0] < 50 ? 3.2 : -3.2 });
+        }
+        acrescentarDesfecho(etapas, destino, null);
       } else if (ev.origem === 'falta' || ev.origem === 'penalti') {
-        etapas.push(passePara(autor, bolaAtual));
-        etapas.push({ tipo: 'conduz', jogId: autor.id, para: rot.chutePos, dur: 420 });
-        etapas.push({ tipo: 'espera', dur: ev.origem === 'penalti' ? 650 : 420 });
+        var atrasF = ev.origem === 'penalti'
+          ? [rot.chutePos[0], rot.chutePos[1] + (li === 0 ? 3.2 : -3.2)]
+          : [rot.chutePos[0] + (rot.chutePos[0] < 50 ? -2.2 : 2.2),
+             rot.chutePos[1] + (li === 0 ? 2.4 : -2.4)];
+        etapas = etapas.concat(prepararBolaParada(autor, rot.chutePos, atrasF));
+        acrescentarDesfecho(etapas, destino,
+          ev.origem === 'falta' ? 'falta' : 'penalti');
       } else if (parceiro && parceiro.lado === li && !parceiro.gk &&
           parceiro.id !== autor.id) {
         moverPara(parceiro, rot.chutePos[0] + (parceiro.x < 50 ? -7 : 7),
           rot.chutePos[1] + (li === 0 ? 9 : -9));
-        etapas.push(passePara(parceiro, bolaAtual));
+        etapas.push(passePara(parceiro, bolaAtual, 'passe'));
         etapas.push({ tipo: 'conduz', jogId: parceiro.id,
-          para: [parceiro.x, parceiro.y], dur: 300 });
-        etapas.push({ tipo: 'passe', paraId: autor.id,
-          dur: durVoo([parceiro.x, parceiro.y], rot.chutePos, 19, 480, 1300) });
-        etapas.push({ tipo: 'conduz', jogId: autor.id, para: rot.chutePos, dur: 320 });
+          para: [parceiro.x, parceiro.y], causa: 'conducao', dur: 300 });
+        etapas.push({ tipo: 'passe', paraId: autor.id, causa: 'assistencia',
+          dur: durVoo([parceiro.x, parceiro.y], rot.chutePos, 16, 520, 1400) });
+        etapas.push({ tipo: 'conduz', jogId: autor.id, para: rot.chutePos,
+          causa: 'conducao', dur: 320 });
+        acrescentarDesfecho(etapas, destino, null);
       } else {
-        etapas.push(passePara(autor, bolaAtual));
-        etapas.push({ tipo: 'conduz', jogId: autor.id, para: rot.chutePos, dur: 380 });
+        etapas.push(passePara(autor, bolaAtual, 'passe'));
+        etapas.push({ tipo: 'conduz', jogId: autor.id, para: rot.chutePos,
+          causa: 'conducao', dur: 380 });
+        acrescentarDesfecho(etapas, destino, null);
       }
-      etapas.push({ tipo: 'voo', para: destino, desfecho: true,
-        dur: durVoo(rot.chutePos, destino, 24, 430, 780),
-        altura: ev.tipo === 'gol' ? 1.35 : 1.0 });
-      if (rebote && (ev.resultado === 'defesa' || ev.resultado === 'trave' ||
-          ev.resultado === 'bloqueado'))
-        etapas.push({ tipo: 'voo', para: [rebote.x, rebote.y],
-          dur: durVoo(destino, [rebote.x, rebote.y], 24, 320, 700), altura: 0.7 });
-      etapas.push({ tipo: 'espera', dur: ev.tipo === 'gol' ? 850 : 420 });
     } else if (ev.tipo === 'escanteio' && autor) {
-      var cantoE = [ladoX < 50 ? 3 : 97, yAtaque2D(li, 3)];
-      /* v8.9 cobrador = companheiro mais perto do canto (o autor do
-         evento costuma estar longe; ele sobe p/ a area, nao atravessa
-         o campo). Camera enquadra cobrador+area+autor. */
-      var cobradorE = listaCena2D(cena).filter(function (j) {
-        return j.lado === li && !j.gk && !j.saindo && !j.lesionado;
-      }).sort(function (a, b) {
-        return Math.hypot(a.x - cantoE[0], a.y - cantoE[1]) -
-          Math.hypot(b.x - cantoE[0], b.y - cantoE[1]);
-      })[0] || autor;
-      rot.cobradorId = cobradorE.id;
-      moverPara(cobradorE, cantoE[0], cantoE[1]);
-      if (cobradorE.id !== autor.id)
-        moverPara(autor, ladoX, yAtaque2D(li, 14));
-      etapas = [passePara(cobradorE, bolaAtual), { tipo: 'espera', dur: 300 },
-        { tipo: 'voo', para: [ladoX, yAtaque2D(li, 12)], desfecho: true,
-          dur: 620, altura: 2.3 }];
-      if (ev.resultado === 'afastado')
-        etapas.push({ tipo: 'voo', para: [50, yAtaque2D(li, 34)], dur: 520, altura: 1.2 });
-      etapas.push({ tipo: 'espera', dur: 380 });
-      rot.chutePos = [ladoX, yAtaque2D(li, 12)];
+      var cantoE = [rot.cantoPos ? rot.cantoPos[0] : (ladoX < 50 ? 1.4 : 98.6),
+        yAtaque2D(li, 1.4)];
+      rot.cobradorId = autor.id;
+      var destinoArea = [ladoX, yAtaque2D(li, 12)];
+      var afastadorE = maisPerto(1 - li, destinoArea,
+        function (j) { return !j.gk; });
+      rot.afastadorId = afastadorE ? afastadorE.id : null;
+      if (afastadorE) moverPara(afastadorE, destinoArea[0], destinoArea[1]);
+      var repoE = maisPerto(1 - li, [50, yAtaque2D(li, 34)],
+        function (j) { return !j.gk && (!afastadorE || j.id !== afastadorE.id); });
+      etapas = prepararBolaParada(autor, cantoE,
+        [cantoE[0] + (cantoE[0] < 50 ? -1.7 : 1.7), yAtaque2D(li, -0.6)]);
+      etapas.push({ tipo: 'cruzamento',
+        paraId: afastadorE ? afastadorE.id : null, para: destinoArea,
+        causa: 'escanteio', batida: 'escanteio', desfecho: true,
+        fase: 'cruzamento', dur: 1180, altura: 2.4, alturaFinal: 1.55,
+        curva: cantoE[0] < 50 ? 3.2 : -3.2 });
+      if (repoE) {
+        moverPara(repoE, 50, yAtaque2D(li, 34));
+        etapas.push({ tipo: 'voo', para: [50, yAtaque2D(li, 34)],
+          paraId: repoE.id, causa: 'afastamento', contato2: true,
+          fase: 'rebote', dur: 900, altura: 1.1 });
+        etapas.push({ tipo: 'espera', jogId: repoE.id,
+          causa: 'afastamento', fase: 'reposicao', dur: 300 });
+      }
+      rot.chutePos = destinoArea; rot.posseDepois = 1 - li;
     } else if (ev.tipo === 'falta_perigosa' && autor) {
-      etapas = [passePara(autor, bolaAtual),
-        { tipo: 'conduz', jogId: autor.id, para: [ladoX, yAtaque2D(li, 24)], dur: 380 },
-        { tipo: 'espera', dur: 420 },
-        { tipo: 'voo', para: [ladoX, yAtaque2D(li, 11)], desfecho: true,
-          dur: 560, altura: 1.9 }];
-      if (ev.resultado === 'afastada')
-        etapas.push({ tipo: 'voo', para: [50, yAtaque2D(li, 36)], dur: 520, altura: 1.0 });
-      etapas.push({ tipo: 'espera', dur: 380 });
-      rot.chutePos = [ladoX, yAtaque2D(li, 24)];
+      var pontoFalta = [ladoX, yAtaque2D(li, 24)];
+      rot.cobradorId = autor.id; rot.chutePos = pontoFalta;
+      var destinoFalta = [ladoX + (50 - ladoX) * 0.25, yAtaque2D(li, 11)];
+      var afastadorF = maisPerto(1 - li, destinoFalta,
+        function (j) { return !j.gk; });
+      rot.afastadorId = afastadorF ? afastadorF.id : null;
+      if (afastadorF) moverPara(afastadorF, destinoFalta[0], destinoFalta[1]);
+      var repoF = maisPerto(1 - li, [50, yAtaque2D(li, 36)],
+        function (j) { return !j.gk && (!afastadorF || j.id !== afastadorF.id); });
+      etapas = prepararBolaParada(autor, pontoFalta,
+        [pontoFalta[0] + (pontoFalta[0] < 50 ? -2.2 : 2.2),
+         pontoFalta[1] + (li === 0 ? 2.4 : -2.4)]);
+      etapas.push({ tipo: 'voo', para: destinoFalta, desfecho: true,
+        causa: 'falta', batida: 'falta', fase: 'cruzamento', dur: 920,
+        altura: 2.0, alturaFinal: 1.4,
+        curva: pontoFalta[0] < 50 ? -2.4 : 2.4,
+        paraId: afastadorF ? afastadorF.id : null });
+      if (repoF) {
+        moverPara(repoF, 50, yAtaque2D(li, 36));
+        etapas.push({ tipo: 'voo', para: [50, yAtaque2D(li, 36)],
+          paraId: repoF.id, causa: 'afastamento', contato2: true,
+          fase: 'rebote', dur: 880, altura: 1.0 });
+        etapas.push({ tipo: 'espera', jogId: repoF.id,
+          causa: 'afastamento', fase: 'reposicao', dur: 300 });
+      }
+      rot.posseDepois = 1 - li;
     } else if (ev.tipo === 'penalti_marcado' && autor) {
-      etapas = [passePara(autor, bolaAtual),
-        { tipo: 'conduz', jogId: autor.id, para: [50, yAtaque2D(li, 16)], dur: 420 },
-        { tipo: 'espera', dur: 800, desfecho: true }];
       rot.chutePos = [50, yAtaque2D(li, 11.5)];
+      etapas = prepararBolaParada(autor, rot.chutePos,
+        [50, yAtaque2D(li, 14.7)]);
+      etapas.push({ tipo: 'espera', jogId: autor.id, para: rot.chutePos,
+        causa: 'penalti', fase: 'preparacao', dur: 700, desfecho: true });
     }
     if (etapas) {
       rot.etapas = etapas.filter(Boolean);
       rot.dur = rot.etapas.reduce(function (a, e) { return a + e.dur; }, 0);
       var acc = 0;
       rot.etapas.forEach(function (e) {
+        if (e.batida && rot.batidaEm == null) rot.batidaEm = acc;
         if (e.desfecho && rot.contatoEm == null) rot.contatoEm = acc;
+        if (e.contato2 && rot.contato2Em == null) rot.contato2Em = acc;
         acc += e.dur;
       });
       if (rot.contatoEm == null) rot.contatoEm = rot.dur * 0.7;
+      if (rot.batidaEm == null) rot.batidaEm = rot.contatoEm;
     }
   })();
   return rot;
@@ -29148,6 +29360,17 @@ function avancarPosse2D(cena, dt) {
     return;
   }
   var dono = bola.donoId ? cena.jogadores[bola.donoId] : null;
+  if (!dono && cena._buscaPosLance) {
+    var buscadorPos = cena.jogadores[cena._buscaPosLance.jogId];
+    cena.bolaAlturaExtra = 0;
+    if (buscadorPos && Math.hypot(buscadorPos.x - bola.x,
+        buscadorPos.y - bola.y) < 2.2) {
+      bola.donoId = buscadorPos.id; cena._buscaPosLance = null;
+      cena.relogioPasse = 1100;
+    } else if (cena.tempo > cena._buscaPosLance.ate) {
+      cena._buscaPosLance = null; /* fallback abaixo atribui dono perto */
+    } else return; /* bola parada esperando quem busca */
+  }
   if (!dono || dono.saindo || dono.lesionado) {
     var novo = donoPertoDaBola2D(cena, cena.posse);
     if (novo) { bola.donoId = novo.id; dono = novo; } else return;
@@ -29262,12 +29485,18 @@ function avancarCenaPasso2D(cena, dt, opcoes, vel) {
   if (cena.replay && cena.fila.length) {
     var rpCancela = cena.replay; cena.replay = null; cena.bolaAlturaExtra = 0;
     cena.posse = rpCancela.posseDepois; cena.posseDesde = cena.tempo;
+    cena.cortePendente = 1; /* cancela p/ a saida, nao p/ meio do replay */
+    cena.metricas.transicoesComCausa++;
+    cena.bola.x = 50; cena.bola.y = 50; cena.bola.voo = null;
+    var donoCancela = escolherDonoInicial2D(cena);
+    cena.bola.donoId = donoCancela ? donoCancela.id : null;
   }
   /* v8.9 expira a legenda final -> legenda ambiente da posse */
   if (!cena.roteiro && !cena.replay && cena.legendaAte &&
       cena.tempo >= cena.legendaAte) {
-    if (cena.comemoracao && cena.tempo < cena.comemoracao.ate)
-      cena.legendaAte = cena.comemoracao.ate + 600;
+    if (cena.comemoracao && cena.tempo < cena.comemoracao.ate &&
+        cena.comemoracao.ate < cena.legendaAte)
+      cena.legendaAte = cena.comemoracao.ate + 300;
     else {
       cena.legenda = legendaAmbienteCena(cena);
       cena.legendaSelo = '🎥'; cena._legendaFinal = null;
@@ -29281,16 +29510,22 @@ function avancarCenaPasso2D(cena, dt, opcoes, vel) {
     var fr = clamp(rp.t / rp.dur, 0, 1);
     cena.bola.x = rp.de[0] + (rp.para[0] - rp.de[0]) * fr;
     cena.bola.y = rp.de[1] + (rp.para[1] - rp.de[1]) * fr;
-    cena.bolaAlturaExtra = Math.sin(fr * Math.PI) * 1.4;
+    cena.bolaAlturaExtra = Math.sin(fr * Math.PI) * 1.15 +
+      fr * 0.75; /* termina dentro da rede, nao no chao antes da linha */
     cena.legenda = '🎬 Replay: ' + rp.legenda;
     cena.legendaSelo = '🎬';
     if (fr >= 1) {
       cena.replay = null; cena.bolaAlturaExtra = 0;
       cena._legendaFinal = cena.legenda; cena.legendaAte = cena.tempo + 900;
       cena.posse = rp.posseDepois; cena.posseDesde = cena.tempo;
+      /* v9.2 saida de bola por corte de transmissao (causa declarada):
+         nunca voo da rede p/ o meio sozinho */
+      cena.cortePendente = 1;
+      cena.metricas.transicoesComCausa++;
+      cena.metricas.reposicoesEncenadas++;
+      cena.bola.x = 50; cena.bola.y = 50; cena.bola.voo = null;
       var donoRp = escolherDonoInicial2D(cena);
-      if (donoRp) cena.bola.voo = { deX: cena.bola.x, deY: cena.bola.y,
-        paraId: donoRp.id, x: donoRp.x, y: donoRp.y, t: 0, dur: 460 };
+      cena.bola.donoId = donoRp ? donoRp.id : null;
       cena.relogioPasse = 1500;
     }
     moverJogadoresCena(cena, dt, opcoes, null);
@@ -29312,6 +29547,14 @@ function avancarCenaPasso2D(cena, dt, opcoes, vel) {
     cena.destaqueId = cena.roteiro.destaqueId;
     cena.cartao = cena.roteiro.cartao;
     cena.bola.voo = null; cena.bola.donoId = null;
+  }
+  if (cena._substituirRoteiro) {
+    cena.roteiro = montarRoteiro2D(cena, cena._substituirRoteiro);
+    cena._substituirRoteiro = null; cena._rotPre = null;
+    cena.legenda = cena.roteiro.legenda; cena.legendaAte = 0;
+    cena._legendaFinal = null; cena.legendaSelo = '🎥';
+    cena.destaqueId = cena.roteiro.destaqueId;
+    cena.bola.voo = null;
   }
   var rot = cena.roteiro;
   if (rot) {
@@ -29335,13 +29578,27 @@ function avancarCenaPasso2D(cena, dt, opcoes, vel) {
       if (etapa) {
         if (etapa.de == null) {
           etapa.de = [cena.bola.x, cena.bola.y];
-          if (etapa.desfecho) rot.legendaEm = cena.tempo + 130;
+          if (etapa.causa) cena.metricas.transicoesComCausa++;
+          else if (etapa.tipo === 'voo' || etapa.tipo === 'passe' ||
+              etapa.tipo === 'cruzamento')
+            cena.metricas.transicoesSemCausa++;
+          if (etapa.batida === 'falta') cena.metricas.batidasFalta++;
+          if (etapa.batida === 'escanteio') {
+            cena.metricas.batidasEscanteio++;
+            if (rot.disputaIds && rot.disputaIds.length)
+              cena.metricas.disputasArea++;
+          }
+          if (etapa.reposicao) cena.metricas.reposicoesEncenadas++;
+          if (etapa.desfecho)
+            rot.legendaEm = cena.tempo + (etapa.tipo === 'espera' ? 130
+              : etapa.dur * (etapa.batida ? 0.84 : 0.62));
           if (etapa.tipo === 'passe' || etapa.tipo === 'cruzamento')
             cena.receptorId = etapa.paraId;
+          if (etapa.paraId) cena.receptorId = etapa.paraId;
         }
         rot.etapaT += dt;
         var fe = clamp(rot.etapaT / etapa.dur, 0, 1);
-        var feEase = 1 - Math.pow(1 - fe, 2); /* sai rapido, chega suave */
+        var feEase = fe * fe * (3 - 2 * fe); /* suave, pico dentro do teto fisico */
         if (etapa.tipo === 'passe' || etapa.tipo === 'cruzamento') {
           var rec = cena.jogadores[etapa.paraId];
           var alvoP = etapa.tipo === 'cruzamento' && etapa.para ? etapa.para
@@ -29353,13 +29610,20 @@ function avancarCenaPasso2D(cena, dt, opcoes, vel) {
               t: rot.etapaT, dur: etapa.dur };
           else { cena.bola.voo.x = alvoP[0]; cena.bola.voo.y = alvoP[1];
             cena.bola.voo.t = rot.etapaT; }
-          cena.bola.x = etapa.de[0] + (alvoP[0] - etapa.de[0]) * feEase;
+          cena.bola.x = etapa.de[0] + (alvoP[0] - etapa.de[0]) * feEase +
+            Math.sin(fe * Math.PI) * (etapa.curva || 0);
           cena.bola.y = etapa.de[1] + (alvoP[1] - etapa.de[1]) * feEase;
           cena.bolaAlturaExtra = Math.sin(fe * Math.PI) *
             (etapa.altura || clamp(Math.hypot(alvoP[0] - etapa.de[0],
-              alvoP[1] - etapa.de[1]) * 0.04, 0.15, 1.1));
+              alvoP[1] - etapa.de[1]) * 0.04, 0.15, 1.1)) +
+            fe * (etapa.alturaFinal || 0);
           if (rec && fe > 0.55) cena.destaqueId = rec.id;
-        } else if (etapa.tipo === 'conduz') {
+        } else if (etapa.tipo === 'busca') {
+          /* bola parada esperando quem busca (GK/cobrador): nao voa */
+          cena.bola.donoId = null; cena.bola.voo = null;
+          cena.bolaAlturaExtra = 0;
+          cena.destaqueId = etapa.jogId;
+        } else if (etapa.tipo === 'conduz' || etapa.tipo === 'leva') {
           var cond = cena.jogadores[etapa.jogId];
           cena.bola.voo = null; cena.bolaAlturaExtra = 0;
           if (cond) {
@@ -29374,15 +29638,49 @@ function avancarCenaPasso2D(cena, dt, opcoes, vel) {
             }
           }
         } else if (etapa.tipo === 'voo') {
-          cena.bola.donoId = null; cena.bola.voo = null;
-          cena.bola.x = etapa.de[0] + (etapa.para[0] - etapa.de[0]) * feEase;
+          cena.bola.donoId = null;
+          cena.bola.voo = { deX: etapa.de[0], deY: etapa.de[1],
+            paraId: etapa.paraId || null, x: etapa.para[0],
+            y: etapa.para[1], t: rot.etapaT, dur: etapa.dur };
+          cena.bola.x = etapa.de[0] + (etapa.para[0] - etapa.de[0]) * feEase +
+            Math.sin(fe * Math.PI) * (etapa.curva || 0);
           cena.bola.y = etapa.de[1] + (etapa.para[1] - etapa.de[1]) * feEase;
-          cena.bolaAlturaExtra = Math.sin(fe * Math.PI) * (etapa.altura || 0.8);
-        } else { /* espera: bola com o dono atual, parada no pe */
-          cena.bolaAlturaExtra = 0;
-          var donoEsp = cena.bola.donoId ? cena.jogadores[cena.bola.donoId] : null;
-          if (donoEsp) { cena.bola.x = donoEsp.x;
-            cena.bola.y = donoEsp.y + (donoEsp.lado === 0 ? -0.55 : 0.55); }
+          cena.bolaAlturaExtra = Math.sin(fe * Math.PI) * (etapa.altura || 0.8) +
+            fe * (etapa.alturaFinal || 0);
+          /* gol cruzando a linha: rede balanca a partir dai */
+          if (rot.ev.tipo === 'gol' && etapa.desfecho && !etapa._cruzou) {
+            var liGol = rot.ev.lado === 1 ? 1 : 0;
+            if ((liGol === 0 && cena.bola.y <= 0) ||
+                (liGol === 1 && cena.bola.y >= 100)) {
+              etapa._cruzou = true;
+              cena.metricas.golsCruzaram++;
+              cena.redeGol = { lado: liGol, ate: cena.tempo + 1100,
+                x: cena.bola.x };
+            }
+          }
+        } else { /* espera: bola colocada/no pe do dono declarado */
+          var donoEsp = etapa.jogId ? cena.jogadores[etapa.jogId]
+            : cena.bola.donoId ? cena.jogadores[cena.bola.donoId] : null;
+          if (etapa.para) {
+            var dEsp = Math.hypot(etapa.para[0] - cena.bola.x,
+              etapa.para[1] - cena.bola.y);
+            var passoEsp = Math.min(dEsp, Math.max(0.35, dt / 1000 * 30));
+            if (dEsp > 0.01) {
+              cena.bola.x += (etapa.para[0] - cena.bola.x) * passoEsp / dEsp;
+              cena.bola.y += (etapa.para[1] - cena.bola.y) * passoEsp / dEsp;
+            }
+            cena.bolaAlturaExtra = etapa.fase === 'rede' ? 0.55 : 0;
+            cena.bola.donoId = etapa.fase === 'preparacao' && donoEsp
+              ? donoEsp.id : (etapa.fase === 'defesa' && donoEsp
+                ? donoEsp.id : cena.bola.donoId);
+            if (etapa.fase === 'rede' || etapa.fase === 'fora')
+              cena.bola.donoId = null;
+          } else if (donoEsp) {
+            cena.bolaAlturaExtra = 0;
+            cena.bola.donoId = donoEsp.id;
+            cena.bola.x = donoEsp.x;
+            cena.bola.y = donoEsp.y + (donoEsp.lado === 0 ? -0.55 : 0.55);
+          } else cena.bolaAlturaExtra = 0;
         }
         /* teto fisico global da bola nas etapas (sem teleporte) */
         if (cena._bolaAnt) {
@@ -29396,18 +29694,43 @@ function avancarCenaPasso2D(cena, dt, opcoes, vel) {
         }
         cena._bolaAnt = [cena.bola.x, cena.bola.y];
         var etapaFim = fe >= 1;
-        if (etapa.tipo === 'conduz' && etapaFim && etapa.para) {
+        if ((etapa.tipo === 'conduz' || etapa.tipo === 'leva') &&
+            etapaFim && etapa.para) {
           var cond2 = cena.jogadores[etapa.jogId];
-          /* contato so com autor no ponto: espera chegar (teto +900ms) */
+          /* contato so com autor no ponto: espera chegar (teto +1900ms) */
           if (cond2 && Math.hypot(cond2.x - etapa.para[0],
               cond2.y - etapa.para[1]) > 2.4 && rot.etapaT < etapa.dur + 1900)
             etapaFim = false;
         }
+        if ((etapa.tipo === 'voo' || etapa.tipo === 'cruzamento' ||
+            etapa.tipo === 'passe') && etapaFim) {
+          var destinoEtapa = etapa.para || (etapa.paraId &&
+            cena.jogadores[etapa.paraId]
+            ? [cena.jogadores[etapa.paraId].x,
+               cena.jogadores[etapa.paraId].y] : null);
+          if (destinoEtapa && Math.hypot(cena.bola.x - destinoEtapa[0],
+              cena.bola.y - destinoEtapa[1]) > 1.1 &&
+              rot.etapaT < etapa.dur + 900) etapaFim = false;
+        }
+        if (etapa.tipo === 'busca' && etapaFim) {
+          var buscador = cena.jogadores[etapa.jogId];
+          if (buscador && Math.hypot(buscador.x - cena.bola.x,
+              buscador.y - cena.bola.y) > 2.2 &&
+              rot.etapaT < etapa.dur + 1900) etapaFim = false;
+        }
         if (etapaFim) {
+          if (etapa.desfecho && rot.ev.tipo === 'gol')
+            cena.metricas.golsEncenados++;
+          if (etapa.defesa) cena.metricas.defesasEncenadas++;
           if (etapa.tipo === 'passe' || etapa.tipo === 'cruzamento') {
             cena.bola.donoId = etapa.paraId; cena.bola.voo = null;
             cena.metricas.passes++; cena.metricas.passesComp++;
           }
+          if (etapa.tipo === 'voo' && etapa.paraId) {
+            cena.bola.donoId = etapa.paraId; cena.bola.voo = null;
+          }
+          if ((etapa.tipo === 'busca' || etapa.tipo === 'leva') &&
+              etapa.jogId) cena.bola.donoId = etapa.jogId;
           rot.etapaIdx++; rot.etapaT = 0; cena.receptorId = null;
           if (rot.etapaIdx >= rot.etapas.length) rot.t = rot.dur;
         }
@@ -29436,7 +29759,9 @@ function avancarCenaPasso2D(cena, dt, opcoes, vel) {
       }
       cena.bola.x = bx; cena.bola.y = by;
     }
-    if (t01 >= 1) {
+    var roteiroFim = rot.etapas && rot.etapas.length
+      ? rot.etapaIdx >= rot.etapas.length : t01 >= 1;
+    if (roteiroFim) {
       var evFim = rot.ev;
       cena.roteiro = null; cena.destaqueId = null; cena.cartao = null;
       if (evFim.tipo === 'gol') {
@@ -29458,16 +29783,38 @@ function avancarCenaPasso2D(cena, dt, opcoes, vel) {
         registrarVirada2D(cena, 'evento', rot.posseDepois, null);
       else novaJogada2D(cena, rot.posseDepois, 'avancar');
       cena.bolaAlturaExtra = 0;
-      var donoNovo = donoPertoDaBola2D(cena, cena.posse);
-      if (donoNovo) {
-        var distNovo = Math.hypot(donoNovo.x - cena.bola.x,
-          donoNovo.y - cena.bola.y);
-        if (distNovo < 3.5) { cena.bola.donoId = donoNovo.id; cena.bola.voo = null; }
-        else cena.bola.voo = { deX: cena.bola.x, deY: cena.bola.y,
-          paraId: donoNovo.id, x: donoNovo.x, y: donoNovo.y, t: 0,
-          dur: clamp(distNovo / 20 * 1000, 300, 800) };
+      if (rot.reposicaoFinal) {
+        /* saida apos gol: corte de transmissao, causa declarada */
+        cena.cortePendente = 1;
+        cena.metricas.transicoesComCausa++;
+        cena.metricas.reposicoesEncenadas++;
+        cena.bola.x = rot.reposicaoFinal.ponto[0];
+        cena.bola.y = rot.reposicaoFinal.ponto[1];
+        cena.bola.voo = null;
+        var donoSaida = donoPertoDaBola2D(cena, cena.posse);
+        cena.bola.donoId = donoSaida ? donoSaida.id : null;
+      } else if (!cena.bola.donoId) {
+        var donoNovo = donoPertoDaBola2D(cena, cena.posse);
+        if (donoNovo) {
+          var distNovo = Math.hypot(donoNovo.x - cena.bola.x,
+            donoNovo.y - cena.bola.y);
+          if (distNovo < 4.5) {
+            cena.bola.donoId = donoNovo.id; cena.bola.voo = null;
+          } else {
+            /* bola solta longe: quem pega corre ate ela (busca pos-
+               lance), a bola fica parada — nunca voa sozinha */
+            cena._buscaPosLance = { jogId: donoNovo.id, ate: cena.tempo + 4000 };
+            cena.bola.voo = null;
+          }
+        }
       }
       cena.relogioPasse = 1300;
+      if (cena._legendaFinal && cena.legendaAte &&
+          cena.tempo >= cena.legendaAte && evFim.tipo !== 'gol') {
+        cena.legenda = legendaAmbienteCena(cena);
+        cena.legendaSelo = '🎥'; cena._legendaFinal = null;
+        cena.legendaAte = cena.tempo + 4000;
+      }
     }
   } else {
     avancarPosse2D(cena, dt);
@@ -29514,7 +29861,22 @@ function moverJogadoresCena(cena, dt, opcoes, rot) {
       if (Math.abs(j.x - alvo[0]) < 2) { delete cena.jogadores[j.id]; cena._listaCache = null; return; }
     } else if (rot && rot.spawn && rot.spawn[j.id] && rot.t < rot.spawn[j.id]) {
       alvo = [j.x, j.y]; /* espera a vez na lateral */
-    } else if (rot && rot.mover[j.id]) alvo = rot.mover[j.id];
+    } else if (rot && rot.etapas && rot.etapas[rot.etapaIdx] &&
+        rot.etapas[rot.etapaIdx].alvos &&
+        rot.etapas[rot.etapaIdx].alvos[j.id])
+      alvo = rot.etapas[rot.etapaIdx].alvos[j.id];
+    else if (rot && rot.etapas && rot.etapas[rot.etapaIdx] &&
+        rot.etapas[rot.etapaIdx].tipo === 'busca' &&
+        rot.etapas[rot.etapaIdx].jogId === j.id)
+      alvo = [cena.bola.x, cena.bola.y]; /* vai buscar a bola parada */
+    else if (rot && rot.etapas && rot.etapas[rot.etapaIdx] &&
+        rot.etapas[rot.etapaIdx].tipo === 'leva' &&
+        rot.etapas[rot.etapaIdx].jogId === j.id)
+      alvo = rot.etapas[rot.etapaIdx].para; /* leva p/ o ponto da cobranca */
+    else if (!rot && cena._buscaPosLance &&
+        cena._buscaPosLance.jogId === j.id)
+      alvo = [cena.bola.x, cena.bola.y];
+    else if (rot && rot.mover[j.id]) alvo = rot.mover[j.id];
     else alvo = alvoJogador2D(cena, j);
     var dx = alvo[0] - j.x, dy = alvo[1] - j.y;
     var dist = Math.hypot(dx, dy);
@@ -30445,25 +30807,37 @@ function overlayAcao3D(cena, j, s) {
   /* goleiro: set + mergulho p/ o canto real da bola */
   if (j.gk && (ev.tipo === 'chute' || ev.tipo === 'gol') &&
       j.lado !== (ev.lado === 1 ? 1 : 0)) {
-    var ladoBola = rot.golPos ? Math.sign(rot.golPos[0] - 50) || 1 : 1;
+    var ladoBola = (rot.golPos ? Math.sign(rot.golPos[0] - 50) || 1 : 1) *
+      (j.lado === 0 ? -1 : 1); /* sinal no eixo local do GK (v9.2) */
     if (tau < 0) { /* set: congela */
       return { pose: { joelhoE: 42, joelhoD: 42, quadrilY: 0.82 * s,
         troncoPitch: 16, ombroE: { pitch: 55, abd: 16 },
         ombroD: { pitch: 55, abd: 16 }, cotoveloE: 26, cotoveloD: 26 },
         peso: envelope3D(tau, -320, 120, 60, 60) };
     }
-    var atraso = ev.tipo === 'gol' ? 190 : 110;
+    var atraso = ev.tipo === 'gol' ? 150
+      : ev.resultado === 'defesa' ? 45 : 90; /* defesa: mao na bola */
     var tm = tau - atraso;
-    if (tm < 0) return null;
+    if (tm < 0) return { pose: { joelhoE: 42, joelhoD: 42,
+      quadrilY: 0.82 * s, troncoPitch: 16,
+      ombroE: { pitch: 55, abd: 16 }, ombroD: { pitch: 55, abd: 16 },
+      cotoveloE: 26, cotoveloD: 26 }, peso: 1 }; /* segura o set */
     var fm = clamp(tm / 430, 0, 1);
     var alcance = ev.tipo === 'gol' ? 0.68 : ev.resultado === 'fora' ||
-      ev.resultado === 'trave' ? 0.5 : 1;
+      ev.resultado === 'trave' ? 0.5
+      : rot.defesaTipo === 'segura' ? 0.55 : 1;
     var roll = Math.sin(Math.min(1, fm * 1.15) * Math.PI * 0.62) * 84 * alcance;
     if (tm > 700) roll *= Math.max(0.25, 1 - (tm - 700) / 800);
+    var etDesf = rot.etapas ? rot.etapas.filter(function (e) {
+      return e.fase === 'desfecho'; })[0] : null;
+    var altChegada = etDesf && etDesf.alturaFinal != null
+      ? etDesf.alturaFinal : 1.2;
+    var pitchBraco = altChegada < 0.6 ? 62 : altChegada < 1.4 ? 118 : 162;
     return { pose: { troncoRoll: roll * ladoBola, quadrilRoll: roll * 0.8 * ladoBola,
       troncoPitch: 8, quadrilY: 0.96 * s + Math.sin(fm * Math.PI) * 0.42 * alcance -
-        (tm > 650 ? 0.30 : 0),
-      ombroE: { pitch: 162, abd: 14 }, ombroD: { pitch: 162, abd: 26 },
+        clamp((tm - 650) / 350, 0, 1) * 0.30,
+      ombroE: { pitch: pitchBraco, abd: 14 },
+      ombroD: { pitch: pitchBraco, abd: 26 },
       cotoveloE: 8, cotoveloD: 8, quadrilE: { pitch: 18, abd: 12 },
       quadrilD: { pitch: -20, abd: 12 }, joelhoE: 22, joelhoD: 30,
       cabecaYaw: 30 * ladoBola },
@@ -30479,26 +30853,67 @@ function overlayAcao3D(cena, j, s) {
       cotoveloE: 14, cotoveloD: 14, joelhoE: 92, quadrilE: { pitch: 62, abd: 10 } },
       peso: envelope3D(rot.t, rot.dur * 0.45, 160, rot.dur, 260) };
   }
-  /* barreira salta junta */
-  if (ev.tipo === 'falta_perigosa' && ev.resultado === 'afastada' &&
-      j.lado !== (ev.lado === 1 ? 1 : 0) && !j.gk && rot.mover[j.id] &&
-      Math.abs(rot.mover[j.id][1] - yAtaque2D(ev.lado, 17)) < 1) {
-    var fbar = clamp((t01 - 0.62) / 0.2, 0, 1);
+  /* barreira salta junta na batida (falta solta ou que vira chute) */
+  if (rot.barreiraIds && rot.barreiraIds.indexOf(j.id) >= 0) {
+    var tauBar = rot.t - (rot.batidaEm != null ? rot.batidaEm : rot.contatoEm);
+    var fbar = clamp((tauBar + 60) / 260, 0, 1);
     return { pose: { quadrilY: 0.96 * s + Math.sin(fbar * Math.PI) * 0.32,
       troncoYaw: 52, cotoveloE: 118, cotoveloD: 118,
       ombroE: { pitch: 26, abd: 14 }, ombroD: { pitch: 26, abd: 14 } },
-      peso: envelope3D(rot.t, rot.dur * 0.5, 140, rot.dur * 0.95, 240) };
+      peso: envelope3D(tauBar, -260, 120, 620, 280) };
   }
-  /* cobrador de escanteio: sinal + cruzamento de chapa */
-  if (autor && ev.tipo === 'escanteio') {
-    if (t01 < 0.3) return { pose: { ombroD: { pitch: 170, abd: 10 },
-      cotoveloD: 8, cabecaYaw: -18 }, peso: envelope3D(rot.t, 0, 140, rot.dur * 0.34, 160) };
-    var tauX = rot.t - 0.35 * rot.dur;
+  /* cobrador de escanteio (quem bate, nao o autor do cabeceio):
+     sinal na preparacao + cruzamento de chapa na batida */
+  if (rot.cobradorId === j.id &&
+      (ev.tipo === 'escanteio' || ev.origem === 'escanteio')) {
+    var tauX = rot.t - (rot.batidaEm != null ? rot.batidaEm : rot.contatoEm);
+    if (tauX < -420) return { pose: { ombroD: { pitch: 170, abd: 10 },
+      cotoveloD: 8, cabecaYaw: -18 },
+      peso: envelope3D(tauX, -1500, 160, -420, 160) };
     var ovX = {};
     ovX['quadril' + pernaChute] = { pitch: tauX < 0 ? -38 : 52, abd: 28 };
     ovX['joelho' + pernaChute] = tauX < 0 ? 70 : 22;
     ovX.troncoRoll = 16;
     return { pose: ovX, peso: envelope3D(tauX, -300, 110, 520, 280) };
+  }
+  /* cobrador de falta solta: corrida curta e batida com curva */
+  if (rot.cobradorId === j.id && ev.tipo === 'falta_perigosa') {
+    var tauF = rot.t - (rot.batidaEm != null ? rot.batidaEm : rot.contatoEm);
+    var ovF = {};
+    ovF['quadril' + pernaChute] = { pitch: tauF < -140
+      ? lerpN(0, -48, suave01((tauF + 460) / 320))
+      : tauF < 0 ? lerpN(-48, 62, (tauF + 140) / 140)
+      : 62 + 16 * Math.sin(clamp(tauF / 420, 0, 1) * Math.PI), abd: 26 };
+    ovF['joelho' + pernaChute] = tauF < 0 ? 72 : 24;
+    ovF.troncoRoll = 14; ovF.troncoYaw = -10;
+    ovF.ombroE = { pitch: 30, abd: 42 }; ovF.ombroD = { pitch: 30, abd: 42 };
+    return { pose: ovF, peso: envelope3D(tauF, -480, 120, 640, 320) };
+  }
+  /* disputa na area: sobe junto com o cruzamento */
+  if (rot.disputaIds && rot.disputaIds.indexOf(j.id) >= 0 &&
+      (ev.tipo === 'escanteio' || ev.origem === 'escanteio')) {
+    var tauD = rot.t - (rot.contatoEm != null ? rot.contatoEm : 0);
+    if (tauD > -520 && tauD < 520) {
+      var fjD = clamp((tauD + 360) / 640, 0, 1);
+      return { pose: { quadrilY: 0.96 * s + Math.sin(fjD * Math.PI) * 0.52,
+        troncoPitch: tauD < 0 ? -12 : 16, cabecaPitch: 14,
+        joelhoE: 64, joelhoD: 40,
+        ombroE: { pitch: 42, abd: 52 }, ombroD: { pitch: 42, abd: 52 } },
+        peso: envelope3D(tauD, -520, 140, 520, 260) };
+    }
+  }
+  /* quem afasta/bloqueia: cabeceio ou trava no contato */
+  if (rot.afastadorId === j.id) {
+    var tauA = rot.t - (rot.contato2Em != null ? rot.contato2Em
+      : rot.contatoEm != null ? rot.contatoEm : 0);
+    if (tauA > -520 && tauA < 620) {
+      var fjA = clamp((tauA + 360) / 640, 0, 1);
+      return { pose: { quadrilY: 0.96 * s + Math.sin(fjA * Math.PI) * 0.58,
+        troncoPitch: tauA < 0 ? -14 : 20, cabecaPitch: 18,
+        joelhoE: 70, joelhoD: 36,
+        ombroE: { pitch: 46, abd: 54 }, ombroD: { pitch: 46, abd: 54 } },
+        peso: envelope3D(tauA, -520, 140, 620, 280) };
+    }
   }
   /* cartao: autor protesta, vitima caida */
   if ((ev.tipo === 'cartao_amarelo' || ev.tipo === 'cartao_vermelho') && autor) {
@@ -30705,7 +31120,7 @@ function desenharPose3D(buf, bufT, cena, j, pose, anim, lod) {
   var chuteira = CHUTEIRAS3D[(hash >> 9) % 5];
   var meia = j.gk ? camisa : (hash % 3 ? camisa2 : camisa);
   /* sombra blob + anel do dono/autor */
-  disco3D(bufT, pos[0], 0.03, pos[1], 0.52, 0.52, COR_SOMBRA3D, 0.42, 5);
+  disco3D(bufT, raiz[0], 0.03, raiz[2], 0.52, 0.52, COR_SOMBRA3D, 0.42, 5);
   if (cena.destaqueId === j.id || cena.bola.donoId === j.id)
     anel3D(bufT, pos[0], 0.045, pos[1], 0.62, 0.78,
       cena.destaqueId === j.id ? COR_ANEL_DESTAQUE3D : COR_ANEL_DONO3D, 0.9);
@@ -30875,27 +31290,22 @@ function alturaBola3D(cena) {
     return 0.22 + Math.sin(f * Math.PI) * clamp(dist * 0.05, 0.25, 1.6);
   }
   if (cena.bolaAlturaExtra) return 0.22 + cena.bolaAlturaExtra;
-  if (!rot) return 0.22;
-  var t = clamp(rot.t / rot.dur, 0, 1), ev = rot.ev;
-  if ((ev.tipo === 'chute' || ev.tipo === 'gol') && t > 0.62 && t < 0.88) {
-    var f2 = (t - 0.62) / 0.26;
-    return 0.22 + Math.sin(f2 * Math.PI) * (ev.tipo === 'gol' ? 1.35 : 1.0);
-  }
-  if (ev.tipo === 'escanteio' && t > 0.35 && t < 0.85)
-    return 0.22 + Math.sin((t - 0.35) / 0.5 * Math.PI) * 2.3;
-  if (ev.tipo === 'falta_perigosa' && t > 0.4 && t < 0.85)
-    return 0.22 + Math.sin((t - 0.4) / 0.45 * Math.PI) * 1.9;
-  return 0.22;
+  return 0.22; /* v9.2 altura vem so da etapa (bolaAlturaExtra) */
 }
 /* redes em fios que balancam no gol + telao + confete/flashes */
 function desenharDinamicoExtra3D(buf, bufT, cena, estado) {
   var balancoRede = 0;
-  if (cena.comemoracao && cena.tempo < cena.comemoracao.ate - 1900)
+  if (cena.redeGol && cena.tempo < cena.redeGol.ate)
+    balancoRede = Math.sin((cena.redeGol.ate - cena.tempo) / 90) * 0.22 *
+      clamp((cena.redeGol.ate - cena.tempo) / 700, 0, 1);
+  else if (cena.comemoracao && cena.tempo < cena.comemoracao.ate - 1900)
     balancoRede = Math.sin(cena.tempo / 90) * 0.16 *
       clamp((cena.comemoracao.ate - 1900 - cena.tempo) / 900, 0, 1);
   [-1, 1].forEach(function (sg) {
-    var gx = sg * 52.5, fundo = gx + sg * (1.7 + balancoRede * (sg > 0 ? 1 : -1) *
-      (cena.comemoracao && cena.comemoracao.lado === (sg > 0 ? 0 : 1) ? 1 : 0));
+    var gx = sg * 52.5, fundo = gx + sg * (1.7 + balancoRede *
+      ((cena.redeGol && cena.redeGol.lado === (sg > 0 ? 0 : 1)) ||
+       (cena.comemoracao && cena.comemoracao.lado === (sg > 0 ? 0 : 1))
+        ? 1 : 0));
     var corRede = [0.82, 0.88, 0.84];
     var passoRede = (estado.qualidade || 0) >= 2 ? 2 : 1;
     for (var i = 0; i <= 7; i += passoRede) { /* fios verticais */
@@ -30992,11 +31402,25 @@ function sujeitosCamera3D(cena) {
     var etapa = rot.etapas ? rot.etapas[rot.etapaIdx] : null;
     var desfecho = !!(etapa && etapa.desfecho) ||
       (rot.contatoEm != null && rot.t >= rot.contatoEm);
+    if (etapa && etapa.fase === 'preparacao' &&
+        (ev.tipo === 'escanteio' || ev.origem === 'escanteio' ||
+         ev.tipo === 'penalti_marcado' || ev.origem === 'penalti'))
+      return { nome: 'preparacao', min: 18, max: 24, base: 20,
+        pontos: [jog(rot.cobradorId) || autor, bola].filter(Boolean),
+        autor: jog(rot.cobradorId) || autor };
+    if (etapa && (etapa.fase === 'reposicao' || etapa.fase === 'fora'))
+      return { nome: 'reposicao', min: 18, max: 25, base: 21,
+        pontos: [bola, jog(etapa.jogId || etapa.paraId), gkAdv(li)]
+          .filter(Boolean), autor: jog(etapa.jogId || etapa.paraId) };
+    if (etapa && (etapa.fase === 'rede' || etapa.fase === 'defesa' ||
+        etapa.fase === 'rebote'))
+      return { nome: 'reacao', min: 17, max: 26, base: 21,
+        pontos: [bola, gol, autor].filter(Boolean), autor: autor };
     if (desfecho && etapa && etapa.tipo === 'espera' &&
         (ev.tipo === 'chute' || ev.tipo === 'gol' ||
          ev.tipo === 'falta_perigosa' || ev.tipo === 'escanteio'))
       return { nome: 'reacao', min: 16, max: 20, base: 18,
-        pontos: [autor].filter(Boolean), autor: autor };
+        pontos: [autor, bola].filter(Boolean), autor: autor };
     var voo = !!(etapa && (etapa.tipo === 'voo' || etapa.tipo === 'cruzamento'));
     if (ev.tipo === 'penalti_marcado' ||
         ((ev.tipo === 'chute' || ev.tipo === 'gol') && ev.origem === 'penalti'))
@@ -31132,7 +31556,7 @@ function presetCamera3D(cena, reduzir, aspecto) {
   var melhor = null;
   for (var d = dir.min; d <= dir.max + 0.01 && !melhor; d += 1) {
     for (var ci = 0; ci < candidatos.length; ci++) {
-      var ax = clamp(candidatos[ci][0] + lead, -48, 48);
+      var ax = clamp(candidatos[ci][0] + lead, -51, 51);
       var az = clamp(candidatos[ci][1], -22, 22);
       var cabe = dir.pontos.every(function (p) {
         var pr = projetarCamera3D(ax, az, d, p[0], 1, p[1], asp);
@@ -31145,7 +31569,7 @@ function presetCamera3D(cena, reduzir, aspecto) {
     /* nao cabe na faixa: dist maxima e centro que minimiza a violacao */
     var menorViol = 1e9;
     candidatos.forEach(function (c) {
-      var ax = clamp(c[0] + lead, -48, 48), az = clamp(c[1], -22, 22);
+      var ax = clamp(c[0] + lead, -51, 51), az = clamp(c[1], -22, 22);
       var viol = 0;
       dir.pontos.forEach(function (p) {
         var pr = projetarCamera3D(ax, az, dir.max, p[0], 1, p[1], asp);
@@ -40837,7 +41261,8 @@ var api = { UI: UI, TELAS: TELAS, ACOES: ACOES, dinheiro: dinheiro, render: rend
   camera3D: camera3D, criarEstado3D: criarEstado3D, modo3DAtivo: modo3DAtivo,
   posicionarPlaquinha: posicionarPlaquinha, /* v8.9 teste */
   legendaAmbienteCena: legendaAmbienteCena,
-  sujeitosCamera3D: sujeitosCamera3D,
+  sujeitosCamera3D: sujeitosCamera3D, montarRoteiro2D: montarRoteiro2D,
+  overlayAcao3D: overlayAcao3D, alturaBola3D: alturaBola3D,
   avaliarRitmoRender3D: avaliarRitmoRender3D,
   registrarIntervaloRaf3D: registrarIntervaloRaf3D,
   resetarCapsGl3D: resetarCapsGl3D, ESCALAS_RES3D: ESCALAS_RES3D,
