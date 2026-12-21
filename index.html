@@ -18463,7 +18463,7 @@ function toast(msg) {
    Tela em Opcoes -> Diagnostico (Copiar/Limpar), sem envio automatico.
    Regra p/ catch novo: vazio so p/ cosmetico/audio/feature-detect;
    quem muda estado, persiste, sincroniza ou degrada regra registra. */
-var VERSAO_DIAG = '8.9'; /* acompanhar a versao do Sobre */
+var VERSAO_DIAG = '9.0'; /* acompanhar a versao do Sobre */
 var DIAG_KEY = 'tb3-diagnostico-v1', DIAG_MAX = 50, DIAG_MAX_CHARS = 30000;
 var _diag = { lista: null, timer: null };
 function diagLimparTexto(txt) {
@@ -24930,7 +24930,7 @@ TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   var clubesBrasil = clubesBrasilDados().length; /* v7.6 UX5-5 contagem calculada */
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 8.9</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.0</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     (ehWeb()
       ? 'Na web, você joga logado com seu e-mail e a carreira fica ' +
@@ -24939,6 +24939,8 @@ TELAS.sobre = function () {
         'na nuvem e a mesma carreira continua no navegador e no APK. ') +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v9.0 — bola redonda e transmissão fluida:</b> ' +
+    'a bola virou esfera de verdade, com gomos, rolando e girando conforme o lance e sombra que acompanha a altura; o desenho ficou mais leve (qualidade que se adapta sozinha ao aparelho, menos trabalho por quadro) e a câmera antecipa o desfecho e acompanha o autor mais de perto.</p>' +
     '<p class="muted"><b>v8.9 — transmissão leve e câmera no lance:</b> ' +
     'corrigida a tela preta ao trocar de tempo/canvas e o botão de replay ' +
     'aparecendo sem replay; a câmera agora enquadra o lance (autor, ' +
@@ -29489,6 +29491,90 @@ function anel3D(buf, cx, cy, cz, r1, r2, cor, alfa) {
       cx + Math.cos(a1) * r2, cy, cz + Math.sin(a1) * r2, cor, alfa);
   }
 }
+
+/* --- BOLA REDONDA (v9.0): esfera lat/long pre-calculada 1x, gomos
+   classicos pelos 12 centros de pentagono (icosaedro), normal suave
+   = direcao (volume de verdade no shader). Rotacao por deslocamento:
+   eixo = cima x velocidade, angulo = distancia/raio (rola no chao,
+   gira no voo). 192 vertices/indices pre-alocados, zero alocacao. */
+var BOLA_RAIO3D = 0.23;
+var _bolaEsfera3D = (function () {
+  var LON = 14, LAT = 10, dirs = [], cores = [], idx = [];
+  var phi = (1 + Math.sqrt(5)) / 2, pent = [];
+  [[0,1,phi],[0,1,-phi],[0,-1,phi],[0,-1,-phi],[1,phi,0],[1,-phi,0],
+   [-1,phi,0],[-1,-phi,0],[phi,0,1],[phi,0,-1],[-phi,0,1],[-phi,0,-1]]
+   .forEach(function (v) {
+     var l = Math.hypot(v[0], v[1], v[2]);
+     pent.push([v[0]/l, v[1]/l, v[2]/l]);
+   });
+  for (var la = 0; la <= LAT; la++) {
+    var th = la / LAT * Math.PI, sy = Math.cos(th), sr = Math.sin(th);
+    for (var lo = 0; lo < LON; lo++) {
+      var ph = lo / LON * Math.PI * 2;
+      var d = [sr * Math.cos(ph), sy, sr * Math.sin(ph)];
+      dirs.push(d);
+      var maior = -1;
+      for (var k = 0; k < 12; k++) {
+        var dot = d[0]*pent[k][0] + d[1]*pent[k][1] + d[2]*pent[k][2];
+        if (dot > maior) maior = dot;
+      }
+      /* gomo preto no centro do pentagono, transicao curta */
+      var f = maior > 0.925 ? 0 : maior > 0.895
+        ? (0.925 - maior) / 0.03 : 1;
+      cores.push([0.10 + 0.88 * f, 0.11 + 0.87 * f, 0.10 + 0.86 * f]);
+    }
+  }
+  for (var a = 0; a < LAT; a++) for (var b = 0; b < LON; b++) {
+    var i0 = a * LON + b, i1 = a * LON + (b + 1) % LON;
+    var i2 = (a + 1) * LON + b, i3 = (a + 1) * LON + (b + 1) % LON;
+    idx.push(i0, i2, i1, i1, i2, i3);
+  }
+  return { dirs: dirs, cores: cores, idx: idx,
+    vertices: dirs.length, indices: idx.length };
+})();
+function desenharBola3D(buf, estado, bx, by, bz) {
+  if (!estado._bolaRot) {
+    estado._bolaRot = new Float64Array([1,0,0, 0,1,0, 0,0,1]);
+    estado._bolaPosAnt = null;
+  }
+  var R = estado._bolaRot, ant = estado._bolaPosAnt;
+  if (ant) {
+    var vx = bx - ant[0], vy = by - ant[1], vz = bz - ant[2];
+    var dist = Math.hypot(vx, vz);
+    if (dist > 0.0005 && dist < 3) { /* teleporte/corte nao gira */
+      /* eixo de rolamento: cima x direcao (chao e voo) */
+      var ax = vz / dist, az = -vx / dist;
+      var ang = dist / BOLA_RAIO3D;
+      if (Math.abs(vy) > 0.01) ang *= 0.55; /* no voo gira menos */
+      var c = Math.cos(ang), sn = Math.sin(ang), t = 1 - c;
+      /* dR (Rodrigues, eixo horizontal ax,0,az) x R */
+      /* Rodrigues completo: cI + s[a]x + t a aT (eixo ax,0,az) */
+      var m00=t*ax*ax+c, m01=-sn*az, m02=t*ax*az;
+      var m10=sn*az, m11=c, m12=-sn*ax;
+      var m20=t*az*ax, m21=sn*ax, m22=t*az*az+c;
+      var r0=R[0],r1=R[1],r2=R[2],r3=R[3],r4=R[4],r5=R[5],r6=R[6],r7=R[7],r8=R[8];
+      R[0]=m00*r0+m01*r3+m02*r6; R[1]=m00*r1+m01*r4+m02*r7; R[2]=m00*r2+m01*r5+m02*r8;
+      R[3]=m10*r0+m11*r3+m12*r6; R[4]=m10*r1+m11*r4+m12*r7; R[5]=m10*r2+m11*r5+m12*r8;
+      R[6]=m20*r0+m21*r3+m22*r6; R[7]=m20*r1+m21*r4+m22*r7; R[8]=m20*r2+m21*r5+m22*r8;
+    }
+  }
+  estado._bolaPosAnt = [bx, by, bz];
+  var es = _bolaEsfera3D;
+  while (buf.n + es.vertices > buf.cap) crescerAcumulador3D(buf);
+  var base = buf.n;
+  for (var i = 0; i < es.vertices; i++) {
+    var d = es.dirs[i];
+    var nx = R[0]*d[0] + R[1]*d[1] + R[2]*d[2];
+    var ny = R[3]*d[0] + R[4]*d[1] + R[5]*d[2];
+    var nz = R[6]*d[0] + R[7]*d[1] + R[8]*d[2];
+    vertXYZ3D(buf, bx + nx * BOLA_RAIO3D, by + ny * BOLA_RAIO3D,
+      bz + nz * BOLA_RAIO3D, nx, ny, nz, es.cores[i], 1, 0);
+  }
+  var idx = buf.indices, io = buf.ni;
+  for (var j = 0; j < es.indices; j++) idx[io + j] = base + es.idx[j];
+  buf.ni += es.indices;
+  return es;
+}
 /* texto 3x5 em geometria (placas LED, telao, numero das costas);
    v8.9 funde pixels vizinhos da mesma linha num quad so (runs) */
 var GLIFOS3D = {
@@ -30501,7 +30587,8 @@ function desenharDinamicoExtra3D(buf, bufT, cena, estado) {
     var gx = sg * 52.5, fundo = gx + sg * (1.7 + balancoRede * (sg > 0 ? 1 : -1) *
       (cena.comemoracao && cena.comemoracao.lado === (sg > 0 ? 0 : 1) ? 1 : 0));
     var corRede = [0.82, 0.88, 0.84];
-    for (var i = 0; i <= 7; i++) { /* fios verticais do fundo */
+    var passoRede = (estado.qualidade || 0) >= 2 ? 2 : 1;
+    for (var i = 0; i <= 7; i += passoRede) { /* fios verticais */
       var z = -3.66 + i * 1.046;
       quad3D(bufT, [fundo, 0, z], [fundo, 2.3, z], [fundo, 2.3, z + 0.03],
         [fundo, 0, z + 0.03], corRede, 0.55);
@@ -30529,7 +30616,9 @@ function desenharDinamicoExtra3D(buf, bufT, cena, estado) {
     var centro = autor ? mundo3D(autor.x, autor.y) : [0, 0];
     var coresConf = [[0.95, 0.80, 0.20], [0.30, 0.75, 0.35], [0.90, 0.35, 0.30],
       [0.35, 0.55, 0.95], [0.95, 0.95, 0.95]];
-    for (var c = 0; c < 36; c++) {
+    var nConf = (estado.qualidade || 0) >= 2 ? 14
+      : (estado.qualidade || 0) === 1 ? 24 : 36;
+    for (var c = 0; c < nConf; c++) {
       var h1 = hash01(c * 13), h2 = hash01(c * 29), h3 = hash01(c * 47);
       var queda = ((tc / 1000) * (0.55 + h3 * 0.5) + h1) % 1;
       var px = centro[0] + (h1 - 0.5) * 17 + Math.sin(tc / 300 + c) * 0.5;
@@ -30539,7 +30628,7 @@ function desenharDinamicoExtra3D(buf, bufT, cena, estado) {
         [Math.cos(tc / 140 + c), 0, Math.sin(tc / 140 + c)], [0, 1, 0],
         0.16, 0.10, coresConf[c % coresConf.length], 0.92);
     }
-    for (var fl = 0; fl < 8; fl++) {
+    for (var fl = 0; fl < ((estado.qualidade || 0) >= 2 ? 3 : 8); fl++) {
       if (hash01(fl * 71 + Math.floor(cena.tempo / 130)) < 0.55) continue;
       quadOrientado3D(bufT, [-52 + hash01(fl * 3) * 104,
         3.5 + hash01(fl * 5) * 7, -43 - hash01(fl * 7) * 6],
@@ -30611,9 +30700,16 @@ function sujeitosCamera3D(cena) {
       /* preparacao: autor + barreira (defensores entre bola e gol) + gol */
       var barreira = listaCena2D(cena).filter(function (j) {
         if (j.lado !== 1 - li || j.gk || j.saindo) return false;
-        var jx = mundoX3D(j.y);
-        return li === 0 ? (jx > bola[0] - 2 && jx < gol[0])
-          : (jx < bola[0] + 2 && jx > gol[0]);
+        var jp = jog(j.id);
+        /* barreira de verdade (v9.0): perto do segmento bola->gol,
+           nao qualquer defensor entre os dois (estourava o fit) */
+        var gx2 = gol[0] - bola[0], gz2 = gol[1] - bola[1];
+        var gl2 = gx2 * gx2 + gz2 * gz2 || 1;
+        var tt = clamp(((jp[0] - bola[0]) * gx2 +
+          (jp[1] - bola[1]) * gz2) / gl2, 0, 1);
+        var dSeg = Math.hypot(jp[0] - (bola[0] + gx2 * tt),
+          jp[1] - (bola[1] + gz2 * tt));
+        return tt > 0.05 && tt < 0.95 && dSeg < 5.5;
       }).sort(function (a, b) {
         var pa = jog(a.id), pb = jog(b.id);
         return Math.hypot(pa[0] - bola[0], pa[1] - bola[1]) -
@@ -30624,7 +30720,7 @@ function sujeitosCamera3D(cena) {
       if (!autorPertoGol)
         return { nome: 'falta-chegada', min: 19, max: 22, base: 20,
           pontos: [autor, bola].filter(Boolean), autor: autor };
-      return { nome: 'falta', min: 24, max: 30, base: 25,
+      return { nome: 'falta', min: 24, max: 32, base: 26,
         pontos: [autor, bola, gol].concat(barreira).filter(Boolean),
         autor: autor };
     }
@@ -30635,8 +30731,8 @@ function sujeitosCamera3D(cena) {
         return { nome: 'escanteio-voo', min: 20, max: 26, base: 22,
           pontos: pontosVoo(gol), autor: autor };
       var area = [gol[0] - (li === 0 ? 11 : -11), 0];
-      return { nome: 'escanteio', min: 23, max: 28, base: 24,
-        pontos: [cobrador, bola, area].filter(Boolean), autor: autor };
+      return { nome: 'escanteio', min: 24, max: 32, base: 26,
+        pontos: [cobrador, bola, area, autor].filter(Boolean), autor: autor };
     }
     if (ev.tipo === 'chute' || ev.tipo === 'gol') {
       if (voo || desfecho)
@@ -30693,7 +30789,7 @@ function projetarCamera3D(alvoX, alvoZ, dist, px, py, pz, aspecto) {
   var cy = dx * yx + dy * yy + dz * yz;
   var cz = dx * zx + dy * zy + dz * zz;
   if (cz >= -0.1) return null;
-  var f = 1 / Math.tan(0.74 / 2);
+  var f = 2.573; /* 1/tan(0.74/2) pre-calculado (v9.0) */
   return [(f / aspecto * cx / -cz * 0.5 + 0.5) * 100,
     (0.5 - f * cy / -cz * 0.5) * 100];
 }
@@ -30802,15 +30898,15 @@ function camera3D(cena, estado, dtMs, reduzirMovimento) {
   } else if (!reduzirMovimento &&
       ((salto > 26 && emRoteiro) || salto > 42 || (roteiroNovo && autorFora))) {
     estado.camAlvoX = alvoX; estado.camAlvoZ = alvoZ;
-    estado.camDist = preset.dist; estado.fade = 0.85; /* teto <1 */
+    estado.camDist = preset.dist; estado.fade = 0.45; /* corte curto (v9.0) */
   } else {
     var dx = alvoX - estado.camAlvoX, dz = alvoZ - estado.camAlvoZ;
     var distAlvo = Math.hypot(dx, dz);
-    if (distAlvo > 0.6) { /* zona morta 0,6m */
-      var tau = reduzirMovimento ? 0.9 : emRoteiro ? 0.12 : 0.27;
+    if (distAlvo > 0.35) { /* zona morta 0,35m (v9.0) */
+      var tau = reduzirMovimento ? 0.9 : emRoteiro ? 0.10 : 0.20;
       var f = 1 - Math.exp(-dt / tau);
       var mx = dx * f, mz = dz * f;
-      var panMax = (emRoteiro ? 38 : 22) * dt;
+      var panMax = (emRoteiro ? 42 : 28) * dt;
       var md = Math.hypot(mx, mz);
       if (md > panMax && md > 0) { mx *= panMax / md; mz *= panMax / md; }
       estado.camAlvoX += mx; estado.camAlvoZ += mz;
@@ -30839,7 +30935,8 @@ function criarEstado3D() {
     contextoPerdido: false, frames: 0, ultimoMs: 0,
     ultimosVertices: 0, drawCalls: 0, partidaRef: null,
     tempoAnteriorCena: null, estaticoChave: null, estaticoEnviado: false,
-    escalaIdx: 0, _resCooldownAte: 0, _intervalosRaf: [], _ultimoRafMs: 0,
+    escalaIdx: 0, qualidade: 0, _resCooldownAte: 0, _intervalosRaf: [],
+    _ultimoRafMs: 0, _rafDesdeAval: 0, _bolaRot: null, _bolaPosAnt: null,
     _cssW: 0, _cssH: 0, _cssFrame: -99, ultimoUploadBytes: 0,
     bufEstatico: criarAcumulador3D(16000),
     bufDinamico: criarAcumulador3D(16000),
@@ -30955,13 +31052,15 @@ function liberarWebGL3D() {
 /* monta buffers CPU (dinamico+transparente; estatico sob demanda) */
 function montarBuffers3D(cena, estado, dtCena, reduzir) {
   var placar = cena.p.placar || [0, 0];
-  var chave = ((cena.clubes[0] || {}).cor1 || '') + '|' +
-    ((cena.clubes[1] || {}).cor1 || '') + '|' +
-    ((cena.clubes[0] || {}).nome || '') + '|' +
-    ((cena.clubes[1] || {}).nome || '') + '|' + placar[0] + 'x' + placar[1];
-  if (estado.estaticoChave !== chave) {
+  /* chave sem montar string por frame (v9.0) */
+  var chaveNova = estado._estClube0 !== cena.clubes[0] ||
+    estado._estClube1 !== cena.clubes[1] ||
+    estado._estPlacar0 !== placar[0] || estado._estPlacar1 !== placar[1];
+  if (chaveNova || !estado.estaticoChave) {
     construirEstatico3D(estado.bufEstatico, cena);
-    estado.estaticoChave = chave;
+    estado.estaticoChave = 'ok';
+    estado._estClube0 = cena.clubes[0]; estado._estClube1 = cena.clubes[1];
+    estado._estPlacar0 = placar[0]; estado._estPlacar1 = placar[1];
     estado.estaticoEnviado = false;
   }
   var buf = estado.bufDinamico, bufT = estado.bufTransparente;
@@ -30975,21 +31074,25 @@ function montarBuffers3D(cena, estado, dtCena, reduzir) {
        presets 20-37 nunca atingiam o lod2 e todo mundo era lod0/1) */
     var dx = mundoX3D(j.y) - camX, dz = mundoZ3D(j.x) - camZ;
     var eff = Math.sqrt(camDist * camDist + dx * dx + dz * dz);
-    var lod = eff < 25 ? 0 : eff < 36 ? 1 : 2;
+    var qBias = (estado.qualidade || 0) * 4; /* leve: LOD mais cedo */
+    var lod = eff < 24 - qBias ? 0 : eff < 35 - qBias ? 1 : 2;
     if (cena.destaqueId === j.id || cena.bola.donoId === j.id) lod = 0;
     var des = desenharBoneco3D(buf, bufT, cena, j, estado, dtCena, reduzir, lod);
     if (cena.destaqueId === j.id || (!cena.destaqueId && cena.bola.donoId === j.id))
       destaquePos = { pos: [des.cabeca[0], des.cabeca[1] + 0.55, des.cabeca[2]],
         nome: nomeCurtoJogador(j) };
   });
-  desenharArbitros3D(buf, bufT, cena, estado, dtCena, reduzir, 1);
+  desenharArbitros3D(buf, bufT, cena, estado, dtCena, reduzir,
+    (estado.qualidade || 0) >= 2 ? 2 : 1);
   desenharDinamicoExtra3D(buf, bufT, cena, estado);
   var bx = mundoX3D(cena.bola.y), bz = mundoZ3D(cena.bola.x);
   var by = alturaBola3D(cena);
-  disco3D(bufT, bx, 0.035, bz, 0.30, 0.30, COR_SOMBRA3D, 0.45, 6);
-  caixaBuf3D(buf, bx, by, bz, 0.34, 0.34, 0.34, COR_BOLA3D, cena.tempo / 280);
-  caixaBuf3D(buf, bx, by, bz, 0.36, 0.13, 0.36, COR_BOLA_FAIXA3D,
-    cena.tempo / 280);
+  /* sombra acompanha a altura: sobe -> maior e mais fraca (v9.0) */
+  var altExtra = Math.max(0, by - BOLA_RAIO3D);
+  var rSombra = 0.27 + Math.min(0.30, altExtra * 0.10);
+  disco3D(bufT, bx + altExtra * 0.18, 0.035, bz, rSombra, rSombra,
+    COR_SOMBRA3D, clamp(0.50 - altExtra * 0.13, 0.16, 0.50), 8);
+  desenharBola3D(buf, estado, bx, by, bz);
   estado.destaquePos = destaquePos;
   estado.ultimosVertices = estado.bufEstatico.n + buf.n + bufT.n;
   var upload = (buf.n + bufT.n) * STRIDE3D * 4 + (buf.ni + bufT.ni) * 2;
@@ -31005,6 +31108,7 @@ function montarVertices3D(cena, estado) {
   if (estado.partidaRef !== cena.p) {
     estado.partidaRef = cena.p; estado.anim = {};
     estado.tempoAnteriorCena = null; estado.camAlvoX = null;
+    estado._bolaPosAnt = null;
   }
   var dtCena = estado.tempoAnteriorCena == null ? 16
     : clamp(cena.tempo - estado.tempoAnteriorCena, 0, 120);
@@ -31024,15 +31128,29 @@ function registrarIntervaloRaf3D(estado, agoraMs) {
     }
   }
   estado._ultimoRafMs = agoraMs;
-  if (estado._intervalosRaf.length < 45 || agoraMs < estado._resCooldownAte)
-    return;
+  /* v9.0 avalia a cada 30 frames (antes ordenava 90 TODO frame) e
+     degrada em cascata: resolucao primeiro, depois qualidade visual
+     (LOD/rede/confete) — aparelho fraco degrada sem travar; sobrando
+     folga sustentada, sobe de volta (qualidade antes da resolucao). */
+  estado._rafDesdeAval = (estado._rafDesdeAval || 0) + 1;
+  if (estado._rafDesdeAval < 30 || estado._intervalosRaf.length < 30 ||
+      agoraMs < estado._resCooldownAte) return;
+  estado._rafDesdeAval = 0;
   var ordenados = estado._intervalosRaf.slice().sort(function (a, b) { return a - b; });
   var p95 = ordenados[Math.floor(ordenados.length * 0.95)] || 16.7;
-  if (p95 > 20 && estado.escalaIdx < ESCALAS_RES3D.length - 1) {
-    estado.escalaIdx++; estado._resCooldownAte = agoraMs + 2000;
+  estado._ultimoP95Raf = p95;
+  if (p95 > 20) {
+    if (estado.escalaIdx < ESCALAS_RES3D.length - 1) estado.escalaIdx++;
+    else if ((estado.qualidade || 0) < 2)
+      estado.qualidade = (estado.qualidade || 0) + 1;
+    else return;
+    estado._resCooldownAte = agoraMs + 1200;
     estado._intervalosRaf.length = 0;
-  } else if (p95 < 17.2 && estado.escalaIdx > 0) {
-    estado.escalaIdx--; estado._resCooldownAte = agoraMs + 5000;
+  } else if (p95 < 17.2) {
+    if ((estado.qualidade || 0) > 0) estado.qualidade--;
+    else if (estado.escalaIdx > 0) estado.escalaIdx--;
+    else return;
+    estado._resCooldownAte = agoraMs + 6000;
     estado._intervalosRaf.length = 0;
   }
 }
@@ -31072,7 +31190,7 @@ function desenharCena3D(canvas, cena, dtMs, reduzirMovimento) {
     estado.partidaRef = cena.p; estado.anim = {}; estado.anterior = {};
     estado.animArbitro = null; estado.camAlvoX = null;
     estado.tempoAnteriorCena = null; estado.estaticoChave = null;
-    estado._roteiroCam = null;
+    estado._roteiroCam = null; estado._bolaPosAnt = null;
   }
   if (!iniciarWebGL3D(canvas, estado)) return false;
   var gl = estado.gl, inicio = Date.now();
@@ -31248,11 +31366,15 @@ function atualizarTransmissaoDom(cena) {
         refs.plaquinha.textContent = proj.nome;
         refs._plaqW = 0; /* remediu so quando o nome muda */
       }
-      var wrap = refs.transmissaoWrap;
-      var wrapW = wrap && wrap.clientWidth ? wrap.clientWidth
-        : (estado && estado._cssW) || 360;
-      var wrapH = wrap && wrap.clientHeight ? wrap.clientHeight
-        : (estado && estado._cssH) || 270;
+      /* v9.0 sem ler clientWidth todo frame (reflow): usa o rect
+         ja cacheado do canvas; so mede se ainda nao houver cache */
+      var wrapW = (estado && estado._cssW) || refs._wrapW || 360;
+      var wrapH = (estado && estado._cssH) || refs._wrapH || 270;
+      if (!refs._wrapW && refs.transmissaoWrap) {
+        refs._wrapW = refs.transmissaoWrap.clientWidth || wrapW;
+        refs._wrapH = refs.transmissaoWrap.clientHeight || wrapH;
+        wrapW = refs._wrapW; wrapH = refs._wrapH;
+      }
       if (!refs._plaqW) {
         refs._plaqW = refs.plaquinha.offsetWidth || 70;
         refs._plaqH = refs.plaquinha.offsetHeight || 20;
@@ -31260,9 +31382,14 @@ function atualizarTransmissaoDom(cena) {
       var pos = posicionarPlaquinha(proj.xy, wrapW, wrapH,
         refs._plaqW, refs._plaqH || 20);
       /* transform (sem layout): left/top ficam 0 no CSS */
-      refs.plaquinha.style.transform = 'translate(' + pos.x.toFixed(1) +
-        'px,' + pos.y.toFixed(1) + 'px) translate(-50%,' +
-        (pos.flip ? '10px' : '-100%') + ')';
+      if (Math.abs((refs._plaqX || -99) - pos.x) > 0.5 ||
+          Math.abs((refs._plaqY || -99) - pos.y) > 0.5 ||
+          refs._plaqFlip !== pos.flip) {
+        refs._plaqX = pos.x; refs._plaqY = pos.y; refs._plaqFlip = pos.flip;
+        refs.plaquinha.style.transform = 'translate(' + pos.x.toFixed(1) +
+          'px,' + pos.y.toFixed(1) + 'px) translate(-50%,' +
+          (pos.flip ? '10px' : '-100%') + ')';
+      }
     } else refs.plaquinha.hidden = true;
   }
   if (refs.fadeCorte && estado) {
@@ -31300,7 +31427,10 @@ function avaliarRitmoRender3D(ritmo, agora) {
     if (ritmo._amostras.length > 240) ritmo._amostras.shift();
   }
   ritmo._ultimo = agora;
-  if (ritmo._amostras.length >= 120 && agora >= (ritmo._cooldownAte || 0)) {
+  ritmo._desdeAval = (ritmo._desdeAval || 0) + 1;
+  if (ritmo._desdeAval >= 30 && ritmo._amostras.length >= 60 &&
+      agora >= (ritmo._cooldownAte || 0)) {
+    ritmo._desdeAval = 0;
     var ord = ritmo._amostras.slice().sort(function (a, b) { return a - b; });
     var p95 = ord[Math.floor(ord.length * 0.95)] || 16.7;
     if (p95 > 20 && ritmo.intervaloAlvo < 30) {
@@ -40363,6 +40493,8 @@ var api = { UI: UI, TELAS: TELAS, ACOES: ACOES, dinheiro: dinheiro, render: rend
   registrarIntervaloRaf3D: registrarIntervaloRaf3D,
   resetarCapsGl3D: resetarCapsGl3D, ESCALAS_RES3D: ESCALAS_RES3D,
   modoCenaAtivo: modoCenaAtivo, liberarWebGL3D: liberarWebGL3D,
+  desenharBola3D: desenharBola3D, criarAcumulador3D: criarAcumulador3D,
+  infoBola3D: function () { return _bolaEsfera3D; }, BOLA_RAIO3D: BOLA_RAIO3D,
   MUDANCAS: MUDANCAS };
 if (typeof window !== 'undefined') { window.TB3 = window.TB3 || {}; window.TB3.Telas = api; }
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
