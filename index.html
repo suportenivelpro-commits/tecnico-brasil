@@ -2028,6 +2028,26 @@ button.mundo-linha:active{transform:scale(.99)}
   button.mundo-linha{font-size:12.5px;padding:6px}
 }
 
+/* v9.6 (print do Felipe): ficha cortando os dados. Causa: td:last-child
+   nowrap + rotulo nowrap/width:1% faziam o valor longo (Valor com
+   "(€ 10,0 mi no mercado europeu)", Origem) esticar a tabela p/ ~403px
+   e empurrar TODOS os valores p/ fora do card em 320/360. Correcao
+   p/ TODAS as telas rotulo x valor (ficha jogador/agencia/funcionario,
+   financas, premiacao, stats pos-jogo, relatorio de setores):
+   layout fixo na largura do card, rotulo e valor quebram linha sem
+   perder o dado — nada cortado, truncado ou fora da tela. */
+table.fin{table-layout:fixed;width:100%}
+table.fin td,table.fin th{overflow-wrap:break-word}
+table.fin td:last-child{white-space:normal}
+table.fin th[scope="row"]{white-space:normal;width:auto}
+table.fin.ficha td:first-child,table.fin.ficha th[scope="row"]{
+  white-space:normal;width:42%}
+table.fin.relatorio-setores td{white-space:normal}
+table.fin.relatorio-setores td:nth-child(1),
+table.fin.relatorio-setores td:nth-child(3){width:17%}
+table.fin.relatorio-setores td:nth-child(2){width:42%}
+.ficha-resumo span{white-space:normal}
+
 </style>
 </head>
 <body>
@@ -18328,15 +18348,51 @@ button.mundo-linha:active{transform:scale(.99)}
     if (!destino) return { ok: false, erro: 'Clube de destino não encontrado' };
     var j = achado.jogador, origem = achado.clube;
     if (destino.id === origem.id) return { ok: false, erro: 'Cliente já está neste clube' };
-    var preco = proposta.preco == null
-      ? precoPedido(estado, origem, j, 'compra') : Math.round(num(proposta.preco));
-    var salarioProposto = proposta.salario == null
-      ? Math.round(num(j.salario) * 1.1 / 100) * 100 : Math.round(num(proposta.salario));
     var ctx = contextoClube(destino);
     var necessidade = necessidadePosicao(ctx, j.pos);
     var melhoria = num(j.forca) - (ctx.melhorPos[j.pos] || 0);
     var nivelOrigem = nivelProjetoClube(estado, origem).nivel;
     var nivelDestino = nivelProjetoClube(estado, destino).nivel;
+    /* v9.6 (print do Felipe): preco/salario padrao variam POR CLUBE —
+       antes era o pedido da origem e salario x1,1 p/ todos, lista
+       inteira com o mesmo numero (le como inventado). Necessidade,
+       melhoria, patamar, caixa, estrategia/trajetoria (vivo) e estima
+       movem o padrao; preco explicito do usuario nao muda. */
+    var vivoD = destino.vivo || {};
+    var estD = vivoD.es === 'comprador' ? 0.08
+      : vivoD.es === 'vendedor' ? -0.06
+      : vivoD.es === 'formador' && num(j.idade) <= 23 ? 0.06 : 0;
+    var trajD = (vivoD.tr === 'crise' || vivoD.tr === 'queda') ? -0.05
+      : vivoD.tr === 'dominante' ? 0.03 : 0;
+    /* avaliacao propria do clube (deterministica por clube+jogador,
+       estavel entre aberturas da tela — nao e sorteio por render) */
+    var hashD = 0, chaveD = destino.id + '|' + j.id;
+    for (var hi = 0; hi < chaveD.length; hi++)
+      hashD = (hashD * 31 + chaveD.charCodeAt(hi)) % 997;
+    var proprioD = (hashD / 997 - 0.5) * 0.32;
+    /* ancora no valor: pedido com premio de relutancia estourava o
+       teto de comissao (1,3x valor) p/ todo clube = comissao igual */
+    var basePedido = Math.min(precoPedido(estado, origem, j, 'compra'),
+      Math.round(num(j.valor) * 1.15));
+    var caixaD = num(destino.caixa) >= basePedido * 2.5 ? 0.05
+      : num(destino.caixa) >= basePedido ? 0.02
+      : num(destino.caixa) < basePedido * 0.7 ? -0.08 : 0;
+    var fatorPrecoD = clamp(0.80 + necessidade * 0.06 +
+      clamp(melhoria, -5, 10) * 0.012 +
+      clamp(nivelDestino - nivelOrigem, -20, 20) * 0.006 +
+      estD + trajD + caixaD + proprioD, 0.72, 1.25);
+    var preco = proposta.preco == null
+      ? Math.max(1000, Math.round(basePedido * fatorPrecoD / 1000) * 1000)
+      : Math.round(num(proposta.preco));
+    var fatorSalD = clamp(0.97 + necessidade * 0.07 +
+      clamp(nivelDestino - nivelOrigem, -15, 15) * 0.01 +
+      (vivoD.es === 'comprador' ? 0.08 : 0) + proprioD * 0.6 +
+      clamp((num(cliente.estima, 50) - 50) / 1000, -0.05, 0.05),
+      0.95, 1.45);
+    var salarioProposto = proposta.salario == null
+      ? Math.min(tetoSalarioCliente(destino, j),
+          Math.max(100, Math.round(num(j.salario) * fatorSalD / 100) * 100))
+      : Math.round(num(proposta.salario));
     var deltaNivel = Math.round((nivelDestino - nivelOrigem) * 10) / 10;
     var meuId = estado.tecnico && estado.tecnico.clubeId;
     var destinoMeuClube = destino.id === meuId;
@@ -19992,6 +20048,12 @@ function dinheiro(v) {
   if (v >= 1000) return sinal + '$' + Math.round(v / 1000) + 'k';
   return sinal + '$' + v;
 }
+/* v9.6: valor pequeno exato na lista de ofertas — $4.600 nao vira
+   $5k igual p/ todo clube (variacao real sumia no arredondamento). */
+function dinheiroDetalhe(v) {
+  return Math.abs(num(v)) < 20000 ? (num(v) < 0 ? '-$' : '$') +
+    fmtMilhar(Math.abs(num(v))) : dinheiro(v);
+}
 /* Milhar pt-BR p/ campo de entrada e contagens grandes: 1169000 ->
    "1.169.000". Determinístico (sem depender de locale do WebView). */
 function fmtMilhar(v) {
@@ -20174,7 +20236,7 @@ function toast(msg) {
    Tela em Opcoes -> Diagnostico (Copiar/Limpar), sem envio automatico.
    Regra p/ catch novo: vazio so p/ cosmetico/audio/feature-detect;
    quem muda estado, persiste, sincroniza ou degrada regra registra. */
-var VERSAO_DIAG = '9.5'; /* acompanhar a versao do Sobre */
+var VERSAO_DIAG = '9.6'; /* acompanhar a versao do Sobre */
 var DIAG_KEY = 'tb3-diagnostico-v1', DIAG_MAX = 50, DIAG_MAX_CHARS = 30000;
 var _diag = { lista: null, timer: null };
 function diagLimparTexto(txt) {
@@ -26469,14 +26531,14 @@ TELAS['agencia-cliente'] = function (params) {
             ? '<span class="det selos-cliente"><span class="selo-pais selo-seu-clube">' +
               '⚠ seu clube</span></span>' : '') + /* v7.5 UX5-1 conflito visivel */
           '<span class="det">nec. ' + String(x.necessidade).replace('.', ',') + '/10' +
-          ' · ' + dinheiro(x.salarioProposto) + '/mês</span>' +
+          ' · ' + dinheiroDetalhe(x.salarioProposto) + '/mês</span>' +
           '<span class="det">' + esc(x.resultado === 'aceita'
             ? 'topa fechar' : x.resultado === 'contraproposta'
               ? 'contrapropõe ' + dinheiro(x.contrapropostaPreco) : 'tende a recusar') +
           '</span></span>' + /* v7.3 UX5-4 sem coluna de forca vazia */
           '<span class="valor-col"><span class="valor-num">' +
           dinheiro(x.preco) + '</span><span class="salario-num" title="Sua comissão">' +
-          dinheiro(x.comissaoPrevista) + '</span></span></button>';
+          dinheiroDetalhe(x.comissaoPrevista) + '</span></span></button>';
       }).join('')
       : '<div class="card"><b>Nenhum clube com necessidade de ' + esc(j.pos) +
         ' agora.</b><p class="muted">Avance o calendário: o mercado gira e a ' +
@@ -26745,7 +26807,7 @@ TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   var clubesBrasil = clubesBrasilDados().length; /* v7.6 UX5-5 contagem calculada */
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.5</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.6</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     (ehWeb()
       ? 'Na web, você joga logado com seu e-mail e a carreira fica ' +
@@ -26754,6 +26816,14 @@ TELAS.sobre = function () {
         'na nuvem e a mesma carreira continua no navegador e no APK. ') +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v9.6 — ficha sem corte:</b> ' +
+    'os dados da ficha do jogador (idade, energia, valor, salário, ' +
+    'contrato, gols) não saem mais cortados nem fora da tela na hora ' +
+    'de comprar — e o mesmo cuidado vale para agência, funcionário, ' +
+    'finanças e demais telas de rótulo e valor, em qualquer largura ' +
+    'de celular. E ao oferecer um cliente, cada clube ' +
+    'paga diferente: preço, salário e sua comissão variam com a ' +
+    'necessidade, o patamar e o caixa de cada um.</p>' +
     '<p class="muted"><b>v9.5 — Mundo do Futebol vivo:</b> ' +
     'os clubes do mundo agora evoluem de verdade: cada um tem patamar, ' +
     'trajetória e estratégia, dinastias nascem (e caem) pelo que acontece ' +
