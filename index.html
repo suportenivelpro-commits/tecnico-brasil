@@ -2013,6 +2013,21 @@ table.fin td:first-child{text-align:left;font-weight:400}
 .abas-partida .selo-novos{position:absolute;top:2px;right:2px;margin:0;
   min-width:16px;height:16px;line-height:16px;font-size:10px;padding:0 3px}
 
+/* v9.5 Mundo do Futebol: linhas clicaveis >=44px, texto essencial
+   quebra em 2 linhas em tela estreita em vez de truncar. */
+.mundo-titulo{font-size:16px;margin:14px 0 4px}
+button.mundo-linha{width:100%;min-height:48px;text-align:left;color:inherit;
+  font:inherit;cursor:pointer;box-sizing:border-box}
+button.mundo-linha .lado{white-space:normal;overflow:visible;text-overflow:clip}
+button.mundo-linha .lado .small{white-space:normal;overflow:visible;
+  text-overflow:clip;line-height:1.35}
+button.mundo-linha:active{transform:scale(.99)}
+.mundo-historico-btn{min-height:44px;margin:6px 0}
+@media (max-width:340px){
+  .mundo-titulo{font-size:15px}
+  button.mundo-linha{font-size:12.5px;padding:6px}
+}
+
 </style>
 </head>
 <body>
@@ -5263,6 +5278,12 @@ table.fin td:first-child{text-align:left;font-weight:400}
       });
       // Auxiliar técnico (v4.3): ofensivo/defensivo/bolas paradas.
       expo += expoAuxiliar(clube, advClube);
+      /* v9.5 mundo vivo: treinador IA bom inclina o jogo (qualidade
+         35-95 => -0,036..+0,036), sem decidir sozinho. Clube do
+         usuario nao entra: a qualidade ali e a do jogador. */
+      if (clube.vivo && !clube.vivo.semTecnicoIA && clube.tecnico &&
+          typeof clube.vivo.qt === 'number')
+        expo += clamp((clube.vivo.qt - 65) * 0.0012, -0.04, 0.04);
       // Confiança da torcida empurra (principalmente em casa).
       var tor = clamp(clube.confiancaTor == null ? 60 : clube.confiancaTor, 0, 100);
       expo += (tor - 60) * (ehCasa ? 0.0012 : 0.0006);
@@ -5341,6 +5362,15 @@ table.fin td:first-child{text-align:left;font-weight:400}
     var marcacoesIA = ['leve', 'normal', 'normal', 'pesada', 'muito_pesada', 'normal'];
     t.estilo = estilosIA[hId % estilosIA.length];
     t.marcacao = marcacoesIA[Math.floor(hId / 7) % marcacoesIA.length];
+    /* v9.5: filosofia do treinador IA manda no estilo base (a
+       situacao extrema abaixo ainda suaviza). */
+    var filosofiaIA = clube.vivo && clube.vivo.fi;
+    if (filosofiaIA === 'ofensivo') t.estilo = 'ataque_total';
+    else if (filosofiaIA === 'defensivo') {
+      t.estilo = 'contra_ataque';
+      if (t.marcacao === 'leve' || t.marcacao === 'normal') t.marcacao = 'pesada';
+    } else if (filosofiaIA === 'experiente' && t.estilo === 'ataque_total' &&
+        mediaIA < 30) t.estilo = 'equilibrado';
     t.concentrar = (Math.floor(hId / 49) % 3 === 0) ? 'laterais' : 'meio';
     /* v7.2 QA3-4: estilo e identidade, nao do confronto — situacao
        extrema so suaviza p/ equilibrado (azarão de ataque total nao
@@ -5491,6 +5521,10 @@ table.fin td:first-child{text-align:left;font-weight:400}
     j.promovidoEm = (typeof j.promovidoEm === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(j.promovidoEm)) ? j.promovidoEm : null;
     j.custoBase = j.custoBase > 0 ? Math.round(j.custoBase) : null;
     j.jogosBase = Math.max(0, Math.round(num(j.jogosBase)));
+    /* v9.5 mundo vivo: potencial opcional (so <=26; save antigo sem
+       ele ganha estimativa deterministica quando consultado). */
+    j.potencial = j.idade <= 26 && j.potencial > 0
+      ? clamp(Math.round(j.potencial), j.forca, 68) : null;
     j.ultimaRenovacaoContratoISO = (typeof j.ultimaRenovacaoContratoISO === 'string' &&
       /^\d{4}-\d{2}-\d{2}$/.test(j.ultimaRenovacaoContratoISO))
       ? j.ultimaRenovacaoContratoISO : null;
@@ -5684,6 +5718,7 @@ table.fin td:first-child{text-align:left;font-weight:400}
       mercado: mercadoVazio(), leilaoAtivo: null, seqLeilao: 1,
       funcionariosMercado: null, noticias: [], noticiasExcluidasChaves: [],
       agencia: null, /* v6.0 modo Agente (garantirAgencia) */
+      mundoVivo: null, /* v9.5 mundo vivo (garantirMundoVivo) */
       dono: null, /* v9.3 modo Dono/SAF (garantirDono) */
       seqFuncionario: 1, seqNoticia: 1, avisoV52: true,
       preferencias: { velocidade: 1 }, elencosReais: true, avisoV41: true,
@@ -5737,6 +5772,7 @@ table.fin td:first-child{text-align:left;font-weight:400}
     });
     Object.keys(estado.clubes).forEach(function (id) { garantirEscalacao(estado.clubes[id]); });
     montarCalendario(estado);
+    garantirMundoVivo(estado); /* v9.5: patamar/estrategia/tecnico IA */
     // Mercado já nasce vivo: clubes IA listam excedentes/reservas/jovens
     // (Procura À venda/Empréstimo nunca vazia na largada).
     avaliarMercado(estado, { inicial: true, completar: true, dataISO: estado.dataISO });
@@ -9923,6 +9959,7 @@ table.fin td:first-child{text-align:left;font-weight:400}
       // mês novo e negocia por necessidade/caixa). Guard interno de ~21 dias
       // evita rodada dupla quando o avanço cruza meses em chamadas seguidas.
       processarFuncionariosMensal(estado, proximoMes); /* v7.3 QA5-1 roda sem clube */
+      processarMundoVivoMensal(estado, proximoMes); /* v9.5 pressao/renovacao IA */
       yield* rodadaMercadoIAGen(estado, { dataISO: proximoMes, motivo: 'mensal' },
         ctx, pesoPorMes ? pesoPorMes * 0.82 : 0);
       verificarContratosVencendo(estado, proximoMes);
@@ -11587,8 +11624,19 @@ table.fin td:first-child{text-align:left;font-weight:400}
         listadosPorPos[j.pos] = (listadosPorPos[j.pos] || 0) + 1;
       }
     });
+    var somaIdadeCtx = 0, artilheiroCtx = null, melhorGKCtx = null;
+    elenco.forEach(function (j) {
+      somaIdadeCtx += num(j.idade, 27);
+      if (!artilheiroCtx || num(j.golsTemporada) > num(artilheiroCtx.golsTemporada))
+        artilheiroCtx = j;
+      if (j.pos === 'G' && (!melhorGKCtx || num(j.forca) > num(melhorGKCtx.forca)))
+        melhorGKCtx = j;
+    });
     return {
       clube: clube, elenco: elenco, contagem: contagem, melhorPos: melhorPos,
+      vivo: clube.vivo || null,
+      idadeMedia: elenco.length ? somaIdadeCtx / elenco.length : 27,
+      artilheiro: artilheiroCtx, melhorGK: melhorGKCtx,
       rankPorId: rankPorId, titulares: titulares, reservas: reservas,
       media: forcaMediaClube(clube), folha: folha, alvoElenco: alvoElencoClube(clube),
       salarioMediano: salarios.length ? salarios[Math.floor(salarios.length / 2)] : 0,
@@ -11661,6 +11709,27 @@ table.fin td:first-child{text-align:left;font-weight:400}
     if (j.estrela || j.topMundial) somaE(-4.0);
     if (num(j.lesionadoDias) > 20) somaE(-2.0);
 
+    /* v9.5 mundo vivo: estrategia do clube inclina listar/segurar.
+       Vendedor/crise vende p/ respirar; formador protege promessa e
+       empresta p/ ganhar experiencia; comprador segura titular/craque
+       e gira excedente veterano. */
+    var estrategiaCtx = ctx.vivo && ctx.vivo.es;
+    var potencialCtx = potencialEstimado(j);
+    var margemPotCtx = potencialCtx == null ? 0 : potencialCtx - num(j.forca);
+    if (estrategiaCtx === 'vendedor') {
+      if (num(j.valor) >= ctx.folha * 2 && !titular) somaV(1.5, 'caixa');
+      else if (num(j.valor) >= ctx.folha * 4) somaV(0.9, 'caixa');
+      if (salarioAlto) somaV(0.8, 'salario');
+    } else if (estrategiaCtx === 'formador') {
+      if (j.idade <= 22 && margemPotCtx >= 4) { venda -= 2.4; somaE(1.1, 'sem_espaco'); }
+      if (j.idade >= 31 && !titular) somaV(0.9, 'idade');
+    } else if (estrategiaCtx === 'comprador') {
+      if (titular || j.estrela) venda -= 1.2;
+      if (j.idade >= 32 && rank >= 2) somaV(0.8, 'idade');
+      if (j.idade <= 21 && margemPotCtx >= 5) venda -= 1.4;
+    }
+    if (ctx.vivo && ctx.vivo.tr === 'crise' && num(j.valor) >= ctx.folha * 3)
+      somaV(1.0, 'caixa');
     return {
       venda: venda, emprestimo: empr,
       motivoVenda: motivoV || 'excedente',
@@ -12087,7 +12156,22 @@ table.fin td:first-child{text-align:left;font-weight:400}
        (posicao ja excedente, deficit <= -2, nao entra). */
     var faltaElenco = Math.max(0, (ctx.alvoElenco || 27) - ctx.elenco.length);
     var profundidade = deficit >= -1 ? faltaElenco * 0.3 : 0;
-    return deficit * 2 + Math.max(0, fraqueza - 2) * 0.35 + profundidade;
+    var necessidade = deficit * 2 + Math.max(0, fraqueza - 2) * 0.35 + profundidade;
+    /* v9.5: repor goleiro veterano e artilheiro perdido/velho entra
+       na necessidade mesmo sem deficit numerico na posicao. */
+    if (pos === 'G' && ctx.melhorGK && num(ctx.melhorGK.idade) >= 34)
+      necessidade += num(ctx.melhorGK.idade) >= 36 ? 2.6 : 1.7;
+    if (pos === 'CA') {
+      var art = ctx.artilheiro;
+      if (!art || num(art.golsTemporada) < 4 || num(art.idade) >= 33)
+        necessidade += 1.1;
+      var caVeteranos = ctx.elenco.filter(function (j) {
+        return j.pos === 'CA' && num(j.idade) >= 32;
+      }).length;
+      if (caVeteranos >= 2) necessidade += 0.8;
+    }
+    if (ctx.idadeMedia >= 29 && deficit >= -1) necessidade += 0.5;
+    return necessidade;
   }
   function salarioCabe(ctx, j) {
     if (num(j.salario) > Math.max(12000, ctx.folha * 0.085, ctx.patrocinio * 0.22))
@@ -12115,6 +12199,7 @@ table.fin td:first-child{text-align:left;font-weight:400}
     opts = opts || {};
     var dataISO = opts.dataISO || estado.dataISO;
     var mercado = garantirEstadoMercado(estado);
+    garantirMundoVivo(estado); /* v9.5 estrategia/patamar na rodada */
     if (!opts.forcar && mercado.ultimaRodadaIA && diffDias(mercado.ultimaRodadaIA, dataISO) < 21) {
       if (prog && peso) yield prog.avancar(peso);
       return { ok: false, motivo: 'rodada recente', dataISO: dataISO, compras: 0, emprestimos: 0, total: 0 };
@@ -12165,14 +12250,27 @@ table.fin td:first-child{text-align:left;font-weight:400}
         if (compras + emprestimos >= limite) return;
         if (tipo === 'compra' && compras >= tetoCompras) return;
         var ctx = compradores[ci].ctx, clube = ctx.clube;
-        if (tipo === 'compra' && ((comprasPorClube[clube.id] || 0) >= (clube.caixa > ctx.folha * 24 ? 2 : 1) || ctx.elenco.length >= 44)) continue; /* v6.6 rico gasta */
-        if (tipo === 'emprestimo' && (emprPorClube[clube.id] || ctx.elenco.length >= 42)) continue;
+        /* v9.5: teto pratico = alvo da divisao + folga (elenco nao
+           incha ate 44 comprando sem necessidade; necessidade extrema
+           abre +2). */
+        var tetoElencoRod = (ctx.alvoElenco || 27) +
+          (compradores[ci].necessidade >= 5 ? 4 : 2);
+        if (tipo === 'compra' && ((comprasPorClube[clube.id] || 0) >= (clube.caixa > ctx.folha * 24 ? 2 : 1) || ctx.elenco.length >= Math.min(44, tetoElencoRod))) continue; /* v6.6 rico gasta */
+        if (tipo === 'emprestimo' && (emprPorClube[clube.id] || ctx.elenco.length >= Math.min(42, tetoElencoRod + 1))) continue;
         var orcamento = tipo === 'compra'
           ? (clube.caixa > 0
               ? Math.min(clube.caixa * (clube.caixa > ctx.folha * 3 ? 0.75 : 0.62) - ctx.folha * 0.35,
                   Math.max(ctx.folha * 5, clube.caixa * 0.30)) /* v6.5 orcamento acompanha caixa */
               : 0)
           : Math.max(0, clube.caixa * 0.25);
+        /* v9.5: vendedor/crise preserva caixa; comprador saudavel
+           pode investir um pouco mais (sempre dentro do caixa). */
+        if (tipo === 'compra' && ctx.vivo) {
+          if (ctx.vivo.es === 'vendedor' || ctx.vivo.tr === 'crise')
+            orcamento *= 0.45;
+          else if (ctx.vivo.es === 'comprador') orcamento *= 1.12;
+          else if (ctx.vivo.es === 'formador') orcamento *= 0.8;
+        }
         if (orcamento <= 0) continue;
         var melhor = null, melhorFit = 0;
         POSICOES_MERCADO.forEach(function (pos) {
@@ -12191,7 +12289,9 @@ table.fin td:first-child{text-align:left;font-weight:400}
                sobre o melhor) — 30% dos clubes tinham 4 GKs. */
             if (pos === 'G' && ((ctx.contagem.G || 0) >= 4 ||
                 ((ctx.contagem.G || 0) >= 3 &&
-                 num(j.forca) - (ctx.melhorPos.G || 0) <= 3))) return;
+                 num(j.forca) - (ctx.melhorPos.G || 0) <= 3 &&
+                 !(ctx.melhorGK && num(ctx.melhorGK.idade) >= 35 &&
+                   num(j.idade) <= 30)))) return; /* v9.5 sucessor do veterano */
             var preco = tipo === 'compra' ? num(j.precoVenda, num(j.valor)) : num(j.taxaEmprestimo, num(j.valor) * 0.06);
             /* v6.6 QA4 baixa: emprestimo do USUARIO no pool generico so
                fecha pela taxa listada — acima do teto anti-flip pula
@@ -12218,6 +12318,31 @@ table.fin td:first-child{text-align:left;font-weight:400}
               (j.idade <= 23 ? 1.2 : j.idade >= 33 ? -1.0 : 0) -
               num(j.salario) * (tipo === 'emprestimo' ? 0.7 : 1) / Math.max(1, ctx.folha) * 8 +
               rng() * 0.6;
+            /* v9.5 fit inteligente: potencial, idade media do elenco,
+               contrato, salario/valor e estrategia do clube. */
+            var potFit = potencialEstimado(j);
+            var margemPotFit = potFit == null ? 0 : potFit - num(j.forca);
+            fit += clamp(margemPotFit, 0, 10) * 0.22;
+            if (ctx.idadeMedia >= 28.5)
+              fit += j.idade <= 24 ? 1.1 : j.idade >= 31 ? -1.2 : 0;
+            else if (ctx.idadeMedia <= 25)
+              fit += j.idade >= 27 && j.idade <= 31 ? 0.8 : 0;
+            if (num(j.contratoAnos, 2) <= 1) fit += 0.5;
+            if (num(j.salario) > salarioPorForca(num(j.forca)) * 1.7) fit -= 0.9;
+            var estrategiaFit = ctx.vivo && ctx.vivo.es;
+            if (estrategiaFit === 'formador')
+              fit += j.idade <= 23 ? 1.5 : j.idade >= 28 ? -1.6 : 0;
+            else if (estrategiaFit === 'comprador')
+              fit += melhoria > 0 ? 0.9 : -0.4;
+            else if (estrategiaFit === 'vendedor')
+              fit += tipo === 'emprestimo' ? 0.7
+                : (pechincha > 0.12 && necessidade >= 2.5 ? 0.2 : -1.8);
+            /* Jogador prefere clube competitivo (patamar destino x
+               origem); craque/promessa pesa mais. */
+            var patDestino = ctx.vivo ? num(ctx.vivo.p) : 50;
+            var patOrigem = vendedor.vivo ? num(vendedor.vivo.p) : 50;
+            fit += clamp((patDestino - patOrigem) * 0.035, -1.4, 1.4) *
+              (j.estrela || margemPotFit >= 5 ? 1.5 : 1);
             // Mercado internacional: europeu busca jovem sul-americano
             // (projeto/revenda); brasileiro busca sul-americano barato.
             if (tipo === 'compra' && (vendedor.pais || 'BRA') !== (clube.pais || 'BRA')) {
@@ -12231,21 +12356,94 @@ table.fin td:first-child{text-align:left;font-weight:400}
         if (!melhor || melhorFit < 2.2) continue;
         if (rng() > clamp(0.35 + melhorFit * 0.08, 0.35, 0.9)) continue; // nem toda necessidade fecha no mês
         var alvo = melhor.item.j, vendedor = melhor.item.clube;
+        var destino = clube, orcamentoDestino = orcamento;
+        var noticiaDisputaPendente = null;
+        /* v9.5 mercado dinamico: disputa real pelo mesmo jogador.
+           Rivais com necessidade da posicao e caixa p/ cobrir elevam
+           o preco; se um rival de patamar bem maior entra, o jogador
+           pode preferir o clube competitivo. Recusa: craque/promessa
+           nao desce de patamar sem motivo (salario ja cabe no fit). */
+        if (tipo === 'compra' && vendedor.id !== meuId) {
+          var patAlvoDestino = ctx.vivo ? num(ctx.vivo.p) : 50;
+          var patAlvoOrigem = vendedor.vivo ? num(vendedor.vivo.p) : 50;
+          var potAlvo = potencialEstimado(alvo);
+          var margemAlvo = potAlvo == null ? 0 : potAlvo - num(alvo.forca);
+          if (patAlvoDestino < patAlvoOrigem - 14 &&
+              (alvo.estrela || alvo.topMundial ||
+               (num(alvo.idade) <= 24 && margemAlvo >= 5)) &&
+              rng() < 0.55) {
+            garantirMundoVivo(estado).recusas++;
+            movidos[alvo.id] = 1; /* nao insiste nesta rodada */
+            continue;
+          }
+          var rivais = compradores.filter(function (comp, idxComp) {
+            if (idxComp === ci) return false;
+            var ctxR = comp.ctx, clubeR = ctxR.clube;
+            if (clubeR.id === vendedor.id || comprasPorClube[clubeR.id]) return false;
+            if (ctxR.elenco.length >= (ctxR.alvoElenco || 27) + 2) return false;
+            if (necessidadePosicao(ctxR, melhor.pos) < 4) return false;
+            if (num(alvo.forca) < ctxR.media + 2) return false;
+            if ((ctxR.vivo ? num(ctxR.vivo.p) : 50) < patAlvoDestino)
+              return false;
+            if (num(clubeR.caixa) < melhor.preco * 1.3) return false;
+            if (erroLimiteEstrangeiros(clubeR, alvo)) return false;
+            return true;
+          }).sort(function (a, b) {
+            var pa = a.ctx.vivo ? num(a.ctx.vivo.p) : 50;
+            var pb = b.ctx.vivo ? num(b.ctx.vivo.p) : 50;
+            return (necessidadePosicao(b.ctx, melhor.pos) + pb / 25) -
+              (necessidadePosicao(a.ctx, melhor.pos) + pa / 25);
+          });
+          var disputaReal = melhor.preco >= 1000000 &&
+            (rivais.length >= 2 || (rivais.length === 1 &&
+            (rivais[0].ctx.vivo ? num(rivais[0].ctx.vivo.p) : 50) >=
+              patAlvoDestino + 10));
+          if (disputaReal) {
+            garantirMundoVivo(estado).disputas++;
+            melhor.preco = Math.round(melhor.preco *
+              (1 + 0.04 + 0.03 * Math.min(3, rivais.length)) / 1000) * 1000;
+            var rivalTop = rivais[0].ctx;
+            var patRival = rivalTop.vivo ? num(rivalTop.vivo.p) : 50;
+            if (patRival >= patAlvoDestino + 12 &&
+                num(rivalTop.clube.caixa) >= melhor.preco * 1.02 &&
+                rng() < 0.45) {
+              destino = rivalTop.clube;
+              orcamentoDestino = Math.min(num(destino.caixa) * 0.6,
+                melhor.preco * 1.08);
+            }
+            if (melhor.preco >= 8000000 && rivais.length >= 2) {
+              /* noticia so depois da transferencia confirmada */
+              noticiaDisputaPendente = {
+                tipo: 'disputa_mercado', dataISO: dataISO,
+                titulo: 'Disputa por ' + alvo.nome,
+                texto: clube.nome + ' e mais ' + rivais.length +
+                  ' clube(s) disputaram ' + alvo.nome + ' (' + alvo.pos +
+                  ') do ' + vendedor.nome + '; o ' + destino.nome +
+                  ' levou a melhor na negociação.',
+                chave: 'disputa|' + alvo.id + '|' + dataISO + '|' + destino.id,
+                acao: { tela: 'mundo-futebol', clubeId: destino.id,
+                  jogadorId: alvo.id }
+              };
+            }
+          }
+        }
         var fatorNeg = alvo.mercadoMotivo === 'caixa' || alvo.mercadoMotivo === 'salario' ||
           alvo.mercadoMotivo === 'contrato' ? 0.90 + rng() * 0.07 : 0.96 + rng() * 0.07;
         /* taxa listada pelo usuario e preco fechado: sem desconto */
         if (tipo === 'emprestimo' && vendedor.id === meuId) fatorNeg = 1;
-        var valor = Math.min(orcamento, Math.round(melhor.preco * fatorNeg / 1000) * 1000);
+        var valor = Math.min(orcamentoDestino, Math.round(melhor.preco * fatorNeg / 1000) * 1000);
         if (valor <= 0) continue;
-        var r = executarTransferencia(estado, vendedor.id, clube.id, alvo.id, valor, tipo,
+        var r = executarTransferencia(estado, vendedor.id, destino.id, alvo.id, valor, tipo,
           { silencioso: vendedor.id !== meuId, dataISO: dataISO });
         if (!r.ok) continue;
+        if (noticiaDisputaPendente) adicionarNoticia(estado, noticiaDisputaPendente);
         movidos[alvo.id] = 1;
         saidasPorClube[vendedor.id] = (saidasPorClube[vendedor.id] || 0) + 1;
-        if (tipo === 'compra') { compras++; comprasPorClube[clube.id] = (comprasPorClube[clube.id] || 0) + 1; }
-        else { emprestimos++; emprPorClube[clube.id] = 1; }
-        // Contextos dos dois lados mudaram (contagem/folha/elenco).
+        if (tipo === 'compra') { compras++; comprasPorClube[destino.id] = (comprasPorClube[destino.id] || 0) + 1; }
+        else { emprestimos++; emprPorClube[destino.id] = 1; }
+        // Contextos dos lados mudaram (contagem/folha/elenco).
         ctxPorClube[clube.id] = contextoClube(clube);
+        if (destino.id !== clube.id) ctxPorClube[destino.id] = contextoClube(destino);
         ctxPorClube[vendedor.id] = contextoClube(vendedor);
         compradores[ci].ctx = ctxPorClube[clube.id];
       }
@@ -14237,6 +14435,9 @@ table.fin td:first-child{text-align:left;font-weight:400}
     jogador.custoBase = Math.max(10000, Math.round(num(jr.custoCaptacao, 10000)));
     jogador.jogosBase = 0;
     jogador.ultimoPrecoCompra = jogador.custoBase;
+    /* v9.5: potencial da base acompanha o promovido (pode nao cumprir). */
+    jogador.potencial = clamp(Math.round(num(jr.forcaPotencial, jogador.forca)),
+      jogador.forca, 68);
     clube.elenco.push(jogador);
     garantirEscalacao(clube);
     return { ok: true, jogador: jogador };
@@ -14440,6 +14641,759 @@ table.fin td:first-child{text-align:left;font-weight:400}
       lista.push({ nome: c.tecnico, clubeId: c.id, pontos: Math.round(num(c.rankingPontos)), usuario: false });
     });
     return lista.sort(function (a, b) { return b.pontos - a.pontos; });
+  }
+
+  /* ------------------------------------------------ Mundo vivo (v9.5 Fases C+D)
+   * Evolução de clubes, dinastias/ciclos, treinadores IA e memória
+   * resumida por clube, reaproveitando mercado rotativo, juniores,
+   * funcionários, notícias, Dono/SAF e agente (sem segundo motor).
+   * Estado novo é OPCIONAL e compacto (save antigo sem ele carrega e
+   * ganha padrão derivado dos dados reais do clube):
+   *   clube.vivo = {p:patamar 0-100, tr:trajetória, es:estratégia,
+   *     pr:pressão do técnico 0-100, at:anos no cargo, fi:filosofia,
+   *     qt:qualidade do técnico 35-95, ti:títulos no cargo}
+   *   clube.hist = {s:[[ano,patamar,força,posLiga]] (≤10),
+   *     m:[[ano,divisão]] acesso/queda (≤8),
+   *     a:[[ano,nome,gols]] artilheiro do clube (≤6),
+   *     i:[[nome,golsCarreira,ano]] ídolos (≤5),
+   *     tc:[[nome,anos,títulos]] treinadores marcantes (≤5),
+   *     n:[[ano,nome,valor,tipo]] grandes negócios (≤6)}
+   *   jogador.potencial (só ≤26 anos; pode não se cumprir)
+   *   estado.mundoVivo = {val:[[ano,nome,clubeId,de,para,pct]] ≤30,
+   *     disputas, recusas} contadores do mercado dinâmico.
+   * No save Z2 vivo/hist viram tuplas (ver estadoParaZ2). Nada aqui é
+   * sorte pura: patamar/trajetória/estratégia/pressão derivam de
+   * resultados, finanças, elenco, idade média, jovens e histórico;
+   * o acaso entra só como variação pequena determinística por hash
+   * (sem perturbar o fluxo de RNG das partidas). */
+  var TRAJETORIAS_VIVO = ['dominante', 'crescendo', 'estavel',
+    'reconstruindo', 'crise', 'queda'];
+  var ESTRATEGIAS_VIVO = ['comprador', 'vendedor', 'formador', 'equilibrado'];
+  var FILOSOFIAS_VIVO = ['ofensivo', 'defensivo', 'equilibrado',
+    'jovens', 'experiente'];
+  function hash01(chave) {
+    return (hashSeed(String(chave)) % 10000) / 10000;
+  }
+  function idadeMediaElenco(clube) {
+    var elenco = clube.elenco || [];
+    if (!elenco.length) return 27;
+    var soma = 0;
+    elenco.forEach(function (j) { soma += num(j.idade, 27); });
+    return soma / elenco.length;
+  }
+  /* Potencial: teto plausível que pode NÃO se cumprir (parte dos
+     jovens tem fôlego curto por desenho). Determinístico por id p/
+     save antigo ganhar o mesmo potencial em qualquer aparelho. */
+  function potencialEstimado(jogador) {
+    if (!jogador || num(jogador.idade) > 26) return null;
+    if (jogador.potencial > 0)
+      return clamp(Math.round(num(jogador.potencial)), num(jogador.forca), 68);
+    var idade = num(jogador.idade, 24), forca = num(jogador.forca);
+    var folegoIdade = idade <= 18 ? 10 : idade <= 20 ? 8 : idade <= 22 ? 6
+      : idade <= 24 ? 4 : 2;
+    var sorte = hash01('pot|' + jogador.id + '|' + jogador.nome);
+    /* ~22% promessa que não vinga: fôlego quase zero. */
+    var fator = sorte < 0.22 ? sorte * 0.5 : 0.3 + sorte * 0.8;
+    return clamp(Math.round(forca + folegoIdade * fator), forca, 68);
+  }
+  function garantirPotencial(jogador) {
+    if (!jogador) return null;
+    if (num(jogador.idade) > 26) { jogador.potencial = null; return null; }
+    jogador.potencial = potencialEstimado(jogador);
+    return jogador.potencial;
+  }
+  function jovensPromissores(clube) {
+    var media = forcaMediaClube(clube), n = 0;
+    (clube.elenco || []).forEach(function (j) {
+      if (num(j.idade) <= 23 &&
+          (potencialEstimado(j) - num(j.forca) >= 4 || num(j.forca) >= media - 3)) n++;
+    });
+    return n;
+  }
+  function vivoPadrao(clube) {
+    var media = forcaMediaClube(clube);
+    var h = hash01('vivo|' + clube.id);
+    var folha = Math.max(1, folhaSalarial(clube));
+    var caixaFolhas = num(clube.caixa) / folha;
+    /* mesma regua do patamar calculado (sem desempenho ainda) */
+    var patamar = patamarCalculado(null, clube, {}).patamar;
+    var estrategia = caixaFolhas < 0.5 ? 'vendedor'
+      : patamar >= 58 && caixaFolhas >= 4 ? 'comprador'
+      : patamar < 48 && jovensPromissores(clube) >= 4 ? 'formador'
+      : 'equilibrado';
+    return {
+      p: Math.round(patamar * 10) / 10, tr: 'estavel', es: estrategia,
+      pr: Math.round(18 + h * 30), at: Math.floor(h * 5),
+      fi: FILOSOFIAS_VIVO[Math.floor(hash01('fi|' + clube.id) *
+        FILOSOFIAS_VIVO.length) % FILOSOFIAS_VIVO.length],
+      qt: Math.round(clamp(42 + patamar * 0.42 + (h - 0.5) * 14, 35, 95)),
+      ti: 0
+    };
+  }
+  function histVazio() { return { s: [], m: [], a: [], i: [], tc: [], n: [] }; }
+  function garantirVivoClube(clube) {
+    if (!clube) return null;
+    if (!clube.vivo || typeof clube.vivo !== 'object' ||
+        !(num(clube.vivo.p) > 0)) clube.vivo = vivoPadrao(clube);
+    var v = clube.vivo, padrao = null;
+    function campo(nome, valido) {
+      if (!valido(v[nome])) {
+        if (!padrao) padrao = vivoPadrao(clube);
+        v[nome] = padrao[nome];
+      }
+    }
+    campo('tr', function (x) { return TRAJETORIAS_VIVO.indexOf(x) >= 0; });
+    campo('es', function (x) { return ESTRATEGIAS_VIVO.indexOf(x) >= 0; });
+    campo('fi', function (x) { return FILOSOFIAS_VIVO.indexOf(x) >= 0; });
+    campo('pr', function (x) { return isFinite(+x); });
+    campo('at', function (x) { return isFinite(+x); });
+    campo('qt', function (x) { return +x >= 20 && +x <= 99; });
+    campo('ti', function (x) { return isFinite(+x); });
+    v.p = clamp(Math.round(num(v.p) * 10) / 10, 0, 100);
+    v.pr = clamp(Math.round(num(v.pr)), 0, 100);
+    v.at = Math.max(0, Math.round(num(v.at)));
+    v.ti = Math.max(0, Math.round(num(v.ti)));
+    if (!clube.hist || typeof clube.hist !== 'object') clube.hist = histVazio();
+    ['s', 'm', 'a', 'i', 'tc', 'n'].forEach(function (k) {
+      if (!Array.isArray(clube.hist[k])) clube.hist[k] = [];
+    });
+    return v;
+  }
+  function garantirMundoVivo(estado) {
+    if (!estado) return null;
+    if (!estado.mundoVivo || typeof estado.mundoVivo !== 'object')
+      estado.mundoVivo = { val: [], disputas: 0, recusas: 0 };
+    if (!Array.isArray(estado.mundoVivo.val)) estado.mundoVivo.val = [];
+    estado.mundoVivo.disputas = Math.max(0, Math.round(num(estado.mundoVivo.disputas)));
+    estado.mundoVivo.recusas = Math.max(0, Math.round(num(estado.mundoVivo.recusas)));
+    Object.values(estado.clubes || {}).forEach(function (clube) {
+      var vivo = garantirVivoClube(clube);
+      /* Clube do usuario nao tem treinador IA: qt/filosofia nao
+         inclinam o jogo dele (quem treina e o jogador). */
+      if (estado.tecnico && clube.id === estado.tecnico.clubeId)
+        vivo.semTecnicoIA = 1;
+      else delete vivo.semTecnicoIA;
+    });
+    return estado.mundoVivo;
+  }
+  function titulosRecentesClube(estado, clubeId, anos) {
+    if (!estado) return 0;
+    var desde = num(estado.ano) - (anos || 5);
+    return ((estado.historico && estado.historico.campeoes) || [])
+      .filter(function (c) { return c.clubeId === clubeId && num(c.ano) > desde; })
+      .length;
+  }
+  /* Patamar calculado (não sorte): força do elenco, idade/jovens,
+     finanças, estrutura, histórico recente e desempenho da temporada. */
+  function patamarCalculado(estado, clube, desempenho) {
+    desempenho = desempenho || {};
+    var media = forcaMediaClube(clube);
+    var forcaScore = clamp((media - 6) / 42 * 100, 0, 100);
+    var idadeMedia = idadeMediaElenco(clube);
+    var idadeScore = clamp(100 - Math.abs(idadeMedia - 26.5) * 11, 15, 100);
+    var profundidade = clamp((clube.elenco || []).length /
+      Math.max(20, alvoElencoClube(clube)) * 100, 40, 105);
+    var jovensScore = clamp(jovensPromissores(clube) * 10, 0, 100);
+    var elencoScore = idadeScore * 0.42 + profundidade * 0.28 + jovensScore * 0.30;
+    var folha = Math.max(1, folhaSalarial(clube));
+    var caixaFolhas = num(clube.caixa) / folha;
+    var caixaScore = caixaFolhas < 0 ? clamp(26 + caixaFolhas * 9, 0, 26)
+      : clamp(32 + Math.log10(1 + caixaFolhas) * 40, 32, 92);
+    var patrocinio = num(clube.patrocinio && clube.patrocinio.mensal,
+      num(clube.patrocinioMensal));
+    var fluxoScore = clamp(patrocinio / folha * 72, 0, 100);
+    var financasScore = caixaScore * 0.62 + fluxoScore * 0.38;
+    var estruturaScore = estruturaClube(clube).score;
+    var historiaScore = clamp(42 + titulosRecentesClube(estado, clube.id, 5) * 14 +
+      num(desempenho.titulosAno) * 8, 0, 100);
+    var desempenhoScore = desempenho.pctLiga == null ? 50
+      : clamp(num(desempenho.pctLiga) * 100 +
+          num(desempenho.titulosAno) * 7 +
+          (desempenho.acesso ? 10 : 0) - (desempenho.queda ? 14 : 0), 0, 100);
+    var total = forcaScore * 0.38 + elencoScore * 0.12 +
+      financasScore * 0.18 + estruturaScore * 0.08 +
+      historiaScore * 0.09 + desempenhoScore * 0.15;
+    /* Teto por divisao (BRA): caixa acumulado na Serie D nao faz
+       gigante; subir de divisao destrava patamar. */
+    if ((clube.pais || 'BRA') === 'BRA') {
+      var tetoDivisao = { 0: 58, 4: 62, 3: 68, 2: 76, 1: 98 }[num(clube.divisao, 1)];
+      if (tetoDivisao) total = Math.min(total, tetoDivisao);
+    }
+    return {
+      patamar: Math.round(clamp(total, 2, 98) * 10) / 10,
+      componentes: {
+        forca: Math.round(forcaScore), elenco: Math.round(elencoScore),
+        financas: Math.round(financasScore),
+        estrutura: Math.round(estruturaScore),
+        historia: Math.round(historiaScore),
+        desempenho: Math.round(desempenhoScore)
+      },
+      idadeMedia: Math.round(idadeMedia * 10) / 10,
+      jovens: jovensPromissores(clube),
+      caixaFolhas: Math.round(caixaFolhas * 10) / 10
+    };
+  }
+  function estrategiaCalculada(clube, vivo, calc) {
+    var folha = Math.max(1, folhaSalarial(clube));
+    var caixaFolhas = num(clube.caixa) / folha;
+    var patrocinio = num(clube.patrocinio && clube.patrocinio.mensal,
+      num(clube.patrocinioMensal));
+    if (num(clube.caixa) < 0 || caixaFolhas < 0.7 || folha > patrocinio * 1.9)
+      return 'vendedor';
+    if (vivo.p >= 60 && caixaFolhas >= 4 && folha <= patrocinio * 1.45)
+      return 'comprador';
+    if ((calc && calc.jovens >= 5) ||
+        (vivo.p < 52 && jovensPromissores(clube) >= 4) ||
+        (clube.divisao >= 3 && jovensPromissores(clube) >= 3))
+      return 'formador';
+    return 'equilibrado';
+  }
+  function trajetoriaCalculada(clube, vivo, patamarAntes, desempenho) {
+    var delta = vivo.p - patamarAntes;
+    var folha = Math.max(1, folhaSalarial(clube));
+    if (num(clube.caixa) < -folha * 0.5 ||
+        (desempenho && desempenho.queda && delta <= -2) || delta <= -7)
+      return 'crise';
+    if (vivo.p >= 72 && titulosRecentesClubeCache(clube) >= 2 && delta >= -1.5)
+      return 'dominante';
+    if (delta >= 3.2) return 'crescendo';
+    if (delta <= -3.2) return 'queda';
+    if (delta < -0.8 && jovensPromissores(clube) >= 4 &&
+        idadeMediaElenco(clube) <= 26.8 && num(clube.caixa) >= 0)
+      return 'reconstruindo';
+    return 'estavel';
+  }
+  /* titulosRecentes precisa do estado; o cache abaixo é preenchido
+     por atualizarMundoVivoTemporada antes de classificar trajetórias. */
+  var titulosRecentesCacheVivo = {};
+  function titulosRecentesClubeCache(clube) {
+    return num(titulosRecentesCacheVivo[clube.id]);
+  }
+  var NOMES_TECNICOS_VIVO_A = ['Carlos', 'Roberto', 'Paulo', 'Marcos',
+    'Fernando', 'Ricardo', 'André', 'Bruno', 'Diego', 'Lucas', 'Rafael',
+    'Thiago', 'Marcelo', 'Fábio', 'Renato', 'Vanderlei', 'Cuca', 'Mano',
+    'Dorival', 'Abel', 'Jorge', 'Luís', 'Eduardo', 'Sérgio'];
+  var NOMES_TECNICOS_VIVO_B = ['Silva', 'Mendes', 'Andrade', 'Vieira',
+    'Costa', 'Almeida', 'Souza', 'Ferreira', 'Martins', 'Rocha',
+    'Barbosa', 'Cardoso', 'Teixeira', 'Moreira', 'Correia', 'Pinto',
+    'Gomes', 'Ribeiro', 'Carvalho', 'Araújo'];
+  function nomeTecnicoVivo(estado, clube, motivo) {
+    var base = 'tec|' + clube.id + '|' + estado.dataISO + '|' + motivo +
+      '|' + clube.tecnico;
+    for (var i = 0; i < 12; i++) {
+      var nome = NOMES_TECNICOS_VIVO_A[Math.floor(
+        hash01(base + '|a' + i) * NOMES_TECNICOS_VIVO_A.length)] + ' ' +
+        NOMES_TECNICOS_VIVO_B[Math.floor(
+          hash01(base + '|b' + i) * NOMES_TECNICOS_VIVO_B.length)];
+      if (nome !== clube.tecnico) return nome;
+    }
+    return 'Novo treinador';
+  }
+  /* Novo treinador IA: clube de patamar alto/caixa forte atrai perfil
+     melhor; filosofia responde à situação (crise pede experiente/
+     defensivo, formador pede quem aposta em jovens, comprador pede
+     ofensivo). Sem resultado predeterminado: qt inclina, não decide. */
+  function contratarTecnicoVivo(estado, clube, motivo) {
+    var vivo = garantirVivoClube(clube);
+    var anterior = clube.tecnico;
+    if (anterior && anterior !== estado.tecnico.nome &&
+        (vivo.at >= 2 || vivo.ti > 0)) {
+      clube.hist.tc.push([anterior, vivo.at, vivo.ti]);
+      clube.hist.tc = clube.hist.tc.slice(-4);
+    }
+    var nome = nomeTecnicoVivo(estado, clube, motivo);
+    var h = hash01('qt|' + clube.id + '|' + nome + '|' + estado.dataISO);
+    var folha = Math.max(1, folhaSalarial(clube));
+    var atratividade = vivo.p * 0.55 +
+      clamp(num(clube.caixa) / folha, -2, 16) * 1.1 +
+      estruturaClube(clube).score * 0.18;
+    vivo.qt = Math.round(clamp(38 + atratividade * 0.52 + (h - 0.5) * 16, 35, 95));
+    vivo.fi = vivo.tr === 'crise' || vivo.tr === 'queda'
+      ? (h < 0.55 ? 'experiente' : 'defensivo')
+      : vivo.es === 'formador' ? (h < 0.65 ? 'jovens' : 'equilibrado')
+      : vivo.es === 'comprador' ? (h < 0.6 ? 'ofensivo' : 'equilibrado')
+      : FILOSOFIAS_VIVO[Math.floor(h * FILOSOFIAS_VIVO.length) %
+          FILOSOFIAS_VIVO.length];
+    vivo.at = 0; vivo.ti = 0; vivo.pr = Math.round(14 + h * 18);
+    clube.tecnico = nome;
+    clube.confiancaDir = clamp(Math.max(num(clube.confiancaDir, 55), 58), 0, 100);
+    clube.sequenciaSemVencer = 0;
+    return { anterior: anterior, novo: nome, qt: vivo.qt, fi: vivo.fi };
+  }
+  function noticiaRelevanteVivo(estado, clube) {
+    var meu = estado.clubes[estado.tecnico.clubeId];
+    var vivo = garantirVivoClube(clube);
+    if (vivo.p >= 55) return true;
+    if (meu && (clube.pais || 'BRA') === (meu.pais || 'BRA') &&
+        (clube.divisao === 1 || vivo.p >= 46)) return true;
+    return false;
+  }
+  /* Pressão mensal do treinador IA a partir de confiança/sequência
+     reais; demissão no meio da temporada só em colapso claro e com
+     teto mensal (notícia só dos relevantes; o resto acontece sem
+     virar ruído). Clube do usuário e clube presidido pelo usuário
+     (Dono/SAF) não demitem sozinhos: quem decide é o jogador. */
+  function processarMundoVivoMensal(estado, dataISO) {
+    garantirMundoVivo(estado);
+    var candidatos = [];
+    Object.values(estado.clubes || {}).forEach(function (clube) {
+      if (clube.id === estado.tecnico.clubeId) return;
+      var vivo = garantirVivoClube(clube);
+      var confianca = clamp(num(clube.confiancaDir, 65), 0, 100);
+      var sequencia = Math.max(0, num(clube.sequenciaSemVencer));
+      var alvoPressao = clamp((62 - confianca) * 1.35 + sequencia * 7 +
+        (num(clube.caixa) < 0 ? 12 : 0) + (vivo.p >= 65 ? 8 : 0), 0, 100);
+      vivo.pr = Math.round(clamp(vivo.pr * 0.45 + alvoPressao * 0.55, 0, 100));
+      if (vivo.pr >= 90 && confianca <= 20 && sequencia >= 5 &&
+          !ehPresidente(estado, clube.id))
+        candidatos.push(clube);
+    });
+    /* Renovacao IA: contrato vencendo de peca importante renova
+       (salario justo com teto); clube vendedor/crise nao renova caro
+       e lista p/ vender antes de perder de graca. Teto 2/clube/mes. */
+    Object.values(estado.clubes || {}).forEach(function (clube) {
+      if (clube.id === estado.tecnico.clubeId) return;
+      var vivoR = garantirVivoClube(clube);
+      var mediaR = forcaMediaClube(clube);
+      var folhaR = Math.max(1, folhaSalarial(clube));
+      var acoesR = 0;
+      (clube.elenco || []).slice().sort(function (a, b) {
+        return num(b.forca) - num(a.forca);
+      }).forEach(function (j) {
+        if (acoesR >= 2 || j.emprestadoDe) return;
+        if (num(j.contratoAnos, 2) > 1) return;
+        var importante = num(j.forca) >= mediaR - 2 || j.estrela ||
+          (num(j.idade) <= 23 && potencialEstimado(j) - num(j.forca) >= 5);
+        if (!importante) return;
+        var caro = num(j.salario) > folhaR * 0.09;
+        if ((vivoR.es === 'vendedor' || vivoR.tr === 'crise') &&
+            (caro || num(clube.caixa) < 0)) {
+          if (!j.aVenda && podeSairDoClube(clube, j, true)) {
+            j.aVenda = true;
+            j.precoVenda = Math.max(10000,
+              Math.round(num(j.valor) * 0.88 / 5000) * 5000);
+            j.mercadoMotivo = 'contrato';
+            j.mercadoDesde = dataISO || estado.dataISO;
+            j.mercadoAte = addDias(dataISO || estado.dataISO, 60);
+            acoesR++;
+          }
+          return;
+        }
+        if (num(j.idade) >= 34) return;
+        j.contratoAnos = 2 + (num(j.idade) <= 27 ? 1 : 0);
+        j.contratoAte = iso(num(estado.ano) + j.contratoAnos - 1, 12, 31);
+        var salarioJustoR = salarioPorForca(num(j.forca)) *
+          Math.min(1.6, Math.max(0.6, fatorPais(clube.pais || 'BRA').salario));
+        j.salario = Math.max(2500, Math.round(Math.min(
+          Math.max(num(j.salario), salarioJustoR * 0.92),
+          salarioJustoR * 1.45) / 250) * 250);
+        garantirEstadoMercado(estado).contadores.renovacoes++;
+        acoesR++;
+      });
+    });
+    candidatos.sort(function (a, b) {
+      return garantirVivoClube(b).p - garantirVivoClube(a).p;
+    });
+    var demissoes = [];
+    candidatos.slice(0, 4).forEach(function (clube) {
+      var troca = contratarTecnicoVivo(estado, clube, 'demissao-mensal');
+      demissoes.push({ clubeId: clube.id, clubeNome: clube.nome,
+        anterior: troca.anterior, novo: troca.novo });
+      if (noticiaRelevanteVivo(estado, clube)) {
+        adicionarNoticia(estado, {
+          tipo: 'tecnico_ia', dataISO: dataISO || estado.dataISO,
+          titulo: clube.nome + ' demite ' + troca.anterior,
+          texto: 'A sequência sem vencer e a confiança em queda derrubaram ' +
+            troca.anterior + ' no ' + clube.nome + '. ' + troca.novo +
+            ' assume com perfil ' + troca.fi + '.',
+          chave: 'tecnico-ia|' + clube.id + '|' + (dataISO || estado.dataISO) +
+            '|' + troca.anterior,
+          acao: { tela: 'mundo-futebol', clubeId: clube.id }
+        });
+      }
+    });
+    return { demissoes: demissoes };
+  }
+  function desempenhoClubesTemporada(estado, campeoes, acesso, queda) {
+    var mapa = {};
+    Object.values(estado.clubes || {}).forEach(function (clube) {
+      mapa[clube.id] = { pctLiga: null, posLiga: null, totalLiga: null,
+        titulosAno: 0, acesso: false, queda: false };
+    });
+    (estado.competicoes || []).forEach(function (comp) {
+      if (comp.tipo !== 'nacional' && comp.tipo !== 'liga_mundo') return;
+      var tab = tabela(estado, comp.id);
+      tab.forEach(function (linha, i) {
+        if (!mapa[linha.clubeId]) return;
+        mapa[linha.clubeId].posLiga = i + 1;
+        mapa[linha.clubeId].totalLiga = tab.length;
+        mapa[linha.clubeId].pctLiga = tab.length > 1
+          ? 1 - i / (tab.length - 1) : 0.5;
+      });
+    });
+    (campeoes || []).forEach(function (c) {
+      if (mapa[c.clubeId]) mapa[c.clubeId].titulosAno++;
+    });
+    (acesso || []).forEach(function (a) {
+      if (mapa[a.clubeId]) mapa[a.clubeId].acesso = true;
+    });
+    (queda || []).forEach(function (q) {
+      if (mapa[q.clubeId]) mapa[q.clubeId].queda = true;
+    });
+    return mapa;
+  }
+  /* Fechamento da temporada do mundo vivo: chamado no encerramento
+     ANTES da virada (gols/notas da temporada ainda vivos). Atualiza
+     patamar (com inércia: dinastia se sustenta, crise derruba em
+     2-3 anos), trajetória, estratégia, memória do clube e treinador
+     (expectativa do patamar × desempenho real). */
+  function atualizarMundoVivoTemporada(estado, dados) {
+    dados = dados || {};
+    garantirMundoVivo(estado);
+    var ano = num(dados.ano, estado.ano);
+    var desempenho = desempenhoClubesTemporada(estado, dados.campeoes,
+      dados.acesso, dados.queda);
+    titulosRecentesCacheVivo = {};
+    Object.values(estado.clubes || {}).forEach(function (clube) {
+      titulosRecentesCacheVivo[clube.id] =
+        titulosRecentesClube(estado, clube.id, 5);
+    });
+    var historicoMercado = (estado.mercado && estado.mercado.historico) || [];
+    var demissoes = [], crisesNovas = [], promessas = [];
+    Object.values(estado.clubes || {}).forEach(function (clube) {
+      var vivo = garantirVivoClube(clube);
+      var des = desempenho[clube.id] || {};
+      var patamarAntes = vivo.p, trajetoriaAntes = vivo.tr;
+      var calc = patamarCalculado(estado, clube, des);
+      /* Inércia + desempenho: estrutura/elenco/gestão sustentam o
+         patamar; caixa negativo e queda puxam para baixo sem travar
+         a recuperação de quem reconstrói com jovens. */
+      vivo.p = Math.round(clamp(patamarAntes * 0.52 + calc.patamar * 0.48,
+        2, 98) * 10) / 10;
+      vivo.es = estrategiaCalculada(clube, vivo, calc);
+      vivo.tr = trajetoriaCalculada(clube, vivo, patamarAntes, des);
+      if (vivo.tr === 'crise' && trajetoriaAntes !== 'crise')
+        crisesNovas.push(clube);
+      /* Memória resumida da temporada. */
+      var hist = clube.hist;
+      if (!hist.s.length || hist.s[hist.s.length - 1][0] !== ano) {
+        /* patamar/forca x10 inteiros: save enxuto */
+        hist.s.push([ano, Math.round(vivo.p * 10),
+          Math.round(forcaMediaClube(clube) * 10), des.posLiga || null]);
+        hist.s = hist.s.slice(-8);
+      }
+      if (des.acesso || des.queda) {
+        hist.m.push([ano, clube.divisao]);
+        hist.m = hist.m.slice(-8);
+      }
+      var artilheiroClube = (clube.elenco || []).slice().sort(function (a, b) {
+        return num(b.golsTemporada) - num(a.golsTemporada);
+      })[0];
+      if (artilheiroClube && num(artilheiroClube.golsTemporada) >= 5 &&
+          (!hist.a.length || hist.a[hist.a.length - 1][0] !== ano)) {
+        hist.a.push([ano, artilheiroClube.nome,
+          Math.round(num(artilheiroClube.golsTemporada))]);
+        hist.a = hist.a.slice(-4);
+      }
+      (clube.elenco || []).forEach(function (j) {
+        if (num(j.golsCarreira) + num(j.golsTemporada) < 45) return;
+        var totalGols = Math.round(num(j.golsCarreira) + num(j.golsTemporada));
+        var existente = hist.i.find(function (x) { return x[0] === j.nome; });
+        if (existente) { existente[1] = Math.max(existente[1], totalGols); existente[2] = ano; }
+        else hist.i.push([j.nome, totalGols, ano]);
+      });
+      hist.i.sort(function (a, b) { return b[1] - a[1]; });
+      hist.i = hist.i.slice(0, 4);
+      var folhaClube = Math.max(1, folhaSalarial(clube));
+      historicoMercado.forEach(function (h) {
+        if (String(h.dataISO || '').slice(0, 4) !== String(ano)) return;
+        if (h.de !== clube.id && h.para !== clube.id) return;
+        if (num(h.valor) < Math.max(2500000, folhaClube * 5)) return;
+        var tipoNeg = h.para === clube.id ? 'compra' : 'venda';
+        if (hist.n.some(function (x) {
+          return x[0] === ano && x[1] === h.nome && x[2] === Math.round(num(h.valor));
+        })) return;
+        hist.n.push([ano, h.nome, Math.round(num(h.valor)), tipoNeg]);
+      });
+      hist.n = hist.n.slice(-4);
+      (clube.elenco || []).forEach(function (j) {
+        if (num(j.idade) <= 20 && num(j.jogosTemporada) >= 10 &&
+            num(j.notaMedia) >= 6.7)
+          promessas.push({ jogador: j, clube: clube });
+      });
+      /* Treinador IA: expectativa nasce do patamar; título/acesso
+         protegem, queda e campanha muito abaixo derrubam. */
+      if (clube.id !== estado.tecnico.clubeId) {
+        vivo.at++; vivo.ti += num(des.titulosAno);
+        var expectativa = clamp(0.15 + vivo.p / 130, 0.2, 0.95);
+        var entrega = des.pctLiga == null ? 0.5 : des.pctLiga;
+        var saldo = entrega - expectativa + num(des.titulosAno) * 0.16 +
+          (des.acesso ? 0.18 : 0) - (des.queda ? 0.30 : 0);
+        vivo.pr = Math.round(clamp(vivo.pr - saldo * 95 +
+          (num(clube.caixa) < 0 ? 9 : 0) - (vivo.at >= 4 && saldo >= 0 ? 8 : 0),
+          0, 100));
+        var demite = !ehPresidente(estado, clube.id) &&
+          ((vivo.pr >= 86 && saldo < -0.08) ||
+           (des.queda && vivo.p >= 55 && vivo.pr >= 62) ||
+           (vivo.pr >= 95));
+        if (demite) {
+          var troca = contratarTecnicoVivo(estado, clube, 'fim-temporada');
+          demissoes.push({ clube: clube, anterior: troca.anterior,
+            novo: troca.novo, fi: troca.fi });
+        }
+      }
+    });
+    /* Notícias só de eventos reais, com teto de relevância. */
+    demissoes.sort(function (a, b) {
+      return garantirVivoClube(b.clube).p - garantirVivoClube(a.clube).p;
+    });
+    var noticiasDemissao = 0;
+    demissoes.forEach(function (d) {
+      if (noticiasDemissao >= 6 || !noticiaRelevanteVivo(estado, d.clube)) return;
+      noticiasDemissao++;
+      adicionarNoticia(estado, {
+        tipo: 'tecnico_ia', dataISO: iso(ano, 12, 31),
+        titulo: d.clube.nome + ' troca de treinador',
+        texto: d.anterior + ' deixou o ' + d.clube.nome +
+          ' após a temporada ' + ano + '. ' + d.novo + ' assume com perfil ' +
+          d.fi + ' para ' + (ano + 1) + '.',
+        chave: 'tecnico-ia-fim|' + d.clube.id + '|' + ano + '|' + d.anterior,
+        acao: { tela: 'mundo-futebol', clubeId: d.clube.id }
+      });
+    });
+    crisesNovas.sort(function (a, b) {
+      return garantirVivoClube(b).p - garantirVivoClube(a).p;
+    });
+    var noticiasCrise = 0;
+    crisesNovas.forEach(function (clube) {
+      if (noticiasCrise >= 4 || !noticiaRelevanteVivo(estado, clube)) return;
+      noticiasCrise++;
+      adicionarNoticia(estado, {
+        tipo: 'crise_clube', dataISO: iso(ano, 12, 31),
+        titulo: clube.nome + ' entra em crise',
+        texto: 'Resultados, caixa e patamar em queda colocam o ' + clube.nome +
+          ' em crise após ' + ano + '. A estratégia vira ' +
+          garantirVivoClube(clube).es + ' para reorganizar o clube.',
+        chave: 'crise-clube|' + clube.id + '|' + ano,
+        acao: { tela: 'mundo-futebol', clubeId: clube.id }
+      });
+    });
+    promessas.sort(function (a, b) {
+      return (num(b.jogador.notaMedia) * 10 + num(b.jogador.golsTemporada)) -
+        (num(a.jogador.notaMedia) * 10 + num(a.jogador.golsTemporada));
+    });
+    promessas.slice(0, 3).forEach(function (item) {
+      if (!noticiaRelevanteVivo(estado, item.clube) &&
+          item.clube.id !== estado.tecnico.clubeId) return;
+      adicionarNoticia(estado, {
+        tipo: 'promessa', dataISO: iso(ano, 12, 31),
+        titulo: 'Promessa em alta: ' + item.jogador.nome,
+        texto: item.jogador.nome + ', de ' + Math.round(num(item.jogador.idade)) +
+          ' anos, fechou ' + ano + ' com ' +
+          Math.round(num(item.jogador.jogosTemporada)) + ' jogos e nota média ' +
+          num(item.jogador.notaMedia).toFixed(1).replace('.', ',') +
+          ' pelo ' + item.clube.nome + '.',
+        chave: 'promessa|' + item.jogador.id + '|' + ano,
+        acao: { tela: 'ficha-jogador', clubeId: item.clube.id,
+          jogadorId: item.jogador.id }
+      });
+    });
+    /* Venda de artilheiro: transferencia real do ano cujo jogador
+       fechou a temporada com muitos gols no destino. */
+    var vendasArtilheiro = [];
+    historicoMercado.forEach(function (h) {
+      if (h.tipo !== 'compra' || !h.para || !h.de) return;
+      if (String(h.dataISO || '').slice(0, 4) !== String(ano)) return;
+      var destinoVenda = estado.clubes[h.para];
+      var jogadorVenda = destinoVenda && (destinoVenda.elenco || [])
+        .find(function (j) { return j.id === h.jogadorId; });
+      if (jogadorVenda && num(jogadorVenda.golsTemporada) >= 12)
+        vendasArtilheiro.push({ h: h, jogador: jogadorVenda,
+          destino: destinoVenda, origem: estado.clubes[h.de] });
+    });
+    vendasArtilheiro.sort(function (a, b) {
+      return num(b.jogador.golsTemporada) - num(a.jogador.golsTemporada);
+    }).slice(0, 3).forEach(function (item) {
+      if (!item.origem) return;
+      if (!noticiaRelevanteVivo(estado, item.destino) &&
+          item.destino.id !== estado.tecnico.clubeId &&
+          item.origem.id !== estado.tecnico.clubeId) return;
+      adicionarNoticia(estado, {
+        tipo: 'venda_artilheiro', dataISO: iso(ano, 12, 31),
+        titulo: item.jogador.nome + ': artilheiro que mudou de clube',
+        texto: item.jogador.nome + ' saiu do ' + item.origem.nome +
+          ' para o ' + item.destino.nome + ' em ' + ano + ' por ' +
+          fmtReais(item.h.valor) + ' e fechou a temporada com ' +
+          Math.round(num(item.jogador.golsTemporada)) + ' gols.',
+        chave: 'venda-artilheiro|' + item.jogador.id + '|' + ano,
+        acao: { tela: 'ficha-jogador', clubeId: item.destino.id,
+          jogadorId: item.jogador.id }
+      });
+    });
+    return {
+      demissoes: demissoes.map(function (d) {
+        return { clubeId: d.clube.id, clubeNome: d.clube.nome,
+          anterior: d.anterior, novo: d.novo };
+      }),
+      crises: crisesNovas.map(function (c) { return c.id; }),
+      promessas: promessas.slice(0, 10).map(function (item) {
+        return { jogadorId: item.jogador.id, nome: item.jogador.nome,
+          clubeId: item.clube.id };
+      })
+    };
+  }
+  function registrarValorizacoesTemporada(estado, ano, candidatos) {
+    var mv = garantirMundoVivo(estado);
+    (candidatos || []).sort(function (a, b) { return b.pct - a.pct; })
+      .slice(0, 12).forEach(function (c) {
+        mv.val.push([ano, c.nome, c.clubeId, c.de, c.para, Math.round(c.pct)]);
+      });
+    mv.val = mv.val.slice(-20);
+    return mv.val;
+  }
+  function periodoDominioClube(estado, clubeId) {
+    var anos = ((estado.historico && estado.historico.campeoes) || [])
+      .filter(function (c) { return c.clubeId === clubeId; })
+      .map(function (c) { return num(c.ano); })
+      .sort(function (a, b) { return a - b; });
+    var periodos = [], atual = null;
+    anos.forEach(function (ano) {
+      if (!atual || ano - atual.fim > 2) {
+        atual = { inicio: ano, fim: ano, titulos: 1 };
+        periodos.push(atual);
+      } else { atual.fim = ano; atual.titulos++; }
+    });
+    return periodos.filter(function (p) { return p.titulos >= 3; });
+  }
+  function historicoClube(estado, clubeId) {
+    var clube = estado && estado.clubes && estado.clubes[clubeId];
+    if (!clube) return null;
+    garantirMundoVivo(estado);
+    var vivo = garantirVivoClube(clube);
+    var titulos = ((estado.historico && estado.historico.campeoes) || [])
+      .filter(function (c) { return c.clubeId === clubeId; })
+      .slice().sort(function (a, b) { return num(b.ano) - num(a.ano); });
+    return {
+      clubeId: clube.id, clubeNome: clube.nome, pais: clube.pais || 'BRA',
+      divisao: clube.divisao, tecnico: clube.tecnico,
+      vivo: clone(vivo), titulos: titulos,
+      temporadas: (clube.hist.s || []).map(function (x) {
+        return [x[0], num(x[1]) / 10, num(x[2]) / 10, x[3]];
+      }), movimentos: clone(clube.hist.m),
+      artilheiros: clone(clube.hist.a), idolos: clone(clube.hist.i),
+      treinadores: clone(clube.hist.tc), negocios: clone(clube.hist.n),
+      dominio: periodoDominioClube(estado, clubeId),
+      idadeMedia: Math.round(idadeMediaElenco(clube) * 10) / 10,
+      jovensPromissores: jovensPromissores(clube)
+    };
+  }
+  /* Resumo p/ a tela Mundo do Futebol: tudo calculado dos dados
+     reais da carreira; sem temporadas fechadas, listas vazias
+     honestas (a tela mostra o estado vazio). */
+  function resumoMundoFutebol(estado) {
+    garantirMundoVivo(estado);
+    var clubes = Object.values(estado.clubes || {});
+    var comHistorico = clubes.filter(function (c) {
+      return c.hist && c.hist.s.length >= 2;
+    });
+    function deltaPatamar(clube) {
+      var s = clube.hist.s;
+      return Math.round(s[s.length - 1][1] - s[0][1]) / 10;
+    }
+    function linhaClube(clube, extra) {
+      var vivo = garantirVivoClube(clube);
+      return Object.assign({
+        clubeId: clube.id, clubeNome: clube.nome, pais: clube.pais || 'BRA',
+        divisao: clube.divisao, patamar: vivo.p, trajetoria: vivo.tr,
+        estrategia: vivo.es, tecnico: clube.tecnico,
+        forcaMedia: Math.round(forcaMediaClube(clube) * 10) / 10,
+        caixa: Math.round(num(clube.caixa))
+      }, extra || {});
+    }
+    var evoluiram = comHistorico.map(function (c) {
+      return linhaClube(c, { delta: deltaPatamar(c) });
+    }).filter(function (x) { return x.delta > 0.5; })
+      .sort(function (a, b) { return b.delta - a.delta; }).slice(0, 8);
+    var perderam = comHistorico.map(function (c) {
+      return linhaClube(c, { delta: deltaPatamar(c) });
+    }).filter(function (x) { return x.delta < -0.5; })
+      .sort(function (a, b) { return a.delta - b.delta; }).slice(0, 8);
+    var pesoCompCampeao = { mundial: 7, continental: 6, nacional: 5,
+      liga_mundo: 5, copa: 4, copa_domestica: 3, estadual: 1 };
+    var campeoesRecentes = ((estado.historico &&
+      estado.historico.campeoes) || []).slice()
+      .sort(function (a, b) {
+        return num(b.ano) - num(a.ano) ||
+          num(pesoCompCampeao[b.tipo]) - num(pesoCompCampeao[a.tipo]);
+      })
+      .slice(0, 12).map(function (c) {
+        return { ano: c.ano, competicao: c.competicao, tipo: c.tipo,
+          clubeId: c.clubeId, clubeNome: c.clubeNome, pais: c.pais || 'BRA' };
+      });
+    var transferencias = ((estado.mercado &&
+      estado.mercado.historico) || [])
+      .filter(function (h) { return h.tipo === 'compra' && num(h.valor) > 0; })
+      .slice().sort(function (a, b) { return num(b.valor) - num(a.valor); })
+      .slice(0, 8).map(function (h) {
+        return { dataISO: h.dataISO, nome: h.nome, pos: h.pos,
+          de: h.de, para: h.para, valor: Math.round(num(h.valor)),
+          deNome: h.de && estado.clubes[h.de] ? estado.clubes[h.de].nome : null,
+          paraNome: h.para && estado.clubes[h.para]
+            ? estado.clubes[h.para].nome : null };
+      });
+    var promessas = [];
+    clubes.forEach(function (clube) {
+      (clube.elenco || []).forEach(function (j) {
+        if (num(j.idade) > 21) return;
+        var pot = potencialEstimado(j);
+        var margem = pot - num(j.forca);
+        if (margem < 4 && num(j.forca) < forcaMediaClube(clube)) return;
+        promessas.push({
+          jogadorId: j.id, nome: j.nome, pos: j.pos,
+          idade: Math.round(num(j.idade)), forca: Math.round(num(j.forca)),
+          potencial: pot, clubeId: clube.id, clubeNome: clube.nome,
+          golsTemporada: Math.round(num(j.golsTemporada)),
+          jogosTemporada: Math.round(num(j.jogosTemporada)),
+          notaMedia: Math.round(num(j.notaMedia) * 10) / 10,
+          pontos: margem * 3 + num(j.forca) + num(j.notaMedia) * 2 +
+            num(j.golsTemporada)
+        });
+      });
+    });
+    promessas.sort(function (a, b) { return b.pontos - a.pontos; });
+    promessas = promessas.slice(0, 8);
+    var tecnicos = clubes.filter(function (c) {
+      return c.id !== estado.tecnico.clubeId;
+    }).map(function (c) {
+      var vivo = garantirVivoClube(c);
+      return linhaClube(c, { anos: vivo.at, titulos: vivo.ti,
+        qualidade: vivo.qt, filosofia: vivo.fi, pressao: vivo.pr,
+        pontos: vivo.ti * 22 + vivo.at * 4 + vivo.qt * 0.35 + vivo.p * 0.18 });
+    }).filter(function (x) { return x.anos >= 2 || x.titulos > 0; })
+      .sort(function (a, b) { return b.pontos - a.pontos; }).slice(0, 8);
+    var crises = clubes.filter(function (c) {
+      var vivo = garantirVivoClube(c);
+      return vivo.tr === 'crise' || vivo.tr === 'queda' || num(c.caixa) < 0;
+    }).map(function (c) { return linhaClube(c); })
+      .sort(function (a, b) { return b.patamar - a.patamar; }).slice(0, 8);
+    var valorizacoes = (estado.mundoVivo.val || []).slice()
+      .sort(function (a, b) { return b[0] - a[0] || b[5] - a[5]; })
+      .slice(0, 8).map(function (v) {
+        return { ano: v[0], nome: v[1], clubeId: v[2],
+          clubeNome: estado.clubes[v[2]] ? estado.clubes[v[2]].nome : v[2],
+          de: v[3], para: v[4], pct: v[5] };
+      });
+    return {
+      ano: estado.ano, temHistorico: comHistorico.length > 0,
+      temporadasRegistradas: clubes.reduce(function (max, c) {
+        return Math.max(max, c.hist ? c.hist.s.length : 0);
+      }, 0),
+      evoluiram: evoluiram, perderam: perderam,
+      campeoesRecentes: campeoesRecentes,
+      transferencias: transferencias, promessas: promessas,
+      tecnicos: tecnicos, crises: crises, valorizacoes: valorizacoes,
+      disputas: estado.mundoVivo.disputas, recusas: estado.mundoVivo.recusas
+    };
   }
 
   /* ------------------------------------------- Encerrar temporada */
@@ -14782,6 +15736,12 @@ table.fin td:first-child{text-align:left;font-weight:400}
       });
     }
 
+    /* v9.5 mundo vivo: fecha patamar/trajetoria/estrategia/memoria/
+       treinador com os dados reais da temporada (antes da virada
+       zerar gols/notas). */
+    resumo.mundoVivo = atualizarMundoVivoTemporada(estado, {
+      ano: estado.ano, campeoes: campeoes, acesso: acesso, queda: queda
+    });
     /* ---- Virada de ano: envelhecer, evoluir, contratos, empréstimos ---- */
     ctx.fase = 'virada';
     ctx.rotulo = 'Envelhecendo elencos e contratos…';
@@ -14789,6 +15749,7 @@ table.fin td:first-child{text-align:left;font-weight:400}
     estado.ano++;
     var renovadosAuto = [];
     var aposentadosNaturais = [];
+    var valorizacoesVirada = []; /* v9.5 maiores valorizacoes do ano */
     var D = getDados();
     /* v6.7 QA3 B2/QA4-4: devolucoes ANTES do loop principal — quem
        volta envelhece/reseta junto com a origem (sem amarelo/suspensao
@@ -14843,6 +15804,21 @@ table.fin td:first-child{text-align:left;font-weight:400}
         else if (j.idade <= 32) delta = rng() < 0.55 ? -1 : 0;
         else delta = -(1 + Math.floor(rng() * 3));
         if (j.notaMedia >= 7.2 && j.idade <= 27) delta += 1;
+        /* v9.5: jovem evolui por potencial x oportunidade x clube;
+           promessa sem minutos ou com teto curto pode nao cumprir. */
+        var potVirada = potencialEstimado(j);
+        var margemPotVirada = potVirada == null ? 0 : potVirada - num(j.forca);
+        if (j.idade <= 24) {
+          if (margemPotVirada >= 6 && num(j.jogosTemporada) >= 8) delta += 1;
+          else if (margemPotVirada <= 1 && num(j.jogosTemporada) < 5)
+            delta = Math.min(delta, 1);
+          if (clube.vivo && clube.vivo.es === 'formador' &&
+              num(j.jogosTemporada) >= 10 && margemPotVirada >= 4) delta += 1;
+        } else if (j.idade <= 29 && num(j.jogosTemporada) >= 12 &&
+            num(j.notaMedia) > 0 && num(j.notaMedia) < 6.1) delta -= 1;
+        if (j.idade >= 33 && num(j.notaMedia) >= 7.0) delta += 1;
+        if (potVirada != null && j.forca + delta > potVirada && j.idade <= 26)
+          delta = Math.max(0, potVirada - j.forca);
         // v4.3 auxiliar acelera o treino: progresso extra vira +1 de
         // força ao acumular 1 (nota 90: +0,5/ano p/ idade<=29).
         if (j.idade <= 29) {
@@ -14859,6 +15835,9 @@ table.fin td:first-child{text-align:left;font-weight:400}
         var razao = clamp(valorPorForca(j.forca, j.idade) /
           Math.max(1, valorPorForca(forcaAntes, Math.max(15, j.idade - 1))), 0.5, tetoRazao);
         j.valor = Math.max(20000, Math.round(valorAntes * razao / 5000) * 5000);
+        if (razao >= 1.32 && valorAntes >= 800000 && j.idade <= 30)
+          valorizacoesVirada.push({ nome: j.nome, clubeId: clube.id,
+            de: valorAntes, para: j.valor, pct: (razao - 1) * 100 });
         j.salario = Math.max(2500, Math.round(salarioAntes * clamp(razao, 0.82, 1.22) / 250) * 250);
         if (j.valorEUR) j.valorEUR = Math.round(j.valorEUR * razao);
         j.contratoAnos = (j.contratoAnos || 1) - 1;
@@ -14935,7 +15914,9 @@ table.fin td:first-child{text-align:left;font-weight:400}
       var bonusCoordVirada = bonusCargo(clube, 'coordenador');
       clube.juniores = (clube.juniores || []).filter(function (j) {
         j.idade++;
-        j.desenvolvimento = clamp(j.desenvolvimento + (12 + rng() * 15) * (1 + bonusCoordVirada), 0, 100);
+        j.desenvolvimento = clamp(j.desenvolvimento + (12 + rng() * 15) *
+          (1 + bonusCoordVirada) *
+          (0.85 + estruturaClube(clube).score / 220), 0, 100); /* v9.5 estrutura */
         if (j.idade > 20 && clube.id !== estado.tecnico.clubeId) {
           /* v8.0 IA-5: junior IA nao promovido ate os 21 vira agente
              livre jovem (pequeno contrata barato), nao some. */
@@ -14967,6 +15948,78 @@ table.fin td:first-child{text-align:left;font-weight:400}
               clube.elenco.filter(function (x) { return x.pos === 'G'; }).length >= 3)
             continue;
           promoverJunior(estado, clube.id, jrProm.id);
+        }
+      }
+      /* v9.5 reposicao jovem IA: clube curto/velho/formador revela
+         da base (gerador de juniores ancorado na forca ATUAL, nao na
+         historica) e promove ate 2 p/ posicao carente. Salario de
+         base e barato: mundo nao encolhe nem quebra o caixa. */
+      if (clube.id !== estado.tecnico.clubeId) {
+        var alvoBaseIA = Math.min(28, alvoElencoClube(clube));
+        var precisaBaseIA = clube.elenco.length < alvoBaseIA &&
+          (clube.elenco.length < 26 ||
+           (idadeMediaElenco(clube) > 28.2 &&
+            clube.elenco.length < alvoBaseIA - 1) ||
+           (clube.vivo && clube.vivo.es === 'formador' &&
+            clube.elenco.length < alvoBaseIA - 1));
+        if (precisaBaseIA) {
+          var geradorJrIA = ehEstrangeiro(clube)
+            ? (getMundo() && getMundo().gerarJuniores) : D.gerarJuniores;
+          var brutosJrIA = [];
+          try {
+            brutosJrIA = geradorJrIA ? geradorJrIA(Object.assign({}, clube, {
+              forca: Math.round(forcaMediaClube(clube))
+            }), rng) || [] : [];
+          } catch (eJrIA) { diagNucleo('base-ia-virada', eJrIA, { clubeId: clube.id }); }
+          var nomesElencoIA = {};
+          clube.elenco.forEach(function (j) {
+            nomesElencoIA[String(j.nome).toLowerCase()] = 1;
+          });
+          var contBaseIA = {};
+          clube.elenco.forEach(function (j) {
+            contBaseIA[j.pos] = (contBaseIA[j.pos] || 0) + 1;
+          });
+          var candidatosJrIA = brutosJrIA.map(function (bruto, iJr) {
+            var jr = normalizarJunior(bruto, clube.id, iJr, estado);
+            jr.id = clube.id + '-base' + estado.ano + '-' + iJr + '-' +
+              Math.floor(rng() * 1e6);
+            if (ehEstrangeiro(clube) && !bruto.nac) jr.nac = clube.pais;
+            jr.custoCaptacao = 10000;
+            return jr;
+          }).filter(function (jr) {
+            return !nomesElencoIA[String(jr.nome).toLowerCase()] &&
+              jr.idade >= 17 &&
+              !(jr.pos === 'G' && (contBaseIA.G || 0) >= 3);
+          }).sort(function (a, b) {
+            var faltaA = (IDEAL_POS[a.pos] || 3) - (contBaseIA[a.pos] || 0);
+            var faltaB = (IDEAL_POS[b.pos] || 3) - (contBaseIA[b.pos] || 0);
+            return (faltaB * 6 + num(b.forcaPotencial)) -
+              (faltaA * 6 + num(a.forcaPotencial));
+          });
+          var promovidosBaseIA = 0;
+          var tetoPromBaseIA = clube.elenco.length < 25 ? 2 : 1;
+          for (var iBaseIA = 0; iBaseIA < candidatosJrIA.length &&
+               promovidosBaseIA < tetoPromBaseIA &&
+               clube.elenco.length < alvoBaseIA; iBaseIA++) {
+            var jrBaseIA = candidatosJrIA[iBaseIA];
+            if (jrBaseIA.pos === 'G' &&
+                clube.elenco.filter(function (x) { return x.pos === 'G'; }).length >= 3)
+              continue;
+            clube.juniores = (clube.juniores || []).concat([jrBaseIA]);
+            var rPromIA = promoverJunior(estado, clube.id, jrBaseIA.id);
+            if (rPromIA && rPromIA.ok) {
+              promovidosBaseIA++;
+              contBaseIA[jrBaseIA.pos] = (contBaseIA[jrBaseIA.pos] || 0) + 1;
+            }
+          }
+          if (promovidosBaseIA && num(clube.caixa) > 0) {
+            var custoBaseIA = Math.min(Math.round(num(clube.caixa) * 0.02),
+              Math.round(custoPeneira(clube) * 0.5));
+            if (custoBaseIA > 0) {
+              clube.caixa -= custoBaseIA;
+              clube.financas.despesas.diversos += custoBaseIA;
+            }
+          }
         }
       }
       // Recompõe mínimo por posição e elenco mínimo com gerados
@@ -15165,6 +16218,8 @@ table.fin td:first-child{text-align:left;font-weight:400}
     yield* avaliarMercadoGen(estado, { forcar: true, completar: true, dataISO: estado.dataISO, motivo: 'virada' }, ctx, 200);
     yield* rodadaMercadoIAGen(estado, { forcar: true, janela: true, semAvaliar: true, dataISO: estado.dataISO, motivo: 'janela' }, ctx, 320);
     yield* garantirPisoElencoGen(40); /* v6.7: janela nao deixa clube com 24 */
+    registrarValorizacoesTemporada(estado, estado.ano - 1, valorizacoesVirada);
+    garantirMundoVivo(estado); /* v9.5 sincroniza flag do clube do usuario */
     resumo.mercado = resumoMercado(estado);
     estado.ultimoResumoTemporada = resumo;
     adicionarMensagem(estado, 'Nova temporada ' + estado.ano + ' começou. Boa sorte!');
@@ -15307,7 +16362,8 @@ table.fin td:first-child{text-align:left;font-weight:400}
     'reveladoPorAposentadoria', 'emprestimoAteAno', 'ultimaRenovacaoContratoISO',
     'suspensoes', 'amarelosPorComp', 'leilaoCooldownAte',
     'retornoEmprestimoAdiado', /* v7.6 QA4 append */
-    'origemBase', 'promovidoEm', 'custoBase', 'jogosBase']; /* v7.8 QA4-1 append */
+    'origemBase', 'promovidoEm', 'custoBase', 'jogosBase',
+    'potencial']; /* v9.5 append mundo vivo */
   function idCurto(id, clubeId) {
     var prefixo = clubeId + '-';
     return String(id).indexOf(prefixo) === 0 ? '~' + String(id).slice(prefixo.length) : id;
@@ -15367,6 +16423,7 @@ table.fin td:first-child{text-align:left;font-weight:400}
       leilaoCooldownAte: j.leilaoCooldownAte && j.leilaoCooldownAte > dataISO ? j.leilaoCooldownAte : null,
       retornoEmprestimoAdiado: j.emprestadoDe && j.retornoEmprestimoAdiado ? 1 : null, /* v7.6 QA4 */
       origemBase: j.origemBase ? 1 : null, promovidoEm: j.promovidoEm || null,
+      potencial: j.potencial > 0 ? Math.round(j.potencial) : null,
       custoBase: j.custoBase || null, jogosBase: j.jogosBase || null /* v7.8 QA4-1 */
     };
     var extras = EXTRAS_JOGADOR.map(function (campo) {
@@ -15722,6 +16779,24 @@ table.fin td:first-child{text-align:left;font-weight:400}
           clube.estadioSetores.camarotes === setoresPadrao.camarotes) {
         delete clube.estadioSetores;
       }
+      /* v9.5 mundo vivo em tupla: vivo [p*10,tr,es,pr,at,fi,qt,ti],
+         hist [s,m,a,i,tc,n] (arrays ja compactos). */
+      if (clube.vivo && typeof clube.vivo === 'object') {
+        clube.vivo = [Math.round(num(clube.vivo.p) * 10),
+          Math.max(0, TRAJETORIAS_VIVO.indexOf(clube.vivo.tr)),
+          Math.max(0, ESTRATEGIAS_VIVO.indexOf(clube.vivo.es)),
+          Math.round(num(clube.vivo.pr)), Math.round(num(clube.vivo.at)),
+          Math.max(0, FILOSOFIAS_VIVO.indexOf(clube.vivo.fi)),
+          Math.round(num(clube.vivo.qt)), Math.round(num(clube.vivo.ti))];
+      }
+      if (clube.hist && typeof clube.hist === 'object') {
+        var histTupla = [clube.hist.s || [], clube.hist.m || [],
+          clube.hist.a || [], clube.hist.i || [], clube.hist.tc || [],
+          clube.hist.n || []];
+        if (histTupla.some(function (x) { return x.length; }))
+          clube.hist = histTupla;
+        else delete clube.hist; /* vazio nao vai no save */
+      }
       delete clube._compAtual; /* v7.3 transitorio */
       delete clube.patrocinioMensal; // duplicado de patrocinio.mensal
       delete clube.emprestimoSaldo; // duplicado de emprestimo.saldo
@@ -15893,6 +16968,20 @@ table.fin td:first-child{text-align:left;font-weight:400}
             estadioSetores: setoresDeCapacidade(baseClube2.capacidade)
           });
         }
+      }
+      if (Array.isArray(clube.vivo)) {
+        var vt = clube.vivo;
+        clube.vivo = { p: num(vt[0]) / 10,
+          tr: TRAJETORIAS_VIVO[vt[1]] || 'estavel',
+          es: ESTRATEGIAS_VIVO[vt[2]] || 'equilibrado',
+          pr: num(vt[3]), at: num(vt[4]),
+          fi: FILOSOFIAS_VIVO[vt[5]] || 'equilibrado',
+          qt: num(vt[6], 60), ti: num(vt[7]) };
+      }
+      if (Array.isArray(clube.hist)) {
+        var ht = clube.hist;
+        clube.hist = { s: ht[0] || [], m: ht[1] || [], a: ht[2] || [],
+          i: ht[3] || [], tc: ht[4] || [], n: ht[5] || [] };
       }
       if (!clube.nome) clube.nome = id;
       if (clube.capacidade === undefined) clube.capacidade = 5000;
@@ -16365,6 +17454,7 @@ table.fin td:first-child{text-align:left;font-weight:400}
     // Save antigo (v3 sem mercado vivo) ou listagens insuficientes:
     // repopula sem mexer nas listagens que o usuário fez.
     garantirEstadoMercado(estado);
+    garantirMundoVivo(estado); /* v9.5: save antigo ganha mundo vivo */
     var resumoLoad = resumoMercado(estado);
     var nClubesLoad = Math.max(1, resumoLoad.clubes);
     if (resumoLoad.aVenda < Math.max(80, nClubesLoad * 0.35) ||
@@ -18651,6 +19741,14 @@ table.fin td:first-child{text-align:left;font-weight:400}
     encerrarTemporadaGen: encerrarTemporadaGen,
     rankingClubes: rankingClubes,
     rankingTecnicos: rankingTecnicos,
+    // Mundo vivo (v9.5 Fases C+D)
+    garantirMundoVivo: garantirMundoVivo,
+    resumoMundoFutebol: resumoMundoFutebol,
+    historicoClube: historicoClube,
+    patamarCalculado: patamarCalculado,
+    potencialEstimado: potencialEstimado,
+    processarMundoVivoMensal: processarMundoVivoMensal,
+    atualizarMundoVivoTemporada: atualizarMundoVivoTemporada,
     // Funcionários + notícias (v4.3)
     CARGOS_FUNCIONARIOS: CARGOS_FUNCIONARIOS,
     CARACTERISTICAS_FUNCIONARIOS: CARACTERISTICAS_FUNCIONARIOS,
@@ -19076,7 +20174,7 @@ function toast(msg) {
    Tela em Opcoes -> Diagnostico (Copiar/Limpar), sem envio automatico.
    Regra p/ catch novo: vazio so p/ cosmetico/audio/feature-detect;
    quem muda estado, persiste, sincroniza ou degrada regra registra. */
-var VERSAO_DIAG = '9.4'; /* acompanhar a versao do Sobre */
+var VERSAO_DIAG = '9.5'; /* acompanhar a versao do Sobre */
 var DIAG_KEY = 'tb3-diagnostico-v1', DIAG_MAX = 50, DIAG_MAX_CHARS = 30000;
 var _diag = { lista: null, timer: null };
 function diagLimparTexto(txt) {
@@ -24295,7 +25393,7 @@ var MENUS = {
   calendario: { icone: '📅', rotulo: 'Jogos', itens: [['classificacao', 'Classificação e jogos'], ['meus-jogos', 'Jogos do seu time'], ['amistosos', 'Marcar amistosos']] },
   tecnico: { icone: '👔', rotulo: 'Clube', itens: [['times', 'Times'], ['estadio', 'Estádio'], ['juniores', 'Juniores'], ['funcionarios', 'Funcionários'], ['procura', 'Procura (buscar jogadores)'], ['financas', 'Finanças']] },
   agencia: { icone: '🤝', rotulo: 'Agência', itens: [['agencia', 'Minha agência'], ['dono', 'Modo Dono / SAF'], ['procura', 'Procurar jogadores p/ assinar'], ['noticias', 'Notícias da agência']] },
-  trofeu: { icone: '🏆', rotulo: 'Prêmios', itens: [['ranking-times', 'Ranking Times'], ['ranking-tecnicos', 'Ranking Técnicos'], ['campeoes', 'Campeões'], ['artilheiros', 'Artilheiros'], ['time-rodada', 'Time da Rodada'], ['time-ano', 'Time do Ano'], ['bola-ouro', 'Bola de Ouro']] },
+  trofeu: { icone: '🏆', rotulo: 'Prêmios', itens: [['mundo-futebol', 'Mundo do Futebol'], ['ranking-times', 'Ranking Times'], ['ranking-tecnicos', 'Ranking Técnicos'], ['campeoes', 'Campeões'], ['artilheiros', 'Artilheiros'], ['time-rodada', 'Time da Rodada'], ['time-ano', 'Time do Ano'], ['bola-ouro', 'Bola de Ouro']] },
   engrenagens: { icone: '⚙️', rotulo: 'Opções', itens: [['noticias', 'Notícias'], ['propostas', 'Propostas recebidas'], ['salvar-jogo', 'Arquivos de save'], ['preferencias', 'Preferências'], ['pedir-demissao', 'Pedir demissão'], ['conta', 'Conta e nuvem'], ['diagnostico', 'Diagnóstico'], ['ir-menu', 'Voltar ao Menu Principal'], ['sobre', 'Sobre']] }
 };
 function semNav() {
@@ -24321,6 +25419,7 @@ function secaoAtualMenu() {
     juniores: 'tecnico', funcionarios: 'tecnico',
     'ficha-funcionario': 'tecnico', procura: 'tecnico', financas: 'tecnico',
     agencia: 'agencia', 'agencia-cliente': 'agencia', dono: 'agencia',
+    'mundo-futebol': 'trofeu', 'historico-clube': 'trofeu',
     'ranking-times': 'trofeu', 'ranking-tecnicos': 'trofeu',
     campeoes: 'trofeu', artilheiros: 'trofeu', 'time-rodada': 'trofeu',
     'time-ano': 'trofeu', 'bola-ouro': 'trofeu', noticias: 'engrenagens',
@@ -25646,7 +26745,7 @@ TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   var clubesBrasil = clubesBrasilDados().length; /* v7.6 UX5-5 contagem calculada */
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.4</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.5</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     (ehWeb()
       ? 'Na web, você joga logado com seu e-mail e a carreira fica ' +
@@ -25655,6 +26754,17 @@ TELAS.sobre = function () {
         'na nuvem e a mesma carreira continua no navegador e no APK. ') +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v9.5 — Mundo do Futebol vivo:</b> ' +
+    'os clubes do mundo agora evoluem de verdade: cada um tem patamar, ' +
+    'trajetória e estratégia, dinastias nascem (e caem) pelo que acontece ' +
+    'em campo, jovens promessas podem não vingar, técnicos da IA sofrem ' +
+    'pressão e podem cair, e o mercado ficou dinâmico — disputa por ' +
+    'jogador, recusa e renovação. Nova tela Mundo do Futebol (em Prêmios) ' +
+    'com o panorama das ligas e o histórico de cada clube, e notícias ' +
+    'nascendo dos eventos reais da sua carreira. Por baixo do capô: ' +
+    'correções técnicas e de estabilidade, backup automático do Android ' +
+    'desligado para proteger sua sessão e WebView mais segura. Sua ' +
+    'carreira antiga carrega normalmente.</p>' +
     '<p class="muted"><b>v9.4 — escanteio do canto e 3D mais fluido:</b> ' +
     'o escanteio agora é cobrado do canto de verdade, com o cobrador na bola ' +
     'e a disputa montada na área (corte de transmissão, como na TV, quando a ' +
@@ -34699,7 +35809,11 @@ TELAS.times = function () {
           Math.round(num(j.energia, 100)) + '</span> GC:' +
           Math.round(num(j.golsCarreira)) + ' ' +
           esc(caracTexto(j, true)) + (mercado ? ' · ' + mercado : '') });
-    }).join('') : '<div class="card">Elenco ainda não carregado para este clube.</div>'), '');
+    }).join('') : '<div class="card">Elenco ainda não carregado para este clube.</div>') +
+    /* v9.5 historico apos o elenco: nao empurra a dobra @320x640 */
+    '<button type="button" class="btn bloco mundo-historico-btn" ' +
+    'data-action="mundo-clube" data-id="' + esc(c.id) + '">' +
+    '📜 Histórico e trajetória do ' + esc(c.nome) + '</button>', '');
 };
 function todasCaracteristicas() {
   var vistas = {}, lista = [];
@@ -36207,6 +37321,7 @@ function navegarAcaoNoticia(acao) {
     'ficha-jogador': 'ficha-jogador', jogador: 'ficha-jogador',
     'ficha-funcionario': 'ficha-funcionario', funcionario: 'ficha-funcionario',
     campeoes: 'campeoes', artilheiros: 'artilheiros',
+    'mundo-futebol': 'mundo-futebol', 'historico-clube': 'historico-clube',
     'ranking-times': 'ranking-times', 'ranking-tecnicos': 'ranking-tecnicos',
     'time-rodada': 'time-rodada', 'time-ano': 'time-ano', 'bola-ouro': 'bola-ouro',
     'fim-temporada': 'fim-temporada', sobre: 'sobre',
@@ -36276,6 +37391,206 @@ function navegarAcaoNoticia(acao) {
   ir(tela);
   return true;
 }
+/* ---------------- Mundo do Futebol (v9.5 Fases C+D) ----------------
+   Secao viva calculada dos dados reais da carreira (Nucleo.
+   resumoMundoFutebol / historicoClube). Sem temporada fechada, as
+   secoes de evolucao mostram estado vazio honesto. Linhas sao
+   botoes >=44px que abrem o historico do clube (ou a ficha). */
+var ROTULO_TRAJETORIA = { dominante: 'Dominante', crescendo: 'Crescendo',
+  estavel: 'Estável', reconstruindo: 'Reconstruindo', crise: 'Em crise',
+  queda: 'Em queda' };
+var ROTULO_ESTRATEGIA = { comprador: 'Comprador', vendedor: 'Vendedor',
+  formador: 'Formador', equilibrado: 'Equilibrado' };
+var ROTULO_FILOSOFIA = { ofensivo: 'Ofensivo', defensivo: 'Defensivo',
+  equilibrado: 'Equilibrado', jovens: 'Aposta em jovens',
+  experiente: 'Experiente' };
+function fmtPatamar(v) {
+  return String(Math.round(num(v) * 10) / 10).replace('.', ',');
+}
+function linhaMundoClube(item, valorHtml, detalhe) {
+  var c = clube(item.clubeId);
+  return '<button type="button" class="jogo-linha mundo-linha' +
+    (item.clubeId === meuClubeId() ? ' destaque-meu' : '') +
+    '" data-action="mundo-clube" data-id="' + esc(item.clubeId) + '">' +
+    escudoHtml(c, 'pequeno') +
+    '<span class="lado"><b>' + esc(item.clubeNome || c.nome) + '</b>' +
+    (item.clubeId === meuClubeId() ? ' <span class="selo-pais">seu clube</span>' : '') +
+    '<br><span class="small">' + esc(detalhe || '') + '</span></span>' +
+    '<b>' + valorHtml + '</b></button>';
+}
+function secaoMundo(titulo, linhasHtml, vazio) {
+  return '<h2 class="mundo-titulo">' + esc(titulo) + '</h2>' +
+    (linhasHtml || '<div class="card">' + esc(vazio) + '</div>');
+}
+TELAS['mundo-futebol'] = function () {
+  var r = null;
+  try {
+    if (Nucleo.resumoMundoFutebol) r = Nucleo.resumoMundoFutebol(UI.estado);
+  } catch (e) { r = null; }
+  if (!r) {
+    return telaHtml(tituloTela('Mundo do Futebol', 'principal'),
+      '<div class="card">O mundo ainda está se formando nesta carreira. ' +
+      'Jogue e feche temporadas para ver evolução, crises e dinastias.</div>', '');
+  }
+  var topo = tituloTela('Mundo do Futebol', 'principal') +
+    '<p class="muted linha-compacta">Patamar, trajetórias e memória dos clubes ' +
+    'da sua carreira' + (r.temporadasRegistradas
+      ? ' · ' + plural(r.temporadasRegistradas, 'temporada registrada',
+          'temporadas registradas')
+      : ' · feche a 1ª temporada p/ registrar a evolução') + '.</p>';
+  var corpo = '';
+  corpo += secaoMundo('📈 Mais evoluíram', r.evoluiram.map(function (x) {
+    return linhaMundoClube(x, '+' + fmtPatamar(x.delta),
+      'Patamar ' + fmtPatamar(x.patamar) + ' · ' +
+      (ROTULO_TRAJETORIA[x.trajetoria] || x.trajetoria) + ' · ' +
+      bandeiraPais(x.pais) + ' ' + nomePais(x.pais));
+  }).join(''), 'Sem evolução registrada ainda: feche temporadas para comparar o patamar dos clubes.');
+  corpo += secaoMundo('📉 Perderam força', r.perderam.map(function (x) {
+    return linhaMundoClube(x, fmtPatamar(x.delta),
+      'Patamar ' + fmtPatamar(x.patamar) + ' · ' +
+      (ROTULO_TRAJETORIA[x.trajetoria] || x.trajetoria) + ' · ' +
+      bandeiraPais(x.pais) + ' ' + nomePais(x.pais));
+  }).join(''), 'Nenhum clube perdeu patamar registrado ainda.');
+  corpo += secaoMundo('🏆 Campeões recentes', r.campeoesRecentes.map(function (x) {
+    return linhaMundoClube(x, String(x.ano),
+      x.competicao + ' · ' + bandeiraPais(x.pais) + ' ' + nomePais(x.pais));
+  }).join(''), 'Nenhum campeão registrado ainda nesta carreira.');
+  corpo += secaoMundo('💰 Principais transferências', r.transferencias.map(function (x) {
+    var c = clube(x.para);
+    return '<button type="button" class="jogo-linha mundo-linha" ' +
+      'data-action="mundo-clube" data-id="' + esc(x.para || '') + '">' +
+      escudoHtml(c, 'pequeno') +
+      '<span class="lado"><b>' + esc(x.nome) + '</b> (' + esc(x.pos || '') + ')<br>' +
+      '<span class="small">' + esc(x.deNome || '—') + ' → ' +
+      esc(x.paraNome || '—') + '</span></span>' +
+      '<b>' + dinheiro(x.valor) + '</b></button>';
+  }).join(''), 'Nenhuma transferência grande registrada ainda.');
+  corpo += secaoMundo('🌱 Jovens promessas', r.promessas.map(function (x) {
+    var c = clube(x.clubeId);
+    return '<button type="button" class="jogo-linha mundo-linha" ' +
+      'data-action="ficha-jogador" data-id="' + esc(x.jogadorId) + '">' +
+      escudoHtml(c, 'pequeno') +
+      '<span class="lado"><b>' + esc(x.nome) + '</b> (' + esc(x.pos) + ', ' +
+      x.idade + ' anos)<br><span class="small">' + esc(x.clubeNome) +
+      ' · força ' + x.forca + ' · potencial ' + x.potencial + '</span></span>' +
+      '<b>' + (x.golsTemporada ? plural(x.golsTemporada, 'gol', 'gols') : '—') +
+      '</b></button>';
+  }).join(''), 'Nenhuma promessa em destaque agora.');
+  corpo += secaoMundo('👔 Treinadores em destaque', r.tecnicos.map(function (x) {
+    return linhaMundoClube(x,
+      x.titulos ? plural(x.titulos, 'título', 'títulos') : x.anos + ' anos',
+      x.tecnico + ' · ' + x.clubeNome + ' · ' +
+      (ROTULO_FILOSOFIA[x.filosofia] || x.filosofia) +
+      ' · pressão ' + Math.round(num(x.pressao)) + '%');
+  }).join(''), 'Nenhum treinador com longevidade ou título registrado ainda.');
+  corpo += secaoMundo('⚠️ Clubes em crise', r.crises.map(function (x) {
+    return linhaMundoClube(x, fmtPatamar(x.patamar),
+      (ROTULO_TRAJETORIA[x.trajetoria] || x.trajetoria) + ' · estratégia ' +
+      (ROTULO_ESTRATEGIA[x.estrategia] || x.estrategia) +
+      ' · caixa ' + dinheiro(x.caixa));
+  }).join(''), 'Nenhum clube em crise registrada agora.');
+  corpo += secaoMundo('🚀 Maiores valorizações', r.valorizacoes.map(function (x) {
+    return linhaMundoClube(x, '+' + Math.round(num(x.pct)) + '%',
+      x.nome + ' · ' + dinheiro(x.de) + ' → ' + dinheiro(x.para) +
+      ' em ' + x.ano);
+  }).join(''), 'Sem valorizações registradas ainda: elas aparecem na virada de temporada.');
+  if (r.disputas || r.recusas) {
+    corpo += '<p class="muted linha-compacta">Mercado dinâmico nesta carreira: ' +
+      plural(r.disputas, 'disputa entre clubes', 'disputas entre clubes') +
+      ' · ' + plural(r.recusas, 'recusa de jogador', 'recusas de jogadores') +
+      '.</p>';
+  }
+  return telaHtml(topo, corpo, '');
+};
+function historicoClubeHtml(clubeId) {
+  var h = null;
+  try {
+    if (Nucleo.historicoClube) h = Nucleo.historicoClube(UI.estado, clubeId);
+  } catch (e) { h = null; }
+  if (!h) return '<div class="card">Histórico ainda não registrado para este clube.</div>';
+  var vivo = h.vivo || {};
+  var html = '<div class="card"><p><b>Patamar ' + fmtPatamar(vivo.p) + '</b> · ' +
+    esc(ROTULO_TRAJETORIA[vivo.tr] || vivo.tr || 'Estável') +
+    ' · estratégia ' + esc(ROTULO_ESTRATEGIA[vivo.es] || vivo.es || 'Equilibrado') +
+    '</p><p class="small">Técnico: ' + esc(h.tecnico || '—') +
+    (h.clubeId !== meuClubeId()
+      ? ' (' + esc(ROTULO_FILOSOFIA[vivo.fi] || vivo.fi || '') +
+        ' · ' + plural(num(vivo.at), 'temporada no cargo',
+          'temporadas no cargo') +
+        ' · pressão ' + Math.round(num(vivo.pr)) + '%)'
+      : ' (você)') +
+    '<br>Idade média do elenco: ' +
+    String(h.idadeMedia).replace('.', ',') + ' anos · ' +
+    plural(h.jovensPromissores, 'jovem promissor', 'jovens promissores') +
+    '</p></div>';
+  if (h.dominio && h.dominio.length) {
+    html += '<div class="card"><h3>Períodos de domínio</h3>' +
+      h.dominio.map(function (p) {
+        return '<p class="small">👑 ' + p.inicio + '–' + p.fim + ': ' +
+          plural(p.titulos, 'título', 'títulos') + ' no período.</p>';
+      }).join('') + '</div>';
+  }
+  html += secaoMundo('Temporadas', h.temporadas.slice().reverse().map(function (s) {
+    return '<div class="jogo-linha"><span class="lado"><b>' + s[0] + '</b>' +
+      '<br><span class="small">Força média ' +
+      String(s[2]).replace('.', ',') +
+      (s[3] ? ' · ' + s[3] + 'º na liga' : '') + '</span></span>' +
+      '<b>Patamar ' + fmtPatamar(s[1]) + '</b></div>';
+  }).join(''), 'Nenhuma temporada fechada registrada ainda para este clube.');
+  html += secaoMundo('Títulos na carreira', h.titulos.slice(0, 12).map(function (t) {
+    return '<div class="jogo-linha"><span class="lado">🏆 <b>' +
+      esc(t.competicao) + '</b></span><b>' + t.ano + '</b></div>';
+  }).join(''), 'Nenhum título registrado nesta carreira ainda.');
+  if (h.movimentos.length) {
+    html += secaoMundo('Acessos e quedas', h.movimentos.slice().reverse()
+      .map(function (m) {
+        return '<div class="jogo-linha"><span class="lado"><b>' + m[0] +
+          '</b><br><span class="small">Passou a jogar a divisão ' + m[1] +
+          '</span></span></div>';
+      }).join(''), '');
+  }
+  if (h.artilheiros.length) {
+    html += secaoMundo('Artilheiros do clube', h.artilheiros.slice().reverse()
+      .map(function (a) {
+        return '<div class="jogo-linha"><span class="lado"><b>' + esc(a[1]) +
+          '</b><br><span class="small">' + a[0] + '</span></span><b>' +
+          plural(a[2], 'gol', 'gols') + '</b></div>';
+      }).join(''), '');
+  }
+  if (h.idolos.length) {
+    html += secaoMundo('Ídolos', h.idolos.map(function (i) {
+      return '<div class="jogo-linha"><span class="lado">⭐ <b>' + esc(i[0]) +
+        '</b></span><b>' + plural(i[1], 'gol na carreira', 'gols na carreira') +
+        '</b></div>';
+    }).join(''), '');
+  }
+  if (h.treinadores.length) {
+    html += secaoMundo('Treinadores marcantes', h.treinadores.slice().reverse()
+      .map(function (t) {
+        return '<div class="jogo-linha"><span class="lado"><b>' + esc(t[0]) +
+          '</b><br><span class="small">' +
+          plural(t[1], 'temporada', 'temporadas') + '</span></span><b>' +
+          plural(t[2], 'título', 'títulos') + '</b></div>';
+      }).join(''), '');
+  }
+  if (h.negocios.length) {
+    html += secaoMundo('Grandes negócios', h.negocios.slice().reverse()
+      .map(function (n) {
+        return '<div class="jogo-linha"><span class="lado"><b>' + esc(n[1]) +
+          '</b><br><span class="small">' + n[0] + ' · ' +
+          (n[3] === 'compra' ? 'compra' : 'venda') + '</span></span><b>' +
+          dinheiro(n[2]) + '</b></div>';
+      }).join(''), '');
+  }
+  return html;
+}
+TELAS['historico-clube'] = function (params) {
+  var clubeId = (params && params.id) || UI.historicoClubeId || meuClubeId();
+  var c = clube(clubeId);
+  return telaHtml(tituloTela('Histórico: ' + (c.nome || 'Clube'),
+      'voltar-historico'),
+    cardClube(c) + historicoClubeHtml(clubeId), '');
+};
 TELAS.noticias = function () {
   var filtro = noticiasFiltroAtual();
   var lista = noticiasDoFiltro(filtro);
@@ -39011,6 +40326,10 @@ var ACOES = {
   },
   'continuar-calendario': function () { continuarCalendario(); },
   'ficha-jogador': function (el) { ir('ficha-jogador', { id: el.getAttribute('data-id') }); },
+  'mundo-clube': function (el) {
+    UI.historicoClubeId = el.getAttribute('data-id');
+    ir('historico-clube', { id: UI.historicoClubeId });
+  },
   'vender-abrir': function (el) { abrirVender(el.getAttribute('data-id')); },
   'vender-cancelar': function () { UI.vender = null; render(); },
   'vender-confirmar': function () {
