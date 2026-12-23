@@ -2048,6 +2048,15 @@ table.fin.relatorio-setores td:nth-child(3){width:17%}
 table.fin.relatorio-setores td:nth-child(2){width:42%}
 .ficha-resumo span{white-space:normal}
 
+/* v9.7 moral legivel (ficha, elenco, vestiario) */
+.moral-txt{font-weight:700}
+.moral-pessima{color:#ff8a8a}
+.moral-baixa{color:#ffb26b}
+.moral-ok{color:#e8e3b0}
+.moral-alta{color:#a8e063}
+.moral-otima{color:#57e389}
+@media (max-width:340px){.jogador .det{font-size:10px}}
+
 </style>
 </head>
 <body>
@@ -4709,7 +4718,16 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
       if (relevantes.indexOf(caracAbrev(c)) >= 0) bonus += 0.03;
     });
     var energia = clamp(jogador.energia == null ? 100 : jogador.energia, 0, 100);
-    var moral = clube ? clamp(clube.moral == null ? 50 : clube.moral, 0, 100) : 50;
+    /* v9.7: moral individual mistura com a do clube no mesmo fator */
+    var moralClube = clube ? clamp(clube.moral == null ? 50 : clube.moral, 0, 100) : 50;
+    var moral = moralJogador(jogador, clube) * 0.55 + moralClube * 0.45;
+    var role = clube && clube.tatica ? roleDoJogador(clube.tatica, jogador) : 'padrao';
+    if (role !== 'padrao') {
+      var boasRole = ROLE_CARAC[role] || [];
+      var caracsRole = (jogador.carac || []).map(caracAbrev);
+      bonus *= boasRole.some(function (c) { return caracsRole.indexOf(c) >= 0; })
+        ? 1.025 : 0.985;
+    }
     return f * encaixe(jogador, slot) * bonus * fatorEnergiaForca(energia) * (0.96 + 0.08 * moral / 100);
   }
   /* v7.3 QA3-6: suspensao/amarelos POR COMPETICAO. j.suspensoes=
@@ -4783,7 +4801,8 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
       : clube ? bonusCargo(clube, 'preparador') : 0;
     var bonusMed = bonusMedPronto != null ? bonusMedPronto
       : clube ? bonusCargo(clube, 'medico') : 0;
-    var taxa = 6.5 * (1 + bonusPrep) * (1 + bonusMed * 0.15); /* v6.9 QA2 A1: spec 65->78 (3d credito) /85 (gap4 c/ staff) /100 semana; gap-1 e descansou mantidos */
+    var taxa = 6.5 * (1 + bonusPrep) * (1 + bonusMed * 0.15) *
+      TREINOS[treinoFocoDe(clube)].rec; /* v9.7 foco de treino */ /* v6.9 QA2 A1: spec 65->78 (3d credito) /85 (gap4 c/ staff) /100 semana; gap-1 e descansou mantidos */
     if (jogador) { // veterano recupera mais devagar, jovem mais rápido
       var idade = num(jogador.idade) || 25;
       taxa *= idade <= 23 ? 1.1 : idade >= 33 ? 0.8 : idade >= 30 ? 0.9 : 1;
@@ -4820,6 +4839,388 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     return Math.max(2500, Math.round((2500 + num(valor) * 0.014) / 250) * 250);
   }
 
+
+  /* ================= v9.7 VESTIÁRIO/MORAL =================
+     Moral individual 0-100 (null = segue a moral do clube, save
+     antigo intacto). Efeito moderado: mistura 55% individual +
+     45% clube no mesmo fator 0,96..1,04 de sempre — calibracao
+     preservada quando o elenco esta no padrao. IA sente igual,
+     sem custo pesado (so os dois clubes do jogo + deriva diaria
+     barata). Promessas/conversas so no clube do usuario. */
+  var MOTIVOS_MORAL = {
+    minutos: 'quer mais minutos em campo',
+    titularidade: 'perdeu a titularidade',
+    resultado: 'clima pelos resultados recentes',
+    salario: 'salário abaixo do que o futebol dele pede',
+    salario_bom: 'salário valorizado pelo clube',
+    proposta_recusada: 'queria sair e a proposta foi recusada',
+    lesao: 'frustrado com a lesão longa',
+    retorno_lesao: 'feliz por voltar da lesão',
+    promessa_cumprida: 'promessa do técnico cumprida',
+    promessa_quebrada: 'promessa do técnico não foi cumprida',
+    conversa: 'conversa com o técnico',
+    gol: 'em alta depois de marcar',
+    capitao: 'liderança no vestiário',
+    treino: 'carga de treino pesada',
+    descanso: 'semana de descanso fez bem'
+  };
+  function faixaMoral(m) {
+    m = clamp(num(m, 55), 0, 100);
+    return m < 30 ? 'péssima' : m < 45 ? 'baixa' : m < 60 ? 'ok'
+      : m < 75 ? 'alta' : 'ótima';
+  }
+  function moralJogador(j, clube) {
+    if (j && j.moral != null && isFinite(+j.moral)) return clamp(+j.moral, 0, 100);
+    return clamp(clube && clube.moral != null ? clube.moral : 55, 0, 100);
+  }
+  function ajustarMoral(j, clube, delta, motivo) {
+    if (!j || !isFinite(delta) || delta === 0) return moralJogador(j, clube);
+    var antes = moralJogador(j, clube);
+    j.moral = Math.round(clamp(antes + delta, 2, 98) * 10) / 10;
+    if (motivo && Math.abs(delta) >= 2) j.moralMotivo = motivo;
+    return j.moral;
+  }
+  function personalidadeJogador(j) {
+    var caracs = ((j && j.carac) || []).map(caracAbrev);
+    if (num(j && j.idade) >= 27 && (caracs.indexOf('mar') >= 0 || caracs.indexOf('arm') >= 0))
+      return 'lider';
+    var h = hashSeed(String((j && j.id) || '') + ':pers-v97') % 10;
+    return h < 3 ? 'ambicioso' : h < 6 ? 'calmo' : h < 8 ? 'timido' : 'lider';
+  }
+  function liderancaJogador(j, clube) {
+    if (!j) return 0;
+    var caracs = (j.carac || []).map(caracAbrev);
+    var pts = num(j.forca) * 0.5 + Math.max(0, num(j.idade) - 22) * 1.6;
+    if (caracs.indexOf('mar') >= 0) pts += 9;
+    if (caracs.indexOf('arm') >= 0) pts += 7;
+    if (personalidadeJogador(j) === 'lider') pts += 8;
+    if (clube && clube.tatica && clube.tatica.capitaoId === j.id) pts += 14;
+    pts += (moralJogador(j, clube) - 55) * 0.12;
+    return Math.round(pts * 10) / 10;
+  }
+  /* Roles simples por funcao (v9.7): padrao + 2 opcoes legiveis.
+     Efeito: encaixe de caracteristica na forca efetiva (+2,5%/-1,5%)
+     e deslocamento de setor nos ratings (lateral ofensivo ajuda o
+     meio e expoe a defesa etc.) — inclina, nao decide. */
+  var ROLES_POR_FUNCAO = {
+    GOL: [['padrao', 'Padrão'], ['sai_jogando', 'Sai jogando'], ['fica_no_gol', 'Fica no gol']],
+    LAT: [['padrao', 'Equilibrado'], ['ofensivo', 'Ofensivo'], ['defensivo', 'Defensivo']],
+    ZAG: [['padrao', 'Equilibrado'], ['saida_bola', 'Saída de bola'], ['firme', 'Zagueiro firme']],
+    VOL: [['padrao', 'Equilibrado'], ['protege', 'Protege a defesa'], ['apoia', 'Apoia o ataque']],
+    MEI: [['padrao', 'Equilibrado'], ['criador', 'Criador'], ['infiltra', 'Infiltra na área']],
+    ATA: [['padrao', 'Equilibrado'], ['finalizador', 'Finalizador'], ['pivo', 'Pivô']]
+  };
+  var FUNCAO_DA_POS = { G: 'GOL', LD: 'LAT', LE: 'LAT', ZE: 'ZAG', ZD: 'ZAG',
+    VOL: 'VOL', ME: 'MEI', MD: 'MEI', AE: 'ATA', AD: 'ATA', CA: 'ATA' };
+  var ROLE_CARAC = {
+    sai_jogando: ['pas', 'vis'], fica_no_gol: ['ref', 'col'],
+    ofensivo: ['apo', 'cru', 'vel'], defensivo: ['mar', 'des'],
+    saida_bola: ['pas', 'arm'], firme: ['mar', 'for', 'cab'],
+    protege: ['mar', 'des'], apoia: ['pas', 'arm', 'apo'],
+    criador: ['arm', 'vis', 'pas'], infiltra: ['dri', 'vel', 'fin'],
+    finalizador: ['fin', 'col'], pivo: ['for', 'cab']
+  };
+  function rolesDaPosicao(pos) { return ROLES_POR_FUNCAO[FUNCAO_DA_POS[pos] || 'MEI']; }
+  function roleValido(pos, role) {
+    return rolesDaPosicao(pos).some(function (r) { return r[0] === role; });
+  }
+  function roleDoJogador(tatica, j) {
+    var r = tatica && tatica.roles && j ? tatica.roles[j.id] : null;
+    return r && roleValido(j.pos, r) ? r : 'padrao';
+  }
+  function roleSugeridoIA(j, funcao) {
+    var caracs = ((j && j.carac) || []).map(caracAbrev);
+    var opcoes = ROLES_POR_FUNCAO[funcao] || [];
+    for (var i = 1; i < opcoes.length; i++) {
+      var boas = ROLE_CARAC[opcoes[i][0]] || [];
+      if (boas.some(function (c) { return caracs.indexOf(c) >= 0; }))
+        return opcoes[i][0];
+    }
+    return 'padrao';
+  }
+  function definirRole(estado, jogadorId, role) {
+    var clube = estado && estado.clubes ? estado.clubes[estado.tecnico.clubeId] : null;
+    if (!clube) return { ok: false, erro: 'Sem clube' };
+    var j = (clube.elenco || []).find(function (x) { return x.id === jogadorId; });
+    if (!j) return { ok: false, erro: 'Jogador não é do seu elenco' };
+    if (!roleValido(j.pos, role)) return { ok: false, erro: 'Função inválida para a posição' };
+    clube.tatica = normalizarTatica(clube.tatica);
+    if (role === 'padrao') delete clube.tatica.roles[jogadorId];
+    else clube.tatica.roles[jogadorId] = role;
+    return { ok: true, role: role };
+  }
+  /* Treino como decisao semanal (v9.7): foco do clube afeta
+     recuperacao, evolucao, lesao e (tatico) organizacao no lambda.
+     Equilibrado = calibracao de sempre. IA ganha foco deterministico
+     no taticaIA; clube do usuario nasce equilibrado. */
+  var TREINOS = {
+    equilibrado: { nome: 'Equilibrado', rec: 1, lesao: 1, evo: 0,
+      texto: 'Semana normal: recuperação, evolução e risco nos padrões.' },
+    fisico: { nome: 'Físico', rec: 1.14, lesao: 0.92, evo: 0.004,
+      texto: 'Recupera ~14% mais rápido e lesiona menos; carga pesa na moral se o preparador for fraco.' },
+    tatico: { nome: 'Tático', rec: 0.95, lesao: 1, evo: 0,
+      texto: 'Time mais organizado: cria um pouco mais e sofre um pouco menos; recuperação 5% mais lenta.' },
+    tecnico: { nome: 'Técnico', rec: 0.95, lesao: 1.02, evo: 0.01,
+      texto: 'Jovens evoluem bem mais rápido e a moral sobe; recuperação 5% mais lenta.' },
+    descanso: { nome: 'Descanso', rec: 1.28, lesao: 0.85, evo: 0.001,
+      texto: 'Recupera ~28% mais rápido, lesiona menos e a moral sobe; evolução quase para.' }
+  };
+  function treinoFocoDe(clube) {
+    return clube && TREINOS[clube.treinoFoco] ? clube.treinoFoco : 'equilibrado';
+  }
+  function definirTreino(estado, foco) {
+    var clube = estado && estado.clubes ? estado.clubes[estado.tecnico.clubeId] : null;
+    if (!clube) return { ok: false, erro: 'Sem clube' };
+    if (!TREINOS[foco]) return { ok: false, erro: 'Foco de treino inválido' };
+    clube.treinoFoco = foco;
+    clube.treinoDesdeISO = estado.dataISO;
+    return { ok: true, foco: foco };
+  }
+  function climaVestiario(estado, clubeId) {
+    var clube = estado && estado.clubes
+      ? estado.clubes[clubeId || estado.tecnico.clubeId] : null;
+    if (!clube) return null;
+    var elenco = clube.elenco || [];
+    var soma = 0;
+    elenco.forEach(function (j) { soma += moralJogador(j, clube); });
+    var clima = elenco.length ? Math.round(soma / elenco.length) : 55;
+    var lideres = elenco.slice()
+      .sort(function (a, b) { return liderancaJogador(b, clube) - liderancaJogador(a, clube); })
+      .slice(0, 3).map(function (j) {
+        return { jogador: j, moral: Math.round(moralJogador(j, clube)),
+          lideranca: liderancaJogador(j, clube),
+          capitao: !!(clube.tatica && clube.tatica.capitaoId === j.id) };
+      });
+    var insatisfeitos = elenco
+      .filter(function (j) { return moralJogador(j, clube) < 45; })
+      .sort(function (a, b) { return moralJogador(a, clube) - moralJogador(b, clube); })
+      .map(function (j) {
+        return { jogador: j, moral: Math.round(moralJogador(j, clube)),
+          faixa: faixaMoral(moralJogador(j, clube)),
+          motivo: MOTIVOS_MORAL[j.moralMotivo] || 'insatisfeito com o momento' };
+      });
+    var promessas = elenco.filter(function (j) {
+      return j.promessa && j.promessa.clubeId === clube.id;
+    }).map(function (j) { return { jogador: j, promessa: j.promessa }; });
+    return { clube: clube, clima: clima, faixa: faixaMoral(clima),
+      moralClube: Math.round(clamp(clube.moral == null ? 55 : clube.moral, 0, 100)),
+      lideres: lideres, insatisfeitos: insatisfeitos, promessas: promessas,
+      treino: treinoFocoDe(clube) };
+  }
+  function conversarJogadorVestiario(estado, jogadorId, tipo) {
+    var clube = estado && estado.clubes ? estado.clubes[estado.tecnico.clubeId] : null;
+    if (!clube) return { ok: false, erro: 'Sem clube' };
+    var j = (clube.elenco || []).find(function (x) { return x.id === jogadorId; });
+    if (!j) return { ok: false, erro: 'Jogador não é do seu elenco' };
+    var hoje = estado.dataISO;
+    if (j.ultimaConversaISO && diffDias(j.ultimaConversaISO, hoje) < 10)
+      return { ok: false, erro: 'Você já conversou com ' + j.nome +
+        ' há pouco — espere alguns dias (sem grind de conversa).' };
+    var pers = personalidadeJogador(j);
+    var moralAntes = moralJogador(j, clube);
+    var msg = '', delta = 0;
+    if (tipo === 'elogiar') {
+      var rendeu = num(j.notaMedia) >= 6.5 || num(j.golsTemporada) >= 3 ||
+        ((clube.tatica && clube.tatica.titulares) || []).indexOf(j.id) >= 0;
+      delta = rendeu ? (pers === 'timido' ? 6 : 4) : 1;
+      msg = rendeu ? j.nome + ' gostou do reconhecimento.'
+        : j.nome + ' ouviu, mas sabe que precisa render mais para o elogio valer.';
+    } else if (tipo === 'cobrar') {
+      var rendeMal = (num(j.jogosTemporada) >= 3 && num(j.notaMedia) > 0 &&
+        num(j.notaMedia) < 6.2) || moralAntes < 40;
+      if (rendeMal) {
+        if (pers === 'ambicioso' || pers === 'lider') {
+          delta = 3; j.evolucaoProgresso = num(j.evolucaoProgresso) + 0.12;
+          msg = j.nome + ' aceitou a cobrança e prometeu responder em campo.';
+        } else { delta = -4; msg = j.nome + ' não gostou da cobrança e ficou cabisbaixo.'; }
+      } else {
+        delta = -6;
+        msg = j.nome + ' achou a cobrança injusta pelo que vem rendendo.';
+      }
+    } else if (tipo === 'promessa_minutos' || tipo === 'promessa_titular') {
+      if (j.promessa && j.promessa.clubeId === clube.id)
+        return { ok: false, erro: 'Já há uma promessa ativa para ' + j.nome + '.' };
+      j.promessa = tipo === 'promessa_minutos'
+        ? { tipo: 'minutos', clubeId: clube.id, ateISO: addDias(hoje, 30),
+            alvo: 180, feito: 0 }
+        : { tipo: 'titular', clubeId: clube.id, ateISO: addDias(hoje, 21),
+            alvo: 2, feito: 0, jogos: 0 };
+      delta = pers === 'ambicioso' ? 5 : 3;
+      msg = tipo === 'promessa_minutos'
+        ? 'Promessa feita: ' + j.nome + ' joga pelo menos 180 minutos nos próximos 30 dias.'
+        : 'Promessa feita: ' + j.nome + ' é titular em 2 dos próximos 3 jogos do clube.';
+    } else return { ok: false, erro: 'Conversa inválida' };
+    j.ultimaConversaISO = hoje;
+    ajustarMoral(j, clube, delta, 'conversa');
+    return { ok: true, mensagem: msg, moral: Math.round(moralJogador(j, clube)),
+      delta: delta };
+  }
+  /* Pos-jogo: moral individual dos dois clubes (IA leve). Minutos,
+     resultado, gol/assistencia, nota, cartao, banco de quem espera
+     jogar, capitao puxando o grupo e promessas do usuario. */
+  function aplicarMoralPosJogo(estado, lado, detalhe, deltaMoralClube, dataISO) {
+    var clube = lado.clube;
+    var ehUsuario = clube.id === estado.tecnico.clubeId;
+    var media = forcaMediaClube(clube);
+    var titulares = {};
+    (lado.tatica.titulares || []).forEach(function (id) { titulares[id] = 1; });
+    var cap = (clube.elenco || []).find(function (j) {
+      return clube.tatica && j.id === clube.tatica.capitaoId;
+    });
+    var efeitoCap = cap && (lado.minutos || {})[cap.id] > 0
+      ? (moralJogador(cap, clube) - 55) * 0.02 : 0;
+    var golsPor = {}, assistPor = {};
+    (detalhe.gols || []).forEach(function (g) {
+      if (g.jogadorId) golsPor[g.jogadorId] = (golsPor[g.jogadorId] || 0) + 1;
+      if (g.jogador2Id) assistPor[g.jogador2Id] = (assistPor[g.jogador2Id] || 0) + 1;
+    });
+    (clube.elenco || []).forEach(function (j) {
+      var minutos = lado.minutos && lado.minutos[j.id] != null ? lado.minutos[j.id] : 0;
+      var delta = 0, motivo = null;
+      if (minutos > 0) {
+        j.jogosSemEntrar = 0;
+        delta += deltaMoralClube * 0.45 + efeitoCap;
+        if (minutos >= 60) delta += 1.6;
+        else if (minutos >= 15) delta += 0.6;
+        if (golsPor[j.id]) { delta += 3 * golsPor[j.id]; motivo = 'gol'; }
+        if (assistPor[j.id]) delta += 1.5 * assistPor[j.id];
+        var nota = detalhe.notas ? num(detalhe.notas[j.id]) : 0;
+        if (nota >= 7.5) delta += 2;
+        else if (nota > 0 && nota <= 5.5) delta -= 2;
+        (lado.cartoes || []).forEach(function (c) {
+          if (c.jogadorId === j.id && c.tipo === 'vermelho') delta -= 3;
+        });
+        if (titulares[j.id] && cap && j.id === cap.id) { delta += 1; motivo = motivo || 'capitao'; }
+      } else if (disponivel(j, clube)) {
+        j.jogosSemEntrar = num(j.jogosSemEntrar) + 1;
+        var esperaJogar = num(j.forca) >= media - 2 && num(j.idade) > 21;
+        var jovem = num(j.idade) <= 21;
+        if (titulares[j.id]) { /* titular que nao entrou (lesao no aquecimento etc.) */ }
+        else if (esperaJogar) {
+          delta -= 2.2 + Math.min(2, j.jogosSemEntrar * 0.4);
+          motivo = j.jogosSemEntrar >= 3 ? 'titularidade' : 'minutos';
+        } else if (!jovem && j.jogosSemEntrar >= 4) {
+          delta -= 1.2; motivo = 'minutos';
+        }
+        delta += deltaMoralClube * 0.15;
+      }
+      if (delta) ajustarMoral(j, clube, delta, motivo || 'resultado');
+      /* Promessa do usuario: progresso e desfecho */
+      if (ehUsuario && j.promessa && j.promessa.clubeId === clube.id) {
+        var pr = j.promessa;
+        if (pr.tipo === 'minutos') pr.feito = num(pr.feito) + minutos;
+        else { pr.jogos = num(pr.jogos) + 1; if (titulares[j.id] && minutos > 0) pr.feito = num(pr.feito) + 1; }
+        var cumpriu = num(pr.feito) >= num(pr.alvo);
+        var venceu = dataISO >= pr.ateISO ||
+          (pr.tipo === 'titular' && num(pr.jogos) >= 3);
+        if (cumpriu || venceu) {
+          j.promessa = null;
+          if (cumpriu) {
+            ajustarMoral(j, clube, 8, 'promessa_cumprida');
+            adicionarNoticia(estado, { tipo: 'vestiario', dataISO: dataISO,
+              titulo: 'Promessa cumprida com ' + j.nome,
+              texto: j.nome + ' viu a promessa ser cumprida e a moral dele subiu no vestiário.',
+              chave: 'promessa-ok|' + j.id + '|' + dataISO,
+              acao: { tela: 'vestiario', clubeId: clube.id, jogadorId: j.id } });
+          } else {
+            ajustarMoral(j, clube, -12, 'promessa_quebrada');
+            adicionarNoticia(estado, { tipo: 'vestiario', dataISO: dataISO,
+              titulo: 'Promessa quebrada com ' + j.nome,
+              texto: 'A promessa feita a ' + j.nome + ' não foi cumprida no prazo. ' +
+                'A moral dele caiu — converse no Vestiário ou dê minutos a ele.',
+              chave: 'promessa-quebrada|' + j.id + '|' + dataISO,
+              acao: { tela: 'vestiario', clubeId: clube.id, jogadorId: j.id } });
+          }
+        }
+      } else if (j.promessa && j.promessa.clubeId !== clube.id) {
+        j.promessa = null; /* promessa era de outro clube */
+      }
+    });
+    (lado.lesoes || []).forEach(function (les) {
+      var j = (clube.elenco || []).find(function (x) { return x.id === les.jogadorId; });
+      if (j && num(les.dias) >= 21) ajustarMoral(j, clube, -8, 'lesao');
+    });
+  }
+  /* Deriva diaria barata: moral caminha p/ um alvo (salario justo x
+     moral do clube), treino mexe em evolucao/moral, promessa vencida
+     sem jogo cobra, insatisfacao grave do usuario vira noticia. */
+  function processarVestiarioDias(estado, clube, dias, ateISO, bonusPrep) {
+    if (!clube || dias <= 0) return;
+    var ehUsuario = clube.id === estado.tecnico.clubeId;
+    var foco = TREINOS[treinoFocoDe(clube)];
+    var moralClube = clamp(clube.moral == null ? 55 : clube.moral, 0, 100);
+    var passo = Math.min(1, dias * 0.02);
+    (clube.elenco || []).forEach(function (j) {
+      var chaveAlvo = num(j.salario) + '|' + num(j.forca);
+      if (j._moralAlvoChave !== chaveAlvo) {
+        var justo = Math.max(2500, salarioPorForca(num(j.forca)));
+        var razao = num(j.salario) / justo;
+        j._moralAlvo = clamp(55 + (razao - 1) * 28, 28, 82);
+        j._moralAlvoChave = chaveAlvo;
+      }
+      var alvo = j._moralAlvo * 0.6 + moralClube * 0.4;
+      var atual = moralJogador(j, clube);
+      var novo = atual + (alvo - atual) * passo;
+      if (Math.abs(novo - atual) >= 0.05) {
+        j.moral = Math.round(clamp(novo, 2, 98) * 10) / 10;
+        if (ehUsuario && alvo < 42 && atual >= 45) j.moralMotivo = 'salario';
+        else if (ehUsuario && alvo > 68 && atual <= 60) j.moralMotivo = 'salario_bom';
+      }
+      /* Treino: evolucao de jovem com margem de potencial */
+      if (num(j.idade) <= 23 && j.lesionadoDias <= 0) {
+        var pot = potencialEstimado(j);
+        var margem = pot == null ? 0 : pot - num(j.forca);
+        if (margem > 0) {
+          var taxa = foco.evo * (dias / 7) * clamp(margem / 6, 0.3, 1.4) *
+            (0.7 + bonusPrep);
+          j.evolucaoProgresso = num(j.evolucaoProgresso) + taxa;
+          if (j.evolucaoProgresso >= 1 && num(j.forca) < pot) {
+            j.evolucaoProgresso -= 1;
+            j.forca = clamp(num(j.forca) + 1, 3, 68);
+            j._moralAlvoChave = null;
+            ajustarMoral(j, clube, 3, 'conversa');
+            if (ehUsuario) adicionarNoticia(estado, { tipo: 'vestiario',
+              dataISO: ateISO,
+              titulo: j.nome + ' evoluiu no treino',
+              texto: j.nome + ' subiu para força ' + Math.round(j.forca) +
+                ' com o foco ' + foco.nome.toLowerCase() + ' da semana.',
+              chave: 'evolucao-treino|' + j.id + '|' + ateISO,
+              acao: { tela: 'ficha-jogador', clubeId: clube.id, jogadorId: j.id } });
+          }
+        }
+      }
+      if (ehUsuario) {
+        if (treinoFocoDe(clube) === 'descanso')
+          ajustarMoral(j, clube, dias * 0.12, 'descanso');
+        else if (treinoFocoDe(clube) === 'tecnico')
+          ajustarMoral(j, clube, dias * 0.06, 'conversa');
+        else if (treinoFocoDe(clube) === 'fisico' && bonusPrep < 0.08)
+          ajustarMoral(j, clube, -dias * 0.1, 'treino');
+        if (j.promessa && j.promessa.clubeId === clube.id &&
+            ateISO > j.promessa.ateISO && num(j.promessa.feito) < num(j.promessa.alvo)) {
+          j.promessa = null;
+          ajustarMoral(j, clube, -12, 'promessa_quebrada');
+          adicionarNoticia(estado, { tipo: 'vestiario', dataISO: ateISO,
+            titulo: 'Promessa quebrada com ' + j.nome,
+            texto: 'O prazo da promessa feita a ' + j.nome + ' venceu sem ser cumprida. ' +
+              'A moral dele caiu — converse no Vestiário ou dê minutos a ele.',
+            chave: 'promessa-quebrada|' + j.id + '|' + ateISO,
+            acao: { tela: 'vestiario', clubeId: clube.id, jogadorId: j.id } });
+        }
+        if (moralJogador(j, clube) < 25) {
+          adicionarNoticia(estado, { tipo: 'vestiario', dataISO: ateISO,
+            titulo: j.nome + ' está muito insatisfeito',
+            texto: j.nome + ' está com a moral péssima (' +
+              Math.round(moralJogador(j, clube)) + '): ' +
+              (MOTIVOS_MORAL[j.moralMotivo] || 'insatisfeito com o momento') +
+              '. Veja no Vestiário.',
+            chave: 'insatisfeito|' + j.id + '|' + String(ateISO).slice(0, 7),
+            acao: { tela: 'vestiario', clubeId: clube.id, jogadorId: j.id } });
+        }
+      }
+    });
+  }
+
   /* ---------------------------------------------------------- Tática */
   function normalizarEstilo(v) {
     var k = normKey(v);
@@ -4848,7 +5249,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
       formacao: '4-4-2', estilo: 'equilibrado', marcacao: 'leve', concentrar: 'meio',
       falso9: false, falso9Id: null, capitaoId: null, batedorFaltasId: null,
       batedorPenaltisId: null, batedorEscanteiosId: null, titulares: [], reservas: [],
-      livre: false, posicoesLivres: null
+      livre: false, posicoesLivres: null, roles: {}
     };
   }
   function normalizarTatica(t, base) {
@@ -4899,6 +5300,16 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     }
     out.posicoesLivres = coords;
     out.livre = !!out.livre && !!coords;
+    /* v9.7 roles por jogador (so nao-padrao; save antigo = {}) */
+    var rolesLimpos = {};
+    if (out.roles && typeof out.roles === 'object' && !Array.isArray(out.roles)) {
+      Object.keys(out.roles).forEach(function (id) {
+        var r = out.roles[id];
+        if (typeof r === 'string' && r !== 'padrao' &&
+            Object.keys(ROLE_CARAC).indexOf(r) >= 0) rolesLimpos[id] = r;
+      });
+    }
+    out.roles = rolesLimpos;
     /* v6.4 (QA3 N2): aliases sem Id sincronizados com os *Id. */
     out.capitao = out.capitaoId;
     out.batedorFalta = out.batedorFaltasId;
@@ -5185,7 +5596,21 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
       if (e.energiaEmCampo != null) j = Object.assign({}, j, { energia: e.energiaEmCampo });
       var f = forcaEfetiva(j, e.slot, clube);
       var setor = e.slot.funcao === 'LAT' || e.slot.funcao === 'ZAG' ? 'DEF' : e.slot.funcao;
-      soma[setor] += f; peso[setor] += 1;
+      /* v9.7 role desloca contribuicao de setor (inclina, nao decide) */
+      var roleE = e.role || (clube && clube.tatica ? roleDoJogador(clube.tatica, j) : 'padrao');
+      var fSetor = f;
+      if (roleE === 'ofensivo') { fSetor = f * 0.94; soma.MEI += f * 0.35; peso.MEI += 0.35; }
+      else if (roleE === 'defensivo' || roleE === 'firme') fSetor = f * 1.03;
+      else if (roleE === 'saida_bola') { fSetor = f * 0.98; soma.MEI += f * 0.22; peso.MEI += 0.22; }
+      else if (roleE === 'protege') { fSetor = f * 0.97; soma.DEF += f * 0.3; peso.DEF += 0.3; }
+      else if (roleE === 'apoia') { fSetor = f * 0.97; soma.ATA += f * 0.22; peso.ATA += 0.22; }
+      else if (roleE === 'criador') fSetor = f * 1.03;
+      else if (roleE === 'infiltra') { fSetor = f * 0.96; soma.ATA += f * 0.32; peso.ATA += 0.32; }
+      else if (roleE === 'finalizador') fSetor = f * 1.03;
+      else if (roleE === 'pivo') { fSetor = f * 0.97; soma.MEI += f * 0.28; peso.MEI += 0.28; }
+      else if (roleE === 'sai_jogando') { soma.MEI += f * 0.12; peso.MEI += 0.12; }
+      else if (roleE === 'fica_no_gol') fSetor = f * 1.02;
+      soma[setor] += fSetor; peso[setor] += 1;
       if (e.slot.funcao === 'LAT') { soma.LAT += f; peso.LAT += 1; }
       soma.GERAL += f; peso.GERAL += 1;
       void energiaOriginal;
@@ -5203,7 +5628,10 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
   function entradasDoClube(clube, tatica) {
     var mapa = mapaElenco(clube);
     var slots = slotsTatica(tatica);
-    return tatica.titulares.map(function (id, i) { return { jogador: mapa[id], slot: slots[i] }; })
+    return tatica.titulares.map(function (id, i) {
+      return { jogador: mapa[id], slot: slots[i],
+        role: mapa[id] ? roleDoJogador(tatica, mapa[id]) : 'padrao' };
+    })
       .filter(function (e) { return e.jogador; });
   }
   function forcaMediaClube(clube) {
@@ -5298,6 +5726,9 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
       });
       // Auxiliar técnico (v4.3): ofensivo/defensivo/bolas paradas.
       expo += expoAuxiliar(clube, advClube);
+      /* v9.7 treino tatico: organizacao inclina os dois lados */
+      if (treinoFocoDe(clube) === 'tatico') expo += 0.025;
+      if (treinoFocoDe(advClube) === 'tatico') expo -= 0.015;
       /* v9.5 mundo vivo: treinador IA bom inclina o jogo (qualidade
          35-95 => -0,036..+0,036), sem decidir sozinho. Clube do
          usuario nao entra: a qualidade ali e a do jogador. */
@@ -5451,6 +5882,22 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
         t.estilo = clube.tatica.estilo; t.marcacao = clube.tatica.marcacao;
       }
     } catch (e) { diagNucleo('tatica-ia', e, { clubeId: clube && clube.id }); }
+    /* v9.7 IA: foco de treino e roles deterministicos por identidade */
+    if (!clube.treinoFoco) {
+      var hTreino = hashSeed(String(clube.id || '') + ':treino-v97') % 10;
+      clube.treinoFoco = hTreino < 5 ? 'equilibrado' : hTreino === 5 ? 'fisico'
+        : hTreino === 6 ? 'tatico' : hTreino === 7 ? 'tecnico'
+        : hTreino === 8 ? 'descanso' : 'equilibrado';
+    }
+    var mapaRolesIA = mapaElenco(clube);
+    var slotsRolesIA = slotsTatica(t);
+    t.roles = {};
+    (t.titulares || []).forEach(function (id, i) {
+      var jr = mapaRolesIA[id];
+      if (!jr || !slotsRolesIA[i]) return;
+      var rr = roleSugeridoIA(jr, slotsRolesIA[i].funcao);
+      if (rr !== 'padrao') t.roles[id] = rr;
+    });
     clube.tatica = t;
     return t;
   }
@@ -5548,6 +5995,15 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     j.ultimaRenovacaoContratoISO = (typeof j.ultimaRenovacaoContratoISO === 'string' &&
       /^\d{4}-\d{2}-\d{2}$/.test(j.ultimaRenovacaoContratoISO))
       ? j.ultimaRenovacaoContratoISO : null;
+    /* v9.7 vestiario: moral null = segue o clube (save antigo) */
+    j.moral = j.moral != null && isFinite(+j.moral) ? clamp(+j.moral, 0, 100) : null;
+    j.moralMotivo = MOTIVOS_MORAL[j.moralMotivo] ? j.moralMotivo : null;
+    j.promessa = j.promessa && typeof j.promessa === 'object' &&
+      (j.promessa.tipo === 'minutos' || j.promessa.tipo === 'titular') &&
+      typeof j.promessa.ateISO === 'string' ? j.promessa : null;
+    j.ultimaConversaISO = (typeof j.ultimaConversaISO === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(j.ultimaConversaISO)) ? j.ultimaConversaISO : null;
+    j.jogosSemEntrar = Math.max(0, Math.round(num(j.jogosSemEntrar)));
     return j;
   }
   /* v6.4 (QA1 N4): caixa que a carreira REALMENTE abre — base +
@@ -5780,6 +6236,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     if (meu) {
       meu.tecnico = estado.tecnico.nome;
       meu.confiancaDir = 100; meu.confiancaTor = 80;
+      meu.treinoFoco = 'equilibrado'; /* v9.7 */
     }
     // v4.3: comissão técnica + mercado de funcionários + notícias.
     garantirFuncionarios(estado);
@@ -6550,7 +7007,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
        do ramo de transferencia (so-agente nao perde a noticia). */
     var telaAcao = n.acao ? String(n.acao.tela || '') : '';
     if (telaAcao.indexOf('agencia') === 0 || telaAcao === 'propostas') return 'minha';
-    if (['proposta_recebida', 'leilao_sem_venda', 'leilao_fechado',
+    if (['proposta_recebida', 'leilao_sem_venda', 'leilao_fechado', 'vestiario',
          'tecnico', 'confianca_risco', 'diretor_alerta', 'mundo_v50']
         .indexOf(tipo) >= 0) return 'minha';
     if (tipo === 'acesso_queda') {
@@ -9524,6 +9981,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
       clube.confiancaTor = clamp(clube.confiancaTor + delta * 1.25 + (lado.gols >= 3 ? 1.5 : 0), 0, 100);
       clube.moral = clamp((clube.moral == null ? 50 : clube.moral) + deltaMoral, 5, 98);
       clube.sequenciaSemVencer = obtido === 1 ? 0 : (clube.sequenciaSemVencer || 0) + 1;
+      aplicarMoralPosJogo(estado, lado, detalhe, deltaMoral, jogo.dataISO); /* v9.7 */
     });
     // Renda: mandante fica com a bilheteria (copa divide 60/40).
     var fracaoCasa = comp.tipo === 'mundial' ? 0.5
@@ -9613,8 +10071,9 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
       var ev = semExpulsao[Math.floor(rng() * semExpulsao.length)];
       if (ev) cartoes.push({ jogadorId: ev.jogador.id, tipo: 'vermelho', minuto: 1 + Math.floor(rng() * 90) });
     }
-    var chanceLesao = lado.tatica.marcacao === 'muito_pesada' ? 0.22
-      : lado.tatica.marcacao === 'pesada' ? 0.17 : 0.135; /* v6.6 QA3 B4 */
+    var chanceLesao = (lado.tatica.marcacao === 'muito_pesada' ? 0.22
+      : lado.tatica.marcacao === 'pesada' ? 0.17 : 0.135) *
+      TREINOS[treinoFocoDe(lado.clube)].lesao; /* v6.6 QA3 B4 + v9.7 treino */
     if (rng() < chanceLesao) {
       var entradasLesao = lado.entradas.filter(function (e) {
         return !expulsosRapido[e.jogador.id] &&
@@ -9929,6 +10388,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
                 (tatLes.reservas || []).length < 7 &&
                 (tatLes.reservas || []).indexOf(j.id) < 0 && !j.suspenso)
               tatLes.reservas = (tatLes.reservas || []).concat([j.id]);
+            ajustarMoral(j, clube, 4, 'retorno_lesao'); /* v9.7 */
             adicionarNoticia(estado, {
               tipo: 'lesao_retorno', dataISO: ateDataISO,
               titulo: j.nome + ' está de volta',
@@ -9939,6 +10399,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
           }
         }
       });
+      processarVestiarioDias(estado, clube, dias, ateDataISO, bonusPrep); /* v9.7 */
       // Juniores desenvolvem com o tempo (coordenador acelera).
       (clube.juniores || []).forEach(function (j) {
         j.desenvolvimento = clamp(j.desenvolvimento +
@@ -10236,7 +10697,8 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
       var mapa = mapaElenco(lado.clube);
       var slots = slotsTatica(lado.tatica);
       return lado.titulares.map(function (id, i) {
-        return { jogador: mapa[id], slot: slots[i], energiaEmCampo: lado.energiaEmCampo[id] };
+        return { jogador: mapa[id], slot: slots[i], energiaEmCampo: lado.energiaEmCampo[id],
+          role: mapa[id] ? roleDoJogador(lado.tatica, mapa[id]) : 'padrao' }; /* v9.7 */
       }).filter(function (e) {
         // Expulso e lesionado ainda não substituído estão fora de ação:
         // não rendem nos ratings, não finalizam, não recebem cartão.
@@ -11146,7 +11608,8 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
         var mapa = mapaElenco(lado.clube);
         var slots = slotsTatica(lado.tatica);
         var entradasFinais = lado.titulares.map(function (id, i) {
-          return { jogador: mapa[id], slot: slots[i], energiaEmCampo: lado.energiaEmCampo[id] };
+          return { jogador: mapa[id], slot: slots[i], energiaEmCampo: lado.energiaEmCampo[id],
+          role: mapa[id] ? roleDoJogador(lado.tatica, mapa[id]) : 'padrao' }; /* v9.7 */
         }).filter(function (e) { return e.jogador; });
         return {
           clube: lado.clube, tatica: lado.tatica, entradas: entradasFinais,
@@ -13303,7 +13766,20 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     var p = (estado.propostasJogadores || []).find(function (x) {
       return x.id === propostaId && x.status === 'pendente';
     });
-    if (p) p.status = 'recusada';
+    if (p) {
+      p.status = 'recusada';
+      /* v9.7: quem queria sair sente a recusa (comprador maior pesa) */
+      var meuRec = estado.clubes[estado.tecnico.clubeId];
+      var alvoRec = meuRec && (meuRec.elenco || []).find(function (x) {
+        return x.id === p.jogadorId;
+      });
+      if (alvoRec && p.tipo !== 'emprestimo') {
+        var compradorRec = estado.clubes[p.deClubeId];
+        var maiorRec = compradorRec &&
+          forcaMediaClube(compradorRec) > forcaMediaClube(meuRec) + 3;
+        ajustarMoral(alvoRec, meuRec, maiorRec ? -7 : -3, 'proposta_recusada');
+      }
+    }
     return { ok: !!p };
   }
   /* v6.5 (pedido do Felipe): contraproposta numa proposta recebida.
@@ -16133,6 +16609,10 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
       clube.confiancaDir = clamp(clube.confiancaDir * 0.5 + 40, 30, 95);
       clube.confiancaTor = clamp(clube.confiancaTor * 0.5 + 35, 25, 92);
       clube.moral = 55; clube.sequenciaSemVencer = 0;
+      (clube.elenco || []).forEach(function (j) { /* v9.7 */
+        if (j.moral != null) j.moral = Math.round(clamp(55 + (j.moral - 55) * 0.4, 2, 98) * 10) / 10;
+        j.promessa = null; j.jogosSemEntrar = 0;
+      });
       clube.financas = financasVazias();
       /* v7.1 QA4-3: negociado sobrevive a virada (teto 1,3x a
          referencia nova), nao volta ao piso sem aviso. */
@@ -16370,7 +16850,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     'sem_espaco', 'reserva', 'pouco_usado', 'usuario'];
   var DATAS_EXTRA = { mercadoDesde: 1, mercadoAte: 1, mercadoPausaAte: 1,
     emprestimoAteData: 1, contratadoEm: 1, ultimaRenovacaoContratoISO: 1,
-    leilaoCooldownAte: 1, promovidoEm: 1 }; /* v7.8 QA4-1 */
+    leilaoCooldownAte: 1, promovidoEm: 1, ultimaConversaISO: 1 }; /* v7.8 QA4-1 + v9.7 */
   var CARAC_SAVE = ['Col', 'Ref', 'DPe', 'SGo', 'Des', 'Cru', 'Mar', 'Cab', 'Vel',
     'Res', 'For', 'Cob', 'Arm', 'Dri', 'Pas', 'Vis', 'Fin', 'Apo'];
   var EXTRAS_JOGADOR = ['golsTemporada', 'jogosTemporada', 'assistenciasTemporada',
@@ -16383,7 +16863,9 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     'suspensoes', 'amarelosPorComp', 'leilaoCooldownAte',
     'retornoEmprestimoAdiado', /* v7.6 QA4 append */
     'origemBase', 'promovidoEm', 'custoBase', 'jogosBase',
-    'potencial']; /* v9.5 append mundo vivo */
+    'potencial', /* v9.5 append mundo vivo */
+    'moral', 'moralMotivo', 'promessa', 'ultimaConversaISO',
+    'jogosSemEntrar']; /* v9.7 append vestiario */
   function idCurto(id, clubeId) {
     var prefixo = clubeId + '-';
     return String(id).indexOf(prefixo) === 0 ? '~' + String(id).slice(prefixo.length) : id;
@@ -16444,6 +16926,13 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
       retornoEmprestimoAdiado: j.emprestadoDe && j.retornoEmprestimoAdiado ? 1 : null, /* v7.6 QA4 */
       origemBase: j.origemBase ? 1 : null, promovidoEm: j.promovidoEm || null,
       potencial: j.potencial > 0 ? Math.round(j.potencial) : null,
+      /* v9.7: moral da IA so quando longe do padrao (save enxuto) */
+      moral: j.moral != null && (ehUsuario || Math.abs(j.moral - 55) >= 8)
+        ? Math.round(j.moral) : null,
+      moralMotivo: ehUsuario ? (j.moralMotivo || null) : null,
+      promessa: ehUsuario ? (j.promessa || null) : null,
+      ultimaConversaISO: ehUsuario ? (j.ultimaConversaISO || null) : null,
+      jogosSemEntrar: ehUsuario && j.jogosSemEntrar ? j.jogosSemEntrar : null,
       custoBase: j.custoBase || null, jogosBase: j.jogosBase || null /* v7.8 QA4-1 */
     };
     var extras = EXTRAS_JOGADOR.map(function (campo) {
@@ -16764,11 +17253,22 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
             return [refTatica(jid), c[0], c[1]];
           });
         }
+        /* v9.7 indice 14 = roles {idxJogador: role} so do usuario
+           (IA re-deriva no taticaIA); save antigo sem ele = padrao */
+        var rolesSave = null;
+        if (id === meuId && t.roles && Object.keys(t.roles).length) {
+          rolesSave = {};
+          Object.keys(t.roles).forEach(function (jid) {
+            if (idxJogador[jid] != null) rolesSave[idxJogador[jid]] = t.roles[jid];
+          });
+          if (!Object.keys(rolesSave).length) rolesSave = null;
+        }
         clube.tatica = [t.formacao, t.estilo, t.marcacao, t.concentrar, t.falso9 ? 1 : 0,
           (t.titulares || []).map(refTatica), (t.reservas || []).map(refTatica),
           refTatica(t.capitaoId), refTatica(t.batedorFaltasId),
           refTatica(t.batedorPenaltisId), refTatica(t.batedorEscanteiosId),
-          refTatica(t.falso9Id), t.livre && coordsSave ? 1 : 0, coordsSave];
+          refTatica(t.falso9Id), t.livre && coordsSave ? 1 : 0, coordsSave,
+          rolesSave];
       }
       // Estáticos idênticos à base (dados.js/dados-mundo.js) não vão no
       // save; desserializar reidrata. Técnico/caixa/etc. sempre vão.
@@ -16818,6 +17318,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
         else delete clube.hist; /* vazio nao vai no save */
       }
       delete clube._compAtual; /* v7.3 transitorio */
+      if (id !== meuId) { delete clube.treinoFoco; delete clube.treinoDesdeISO; } /* v9.7 IA re-deriva */
       delete clube.patrocinioMensal; // duplicado de patrocinio.mensal
       delete clube.emprestimoSaldo; // duplicado de emprestimo.saldo
       if (!clube.salariosEmprestadosFora) delete clube.salariosEmprestadosFora;
@@ -16974,7 +17475,16 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
           batedorEscanteiosId: idTatica(tt[10]),
           titulares: (tt[5] || []).map(idTatica),
           reservas: (tt[6] || []).map(idTatica),
-          livre: !!tt[12] && !!coordsLidas, posicoesLivres: coordsLidas
+          livre: !!tt[12] && !!coordsLidas, posicoesLivres: coordsLidas,
+          roles: (function () { /* v9.7 indice 14 */
+            var rr = {};
+            if (tt[14] && typeof tt[14] === 'object')
+              Object.keys(tt[14]).forEach(function (k) {
+                var jid = idTatica(Number(k));
+                if (jid) rr[jid] = tt[14][k];
+              });
+            return rr;
+          })()
         };
       }
       var baseClube2 = baseDoClube(id);
@@ -17226,6 +17736,10 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     if ([1, 2, 4].indexOf(num(estado.preferencias.velocidade, 1)) < 0)
       estado.preferencias.velocidade = 1; /* v7.0 QA5-6 save adulterado */
     estado.rngState = estado.rngState >>> 0 || hashSeed(estado.seed || 'tb3');
+    /* v9.7: clube do usuario sem foco = equilibrado (nada muda) */
+    if (estado.tecnico.clubeId && estado.clubes[estado.tecnico.clubeId] &&
+        !estado.clubes[estado.tecnico.clubeId].treinoFoco)
+      estado.clubes[estado.tecnico.clubeId].treinoFoco = 'equilibrado';
     Object.values(estado.clubes).forEach(function (clube) {
       if (!clube || typeof clube !== 'object') throw new Error('Save inválido: clube ilegível');
       /* v6.9 QA5-8: tipos monetarios saneados (caixa string nao vira
@@ -19828,6 +20342,14 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     alternarFavoritoFuncionario: alternarFavoritoFuncionario,
     adicionarNoticia: adicionarNoticia,
     leituraXG: leituraXG, acrescimosDoTempo: acrescimosDoTempo, /* v8.3 Fase A */
+    /* v9.7 vestiario/moral/treino/roles */
+    faixaMoral: faixaMoral, moralJogador: moralJogador,
+    personalidadeJogador: personalidadeJogador,
+    liderancaJogador: liderancaJogador, climaVestiario: climaVestiario,
+    conversarJogadorVestiario: conversarJogadorVestiario,
+    definirTreino: definirTreino, treinoFocoDe: treinoFocoDe, TREINOS: TREINOS,
+    definirRole: definirRole, roleDoJogador: roleDoJogador,
+    rolesDaPosicao: rolesDaPosicao, MOTIVOS_MORAL: MOTIVOS_MORAL,
     relatorioProximoAdversario: relatorioProximoAdversario,
     gerarRumoresMercado: gerarRumoresMercado,
     escopoNoticia: escopoNoticia,
@@ -20236,7 +20758,7 @@ function toast(msg) {
    Tela em Opcoes -> Diagnostico (Copiar/Limpar), sem envio automatico.
    Regra p/ catch novo: vazio so p/ cosmetico/audio/feature-detect;
    quem muda estado, persiste, sincroniza ou degrada regra registra. */
-var VERSAO_DIAG = '9.6'; /* acompanhar a versao do Sobre */
+var VERSAO_DIAG = '9.7'; /* acompanhar a versao do Sobre */
 var DIAG_KEY = 'tb3-diagnostico-v1', DIAG_MAX = 50, DIAG_MAX_CHARS = 30000;
 var _diag = { lista: null, timer: null };
 function diagLimparTexto(txt) {
@@ -21426,6 +21948,22 @@ function motivoListagem(j) {
     reserva: 'Reserva, precisa jogar', pouco_usado: 'Pouco usado',
     usuario: 'Anunciado pelo clube' }[bruto] || bruto;
 }
+/* v9.7 moral legivel */
+function moralUi(j, c) {
+  if (Nucleo.moralJogador) return Math.round(Nucleo.moralJogador(j, c || meuClube()));
+  return 55;
+}
+function faixaMoralUi(m) {
+  return Nucleo.faixaMoral ? Nucleo.faixaMoral(m) : 'ok';
+}
+function classeMoral(m) {
+  return m < 30 ? 'moral-pessima' : m < 45 ? 'moral-baixa'
+    : m < 60 ? 'moral-ok' : m < 75 ? 'moral-alta' : 'moral-otima';
+}
+function moralTexto(j, c) {
+  var m = moralUi(j, c);
+  return m + ' (' + faixaMoralUi(m) + ')';
+}
 function selosMercado(j) {
   var leilao = UI.estado && UI.estado.leilaoAtivo;
   return (leilao && j && leilao.jogadorId === j.id
@@ -21588,7 +22126,7 @@ function legendaLinhaHtml(comValor, elenco) {
   var temLeilao = !!(UI.estado && UI.estado.leilaoAtivo &&
     UI.estado.leilaoAtivo.jogadorId);
   var temEstrela = elenco && elenco.some(function (j) { return j.estrela || j.topMundial; });
-  return '<p class="small legenda-linha">Força · I idade · E energia · GC gols' +
+  return '<p class="small legenda-linha">Força · I idade · E energia · M moral · G gols na carreira' +
     (comValor ? (temMercado ? ' · <span class="legenda-direita">direita, de cima p/ baixo: </span>preço · taxa · valor · salário (os que houver)' : ' · <span class="legenda-direita">direita, de cima p/ baixo: </span>valor · salário') : '') + /* v7.9 UX4-1 ordem da pilha */
     (temMercado && !temLeilao ? ' · 💰 venda 🔁 empr.' : '') + /* v7.5 UX1 F3 */
     (temLeilao ? ' · 🔨 leilão' : '') +
@@ -21604,8 +22142,10 @@ function jogadorLinha(j, opcoes) {
   var energia = clamp(Math.round(num(j.energia, 100)), 0, 100); /* v6.6 clamp */
   /* I/E primeiro (nunca truncam), características abreviadas depois. */
   var ambosMercado = comValor && estaAVenda(j) && estaParaEmprestimo(j);
+  var moralLinha = moralUi(j);
   var det = 'I:' + num(j.idade) + ' <span class="energia-txt ' +
-    classeEnergia(energia) + '">E:' + energia + '</span> GC:' +
+    classeEnergia(energia) + '">E:' + energia + '</span> <span class="moral-txt ' +
+    classeMoral(moralLinha) + '">M:' + moralLinha + '</span> G:' +
     Math.round(num(j.golsCarreira)) +
     /* v7.7 UX1 H3: venda+emprestimo sem caracteristica (aria/ficha
        trazem) p/ I/E/GC + valor caberem @320 */
@@ -21693,6 +22233,7 @@ function ordenarElenco(elenco, ordem, dir) {
     valor: function (a, b) { return num(a.valor) - num(b.valor); },
     salario: function (a, b) { return num(a.salario) - num(b.salario); },
     energia: function (a, b) { return clamp(num(a.energia, 100), 0, 100) - clamp(num(b.energia, 100), 0, 100); },
+    moral: function (a, b) { return moralUi(a) - moralUi(b); },
     nome: function (a, b) { return String(a.nome).localeCompare(String(b.nome)); }
   }[ordem] || null;
   if (chave) {
@@ -22089,7 +22630,9 @@ function taticaDoClube(c) {
     capitaoId: papel('capitao', 2), batedorFaltaId: papel('batedorFalta', 8, true),
     batedorPenaltiId: papel('batedorPenalti', 10, true), batedorEscanteioId: papel('batedorEscanteio', 7, true),
     falso9: !!(t.falso9 || t.usarFalso9), falso9Id: papel('falso9Jogador', 9, true),
-    livre: false, posicoesLivres: null
+    livre: false, posicoesLivres: null,
+    roles: (t.roles && typeof t.roles === 'object' && !Array.isArray(t.roles))
+      ? Object.assign({}, t.roles) : {} /* v9.7 */
   };
   if (t.falso9Id && titulares.indexOf(t.falso9Id) >= 0 &&
       idsValidos[t.falso9Id] &&
@@ -22177,7 +22720,8 @@ function gravarTatica(clubeId, t) {
     batedorEscanteios: t.batedorEscanteioId, batedorEscanteiosId: t.batedorEscanteioId,
     falso9: t.falso9, usarFalso9: t.falso9, falso9Id: t.falso9Id, falso9Jogador: t.falso9Id,
     livre: !!t.livre,
-    posicoesLivres: t.posicoesLivres ? JSON.parse(JSON.stringify(t.posicoesLivres)) : null
+    posicoesLivres: t.posicoesLivres ? JSON.parse(JSON.stringify(t.posicoesLivres)) : null,
+    roles: t.roles ? Object.assign({}, t.roles) : {} /* v9.7 */
   };
 }
 
@@ -25451,7 +25995,7 @@ function tituloTela(texto, voltar) {
     '<h1 tabindex="-1" title="' + esc(texto) + '">' + esc(texto) + '</h1></div>'; /* v7.2 UX5-5 fallback de foco */
 }
 var MENUS = {
-  bola: { icone: '⚽', rotulo: 'Elenco', itens: [['principal', 'Tela principal / elenco'], ['escalacao', 'Escalação e tática']] },
+  bola: { icone: '⚽', rotulo: 'Elenco', itens: [['principal', 'Tela principal / elenco'], ['escalacao', 'Escalação e tática'], ['vestiario', 'Vestiário e treino']] },
   calendario: { icone: '📅', rotulo: 'Jogos', itens: [['classificacao', 'Classificação e jogos'], ['meus-jogos', 'Jogos do seu time'], ['amistosos', 'Marcar amistosos']] },
   tecnico: { icone: '👔', rotulo: 'Clube', itens: [['times', 'Times'], ['estadio', 'Estádio'], ['juniores', 'Juniores'], ['funcionarios', 'Funcionários'], ['procura', 'Procura (buscar jogadores)'], ['financas', 'Finanças']] },
   agencia: { icone: '🤝', rotulo: 'Agência', itens: [['agencia', 'Minha agência'], ['dono', 'Modo Dono / SAF'], ['procura', 'Procurar jogadores p/ assinar'], ['noticias', 'Notícias da agência']] },
@@ -25475,7 +26019,7 @@ function secaoAtualMenu() {
   if (UI.tela === 'principal' && soAgente() && !meuClubeId()) return 'agencia';
   if (UI.tela === 'noticias' && UI.noticiasOrigem) return UI.noticiasOrigem;
   if (UI.tela === 'procura' && UI.procuraOrigem) return UI.procuraOrigem;
-  var mapa = { principal: 'bola', escalacao: 'bola', 'ficha-jogador': 'bola',
+  var mapa = { principal: 'bola', escalacao: 'bola', 'ficha-jogador': 'bola', vestiario: 'bola',
     classificacao: 'calendario', 'meus-jogos': 'calendario',
     amistosos: 'calendario', times: 'tecnico', estadio: 'tecnico',
     juniores: 'tecnico', funcionarios: 'tecnico',
@@ -25534,7 +26078,7 @@ function menuFolhaHtml() {
           noticiasNaoLidasQtd() > 0)
         rotulo += ' (' + (noticiasNaoLidasQtd() > 99 ? '99+' : noticiasNaoLidasQtd()) + ')';
       /* v6.5: sem clube, item de clube nomeia o destino real. */
-      if (!meuClubeId() && ['estadio', 'juniores', 'funcionarios', 'financas', 'escalacao', 'encontrar-funcionarios'].indexOf(item[0]) >= 0) /* v7.7 UX5-5 */
+      if (!meuClubeId() && ['estadio', 'juniores', 'funcionarios', 'financas', 'escalacao', 'vestiario', 'encontrar-funcionarios'].indexOf(item[0]) >= 0) /* v7.7 UX5-5 */
         rotulo += ' (do clube que você treinar)';
       if (UI.menuAberto === 'bola' && soAgente() && !meuClubeId() && item[0] === 'principal')
         rotulo = 'Minha agência (tela principal)';
@@ -26807,7 +27351,7 @@ TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   var clubesBrasil = clubesBrasilDados().length; /* v7.6 UX5-5 contagem calculada */
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.6</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.7</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     (ehWeb()
       ? 'Na web, você joga logado com seu e-mail e a carreira fica ' +
@@ -26816,6 +27360,19 @@ TELAS.sobre = function () {
         'na nuvem e a mesma carreira continua no navegador e no APK. ') +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v9.7 — vestiário e moral:</b> ' +
+    'cada jogador tem moral própria (péssima a ótima), visível na ficha e ' +
+    'no elenco: minutos, titularidade, resultados, salário, proposta ' +
+    'recusada e lesão mexem nela — e ela inclina o rendimento em campo, ' +
+    'sem virar sorte. Nova tela Vestiário e treino (em Elenco): clima do ' +
+    'grupo, líderes, insatisfeitos com o motivo, conversas (elogiar, ' +
+    'cobrar, prometer minutos/titularidade com prazo e consequência) e o ' +
+    'foco de treino da semana (físico, tático, técnico, descanso), que ' +
+    'afeta recuperação, evolução dos jovens e risco de lesão. E cada ' +
+    'titular ganha função simples (lateral ofensivo/defensivo, ' +
+    'centroavante finalizador/pivô, meia criador que infiltra…), ' +
+    'escolhível na ficha e nas Instruções. Sua carreira antiga carrega ' +
+    'normalmente.</p>' +
     '<p class="muted"><b>v9.6 — ficha sem corte:</b> ' +
     'os dados da ficha do jogador (idade, energia, valor, salário, ' +
     'contrato, gols) não saem mais cortados nem fora da tela na hora ' +
@@ -27643,7 +28200,7 @@ TELAS.principal = function () {
     elenco.length + ')</h2>' + (elenco.length ? '<div class="ordenar-inline">' +
     '<select id="ordem-elenco" data-muda="ordem-elenco" aria-label="Ordenar elenco">' +
     [['posicao', 'Posição'], ['forca', 'Força'], ['idade', 'Idade'], ['valor', 'Valor'],
-     ['salario', 'Salário'], ['energia', 'Energia'], ['nome', 'Nome']].map(function (o) {
+     ['salario', 'Salário'], ['energia', 'Energia'], ['moral', 'Moral'], ['nome', 'Nome']].map(function (o) {
       return '<option value="' + o[0] + '"' + (UI.ordemElenco === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
     }).join('') + '</select>' +
     botaoOrdemDirHtml('elenco', UI.ordemElenco, UI.ordemElencoDir) + '</div>' : '') + '</div>' +
@@ -29341,7 +29898,22 @@ TELAS.instrucoes = function () {
     selectPapel('Batedor de escanteios', 'batedorEscanteioId', t.batedorEscanteioId, true) +
     '<label class="check"><input type="checkbox" id="falso9" data-muda="falso9"' +
     (t.falso9 ? ' checked' : '') + '> Usar meia/atacante como falso 9</label>' +
-    selectPapel('Jogador falso 9', 'falso9Id', t.falso9Id, 'falso9', !t.falso9) + '</div>',
+    selectPapel('Jogador falso 9', 'falso9Id', t.falso9Id, 'falso9', !t.falso9) + '</div>' +
+    '<div class="card"><h3>Função de cada titular</h3>' +
+    '<p class="small">Função simples por jogador: inclina o time (lateral ' +
+    'ofensivo ajuda o ataque e expõe a defesa; pivô segura a bola p/ o ' +
+    'meio). Rende mais quando combina com as características dele.</p>' +
+    t.titulares.map(function (id) {
+      var j = porId[id]; if (!j || !Nucleo.rolesDaPosicao) return '';
+      var atual = Nucleo.roleDoJogador ? Nucleo.roleDoJogador(t, j) : 'padrao';
+      return '<label class="campo campo-compacto">' + esc(j.pos + ' ' + j.nome) +
+        '<select data-muda="role-jogador" data-id="' + esc(id) +
+        '" aria-label="Função de ' + esc(j.nome) + '">' +
+        Nucleo.rolesDaPosicao(j.pos).map(function (r) {
+          return '<option value="' + r[0] + '"' +
+            (r[0] === atual ? ' selected' : '') + '>' + esc(r[1]) + '</option>';
+        }).join('') + '</select></label>';
+    }).join('') + '</div>',
     '<button class="btn primario bloco grande" data-action="' + voltar + '">← Voltar</button>');
 };
 function aplicarTaticaNaPartida() {
@@ -36333,6 +36905,128 @@ function nomeNac(nac) { return NAC_NOMES[nac] || nac || 'Brasil'; }
 function nomePaisCurto(nome) { /* v7.1 UX1 B3/UX4 */
   return { 'Estados Unidos': 'EUA', 'Reino Unido': 'Reino Unido' }[nome] || nome;
 }
+/* v9.7 vestiario: clima, treino, lideres, insatisfeitos, promessas */
+function promessaTexto(j) {
+  var pr = j && j.promessa; if (!pr) return '';
+  return pr.tipo === 'minutos'
+    ? 'Promessa: ' + Math.round(num(pr.feito)) + '/' + Math.round(num(pr.alvo)) +
+      ' minutos até ' + fmtData(pr.ateISO)
+    : 'Promessa: titular ' + Math.round(num(pr.feito)) + '/' +
+      Math.round(num(pr.alvo)) + ' (jogos do clube: ' +
+      Math.round(num(pr.jogos)) + '/3) até ' + fmtData(pr.ateISO);
+}
+function conversaBotoesHtml(j) {
+  return '<div class="grid-2">' +
+    '<button class="btn" data-action="vestiario-conversa" data-id="' + esc(j.id) +
+    '" data-opcao="elogiar">👏 Elogiar</button>' +
+    '<button class="btn" data-action="vestiario-conversa" data-id="' + esc(j.id) +
+    '" data-opcao="cobrar">📣 Cobrar</button></div>' +
+    (j.promessa ? '<p class="small">🤝 ' + esc(promessaTexto(j)) + '</p>'
+      : '<div class="grid-2">' +
+        '<button class="btn" data-action="vestiario-conversa" data-id="' + esc(j.id) +
+        '" data-opcao="promessa_minutos">🤝 Prometer minutos</button>' +
+        '<button class="btn" data-action="vestiario-conversa" data-id="' + esc(j.id) +
+        '" data-opcao="promessa_titular">🤝 Prometer titularidade</button></div>');
+}
+function vestiarioFichaHtml(j, c) {
+  var pers = Nucleo.personalidadeJogador ? Nucleo.personalidadeJogador(j) : 'calmo';
+  var persTexto = { ambicioso: 'ambicioso (quer jogar e vencer)',
+    calmo: 'calmo', timido: 'tímido (elogio rende, cobrança pesa)',
+    lider: 'líder de vestiário' }[pers] || pers;
+  var atual = Nucleo.roleDoJogador && c.tatica
+    ? Nucleo.roleDoJogador(c.tatica, j) : 'padrao';
+  return '<div class="card"><h3>🧑‍🤝‍🧑 Vestiário</h3>' +
+    '<p class="muted">Moral <b class="' + classeMoral(moralUi(j, c)) + '">' +
+    moralTexto(j, c) + '</b>' +
+    (j.moralMotivo && Nucleo.MOTIVOS_MORAL && Nucleo.MOTIVOS_MORAL[j.moralMotivo]
+      ? ' · ' + esc(Nucleo.MOTIVOS_MORAL[j.moralMotivo]) : '') +
+    '<br>Personalidade: ' + esc(persTexto) + '.</p>' +
+    conversaBotoesHtml(j) +
+    '<h3>Função em campo</h3><div class="radio-grupo">' +
+    (Nucleo.rolesDaPosicao ? Nucleo.rolesDaPosicao(j.pos) : []).map(function (r) {
+      return '<button class="chip' + (r[0] === atual ? ' sel' : '') +
+        '" data-action="role-definir" data-id="' + esc(j.id) +
+        '" data-opcao="' + r[0] + '">' + esc(r[1]) + '</button>';
+    }).join('') + '</div>' +
+    '<p class="small">A função inclina o time e rende mais quando combina ' +
+    'com as características dele. Vale também nas Instruções da escalação.</p></div>';
+}
+TELAS.vestiario = function () {
+  var c = meuClube(); if (!c) return TELAS['sem-clube']();
+  var v = Nucleo.climaVestiario ? Nucleo.climaVestiario(UI.estado) : null;
+  if (!v) return telaHtml(tituloTela('Vestiário e treino', 'principal'),
+    '<div class="card">Vestiário indisponível agora.</div>', '');
+  var focoAtual = v.treino;
+  var treinos = Nucleo.TREINOS || {};
+  var prep = null;
+  try {
+    var funcs = c.funcionarios || [];
+    prep = funcs.filter(function (f) { return f.cargo === 'preparador'; })[0];
+  } catch (e) {}
+  var corpo =
+    '<div class="card card-compacto"><div class="row"><div class="grow">' +
+    '<b>Clima do vestiário: <span class="' + classeMoral(v.clima) + '">' +
+    v.clima + ' (' + esc(v.faixa) + ')</span></b>' +
+    '<div class="small">Média da moral do elenco · moral do clube ' +
+    v.moralClube + ' · ' + plural(v.insatisfeitos.length, 'insatisfeito', 'insatisfeitos') +
+    '</div></div></div>' +
+    '<div class="barra"><i style="width:' + v.clima + '%"></i></div>' +
+    '<p class="small">Moral inclina o rendimento em campo (até ±4%): ' +
+    'minutos, titularidade, resultados, salário, proposta recusada e ' +
+    'lesão mexem nela. Ordene o elenco por Moral na tela principal.</p></div>' +
+    '<div class="card"><h3>🏋️ Treino da semana</h3>' +
+    '<div class="radio-grupo">' +
+    Object.keys(treinos).map(function (k) {
+      return '<button class="chip' + (k === focoAtual ? ' sel' : '') +
+        '" data-action="treino-foco" data-id="' + k + '">' +
+        esc(treinos[k].nome) + '</button>';
+    }).join('') + '</div>' +
+    '<p class="muted"><b>' + esc(treinos[focoAtual].nome) + ':</b> ' +
+    esc(treinos[focoAtual].texto) + '</p>' +
+    '<p class="small">Preparador físico: ' +
+    (prep ? esc(prep.nome) + ' (avaliação ' + Math.round(num(prep.avaliacao)) + ')'
+      : 'sem preparador — contrate em Clube → Funcionários') +
+    '. Preparador bom acelera recuperação e evolução em qualquer foco.</p></div>' +
+    '<div class="card"><h3>⭐ Líderes</h3>' +
+    v.lideres.map(function (l) {
+      return '<button type="button" class="jogador" data-action="ficha-jogador" data-id="' +
+        esc(l.jogador.id) + '"><span class="pos">' + esc(l.jogador.pos) + '</span>' +
+        '<span class="grow"><span class="nome">' + esc(l.jogador.nome) +
+        (l.capitao ? ' © capitão' : '') + '</span>' +
+        '<span class="det">Moral <span class="' + classeMoral(l.moral) + '">' +
+        l.moral + ' (' + faixaMoralUi(l.moral) + ')</span> · liderança ' +
+        Math.round(l.lideranca) + '</span></span>' +
+        '<span class="forca">' + Math.round(num(l.jogador.forca)) + '</span></button>';
+    }).join('') +
+    '<p class="small">Capitão com moral alta puxa o grupo depois do jogo; ' +
+    'capitão insatisfeito arrasta. Troque o capitão nas Instruções.</p></div>' +
+    (v.promessas.length
+      ? '<div class="card"><h3>🤝 Promessas ativas</h3>' +
+        v.promessas.map(function (x) {
+          return '<p class="muted"><b>' + esc(x.jogador.nome) + '</b> · ' +
+            esc(promessaTexto(x.jogador)) +
+            '. Cumprir sobe a moral; quebrar derruba.</p>';
+        }).join('') + '</div>'
+      : '') +
+    '<div class="card"><h3>😖 Insatisfeitos</h3>' +
+    (v.insatisfeitos.length
+      ? v.insatisfeitos.map(function (x) {
+          return '<div class="secao"><button type="button" class="jogador" ' +
+            'data-action="ficha-jogador" data-id="' + esc(x.jogador.id) + '">' +
+            '<span class="pos">' + esc(x.jogador.pos) + '</span>' +
+            '<span class="grow"><span class="nome">' + esc(x.jogador.nome) + '</span>' +
+            '<span class="det">Moral <span class="' + classeMoral(x.moral) + '">' +
+            x.moral + ' (' + esc(x.faixa) + ')</span> · ' + esc(x.motivo) +
+            '</span></span><span class="forca">' +
+            Math.round(num(x.jogador.forca)) + '</span></button>' +
+            conversaBotoesHtml(x.jogador) + '</div>';
+        }).join('')
+      : '<p class="muted">Ninguém com moral baixa agora. Continue dando ' +
+        'minutos a quem espera jogar e cuidando dos salários.</p>') +
+    '</div>';
+  return telaHtml(tituloTela('Vestiário e treino', 'principal'), corpo,
+    '<button class="btn primario bloco grande" data-action="principal">← Tela principal / elenco</button>');
+};
 TELAS['ficha-jogador'] = function (params) {
   var achado = acharJogador(params.id);
   if (!achado) return telaHtml(tituloTela('Jogador', 'voltar-historico'),
@@ -36372,6 +37066,7 @@ TELAS['ficha-jogador'] = function (params) {
       '<table class="fin ficha">' +
       '<tr><th scope="row">Idade</th><td>' + num(j.idade) + ' anos</td></tr>' +
       '<tr><td>Energia</td><td>' + clamp(Math.round(num(j.energia, 100)), 0, 100) + '%</td></tr>' +
+      '<tr><td>Moral</td><td class="' + classeMoral(moralUi(j, c)) + '">' + moralTexto(j, c) + '</td></tr>' +
       '<tr><td>Valor</td><td>' + dinheiro(j.valor) + '</td></tr>' +
       '<tr><th scope="row">Salário</th><td>' + dinheiro(j.salario) + '/mês</td></tr>' +
       '<tr><th scope="row">Contrato até</th><td>' + esc(contratoAteTexto(j)) + '</td></tr>' +
@@ -36604,7 +37299,10 @@ TELAS['ficha-jogador'] = function (params) {
     '>' + esc(contratoAteTexto(j)) +
     (contratoPertoVencer(j) ? ' ⚠ perto de vencer' : '') + '</td></tr>' +
     '<tr><td>Gols na carreira</td><td>' + fmtMilhar(j.golsCarreira != null ? j.golsCarreira : j.gols) + '</td></tr>' +
-    '</table></div>' + acoes, '');
+    '<tr><td>Moral</td><td class="' + classeMoral(moralUi(j, c)) + '">' + moralTexto(j, c) +
+    (meu && j.moralMotivo && Nucleo.MOTIVOS_MORAL && Nucleo.MOTIVOS_MORAL[j.moralMotivo]
+      ? ' · ' + esc(Nucleo.MOTIVOS_MORAL[j.moralMotivo]) : '') + '</td></tr>' +
+    '</table></div>' + (meu ? vestiarioFichaHtml(j, c) : '') + acoes, '');
 };
 
 /* ---------------- finanças / estádio / juniores ---------------- */
@@ -40151,6 +40849,34 @@ function compartilharJogo() {
   copiarTextoCompartilhar();
 }
 var ACOES = {
+  'vestiario-conversa': function (el) {
+    var r = Nucleo.conversarJogadorVestiario
+      ? Nucleo.conversarJogadorVestiario(UI.estado, el.getAttribute('data-id'),
+          el.getAttribute('data-opcao'))
+      : { ok: false, erro: 'Indisponível' };
+    toast(r.ok ? r.mensagem : r.erro);
+    if (r.ok) salvarAuto();
+    render();
+  },
+  'treino-foco': function (el) {
+    var r = Nucleo.definirTreino
+      ? Nucleo.definirTreino(UI.estado, el.getAttribute('data-id'))
+      : { ok: false, erro: 'Indisponível' };
+    toast(r.ok ? 'Treino da semana: ' +
+      (Nucleo.TREINOS[r.foco] ? Nucleo.TREINOS[r.foco].nome : r.foco) + '.'
+      : r.erro);
+    if (r.ok) salvarAuto();
+    render();
+  },
+  'role-definir': function (el) {
+    var r = Nucleo.definirRole
+      ? Nucleo.definirRole(UI.estado, el.getAttribute('data-id'),
+          el.getAttribute('data-opcao'))
+      : { ok: false, erro: 'Indisponível' };
+    if (!r.ok) toast(r.erro);
+    if (r.ok) salvarAuto();
+    render();
+  },
   'compartilhar': function () { compartilharJogo(); },
   'ir-menu': function () { pedirSairParaMenu(); },
   'arquivos-save': function () { if (exigirContaWeb()) return; abrirArquivosSave('menu'); },
@@ -43094,6 +43820,17 @@ function mexerJunior(juniorId, acao) {
 
 /* ---------------- mudanças em selects/checkboxes ---------------- */
 var MUDANCAS = {
+  'role-jogador': function (el) {
+    var c = meuClube(); if (!c) return;
+    var t = taticaIntervOuClube(c);
+    t.roles = t.roles || {};
+    if (el.value === 'padrao') delete t.roles[el.getAttribute('data-id')];
+    else t.roles[el.getAttribute('data-id')] = el.value;
+    if (!UI.rascunhoInterv) {
+      gravarTatica(c.id, t); salvarAuto(); aplicarTaticaNaPartida();
+    }
+    render();
+  },
   'liga-estaduais': function (el) { UI.ligas.estaduais = el.checked; },
   'liga-internacionais': function (el) { UI.ligas.internacionais = el.checked; },
   'liga-selecoes': function () { UI.ligas.selecoes = false; },
