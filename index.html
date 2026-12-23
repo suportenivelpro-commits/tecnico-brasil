@@ -2057,6 +2057,48 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
 .moral-otima{color:#57e389}
 @media (max-width:340px){.jogador .det{font-size:10px}}
 
+/* v9.8 selecoes e Copa: reaproveita card/jogo-linha/tabela/jogador;
+   so o minimo p/ caber em 320/360/412 sem overflow da pagina e sem
+   cortar nome/moral/energia (quebram linha; forca em coluna fixa). */
+.abas-selecoes button{font-size:12.5px;padding:6px 1px;letter-spacing:-.2px}
+.abas-selecao button{font-size:13px}
+.sel-grupo-titulo{font-size:14px;margin:12px 0 2px}
+.sel-bandeira{flex:none;font-size:20px;line-height:1}
+.sel-forca{flex:none;min-width:38px;text-align:right;font-size:18px;color:#ffd94d}
+button.sel-linha{width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer;box-sizing:border-box}
+.sel-linha .lado{white-space:normal;overflow:visible;text-overflow:clip}
+.sel-linha .lado .small{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.35}
+.sel-jogo .lado{white-space:normal;overflow:visible;text-overflow:clip}
+.sel-jogo .lado .small{white-space:normal;overflow:visible;text-overflow:clip}
+.sel-campeao{font-size:22px}
+.sel-minha-card .btn{margin-top:8px}
+.sel-renunciar{margin:14px 0 4px}
+/* tabela de grupo (eliminatorias/Copa): colunas essenciais
+   (# selecao PG J V E D SG), layout fixo na largura do card */
+table.tabela-sel{table-layout:fixed;width:100%}
+table.tabela-sel th,table.tabela-sel td{padding:7px 2px;overflow:hidden}
+table.tabela-sel th:first-child,table.tabela-sel td:first-child{width:26px}
+table.tabela-sel th:nth-child(2),table.tabela-sel td:nth-child(2){width:auto}
+table.tabela-sel th:nth-child(n+3),table.tabela-sel td:nth-child(n+3){width:30px}
+table.tabela-sel td.time{max-width:none;white-space:normal}
+.sel-nome-btn{display:block;width:100%;min-height:44px;padding:2px 0;background:none;border:0;color:inherit;font:inherit;font-weight:600;text-align:left;cursor:pointer;overflow-wrap:break-word}
+.sel-nome-btn:active{filter:brightness(1.4)}
+/* jogador da selecao: nome/detalhe quebram, forca nunca corta */
+.sel-jogador{cursor:default}
+.sel-jogador .nome,.sel-jogador .det{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3}
+.sel-jogador.com-acao{grid-template-columns:auto minmax(0,1fr) 40px 92px}
+.sel-jogador.com-acao .forca{width:40px;font-size:20px}
+.sel-toggle{min-height:44px;padding:6px 4px;font-size:12.5px;white-space:normal;line-height:1.2}
+@media (max-width:340px){
+  .abas-selecoes button{font-size:11.5px}
+  table.tabela-sel{font-size:12px}
+  table.tabela-sel th:nth-child(n+3),table.tabela-sel td:nth-child(n+3){width:26px}
+  .sel-jogador.com-acao{grid-template-columns:auto minmax(0,1fr) 34px 80px;column-gap:6px}
+  .sel-jogador.com-acao .forca{width:34px;font-size:18px}
+  .sel-toggle{font-size:11.5px}
+  .sel-forca{min-width:32px;font-size:16px}
+}
+
 </style>
 </head>
 <body>
@@ -4858,6 +4900,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     retorno_lesao: 'feliz por voltar da lesão',
     promessa_cumprida: 'promessa do técnico cumprida',
     promessa_quebrada: 'promessa do técnico não foi cumprida',
+    selecao: 'convocado para a seleção', /* v9.8 */
     conversa: 'conversa com o técnico',
     gol: 'em alta depois de marcar',
     capitao: 'liderança no vestiário',
@@ -6172,10 +6215,10 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     opts = opts || {};
     var D = getDados();
     if (!D || !D.CLUBES || !D.CLUBES.length) throw new Error('TB3.Dados não carregado (dados.js)');
-    var opcoes = Object.assign({ estaduais: true, internacionais: true, selecoes: false, sistema: 'formula_pais' }, opts.opcoes || {});
-    // v5.4: seleções não existem no jogo e o sistema de disputa é sempre
-    // a fórmula de cada país — nada de opção placebo gravada no save.
-    opcoes.selecoes = false;
+    var opcoes = Object.assign({ estaduais: true, internacionais: true, selecoes: true, sistema: 'formula_pais' }, opts.opcoes || {});
+    // v9.8: seleções/Copa existem e estão sempre ativas (estado.selecoes);
+    // o sistema de disputa de clubes segue a fórmula de cada país.
+    opcoes.selecoes = true;
     opcoes.sistema = 'formula_pais';
     var ano = opts.ano || 2026;
     var estado = {
@@ -6195,6 +6238,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
       funcionariosMercado: null, noticias: [], noticiasExcluidasChaves: [],
       agencia: null, /* v6.0 modo Agente (garantirAgencia) */
       mundoVivo: null, /* v9.5 mundo vivo (garantirMundoVivo) */
+      selecoes: null, /* v9.8 selecoes/Copa (garantirSelecoes) */
       dono: null, /* v9.3 modo Dono/SAF (garantirDono) */
       seqFuncionario: 1, seqNoticia: 1, avisoV52: true,
       preferencias: { velocidade: 1 }, elencosReais: true, avisoV41: true,
@@ -6250,6 +6294,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     Object.keys(estado.clubes).forEach(function (id) { garantirEscalacao(estado.clubes[id]); });
     montarCalendario(estado);
     garantirMundoVivo(estado); /* v9.5: patamar/estrategia/tecnico IA */
+    garantirSelecoes(estado); /* v9.8: selecoes/eliminatorias/Copa */
     // Mercado já nasce vivo: clubes IA listam excedentes/reservas/jovens
     // (Procura À venda/Empréstimo nunca vazia na largada).
     avaliarMercado(estado, { inicial: true, completar: true, dataISO: estado.dataISO });
@@ -7000,6 +7045,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
   function escopoNoticia(estado, n) {
     if (!n) return 'mundo';
     var tipo = String(n.tipo || '');
+    if (tipo.indexOf('selecao') === 0) return 'minha'; /* v9.8 importante */
     var meuId = estado && estado.tecnico ? estado.tecnico.clubeId : null;
     var clubeId = n.acao ? n.acao.clubeId : null;
     if (tipo.indexOf('agencia_') === 0) return 'minha';
@@ -9622,7 +9668,8 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
   function aplicarResultado(estado, comp, jogo, lados, detalheExtra) {
     var rng = rngDe(estado);
     jogo.golsCasa = lados[0].gols; jogo.golsFora = lados[1].gols; jogo.jogado = true;
-    if (jogo.casa === estado.tecnico.clubeId || jogo.fora === estado.tecnico.clubeId)
+    if (comp.tipo !== 'selecao' && /* v9.8 pseudo-clube nao vira ref */
+        (jogo.casa === estado.tecnico.clubeId || jogo.fora === estado.tecnico.clubeId))
       estado.ultimoJogoUsuarioRef = { competicaoId: comp.id, casa: jogo.casa,
         fora: jogo.fora, dataISO: jogo.dataISO };
     var publicoInfo = calcularPublico(estado, comp, jogo, lados[0].clube, lados[1].clube);
@@ -9883,7 +9930,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
             j.cartoesAmarelos = num(j.amarelosPorComp[comp.id]);
           } else if (c.tipo === 'vermelho') j.suspensoes[comp.id] = true;
           sincronizarSuspenso(j);
-          if (j.suspenso && lado.clube.id === estado.tecnico.clubeId &&
+          if (comp.tipo !== 'selecao' && j.suspenso && lado.clube.id === estado.tecnico.clubeId &&
               (c.tipo === 'vermelho' ||
                ((lado.clube.tatica && lado.clube.tatica.titulares) || []).indexOf(j.id) >= 0)) {
             adicionarNoticia(estado, {
@@ -9905,7 +9952,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
         j.lesionadoDias = Math.max(j.lesionadoDias, diasLesao);
         detalhe.lesoes.push({ jogadorId: j.id, nome: j.nome, lado: li, dias: diasLesao,
           minuto: les.minuto || null });
-        if (lado.clube.id === estado.tecnico.clubeId && diasLesao >= 10) {
+        if (comp.tipo !== 'selecao' && lado.clube.id === estado.tecnico.clubeId && diasLesao >= 10) {
           adicionarNoticia(estado, {
             tipo: 'lesao_grave', dataISO: jogo.dataISO,
             titulo: (diasLesao >= 21 ? 'Lesão grave de ' : 'Lesão de ') + j.nome,
@@ -9924,7 +9971,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
           sincronizarSuspenso(j);
           /* v6.6 QA3 B5: avisa o retorno e devolve ao banco se houver
              vaga (nao some da escalacao em silencio). */
-          if (lado.clube.id === estado.tecnico.clubeId) {
+          if (comp.tipo !== 'selecao' && lado.clube.id === estado.tecnico.clubeId) {
             var tatRet = lado.clube.tatica || {};
             var noXI = (tatRet.titulares || []).indexOf(j.id) >= 0;
             var noBanco = (tatRet.reservas || []).indexOf(j.id) >= 0;
@@ -9996,7 +10043,9 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     }
     jogo.detalhe = detalhe;
     // v4.3 notícia do jogo do usuário, com o destaque da partida.
-    if (jogo.casa === estado.tecnico.clubeId || jogo.fora === estado.tecnico.clubeId) {
+    // v9.8: jogo de selecao tem noticia propria no registro.
+    if (comp.tipo !== 'selecao' &&
+        (jogo.casa === estado.tecnico.clubeId || jogo.fora === estado.tecnico.clubeId)) {
       var meuLado = jogo.casa === estado.tecnico.clubeId ? 0 : 1;
       var meuClubeJogo = lados[meuLado].clube, advClubeJogo = lados[1 - meuLado].clube;
       var veredito = lados[meuLado].gols > lados[1 - meuLado].gols ? 'Vitória'
@@ -10027,6 +10076,9 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     preencherFasesSeguintes(estado, comp);
     /* v7.4 QA2: contexto de competicao nao fica velho p/ a UI */
     lados.forEach(function (lado) { delete lado.clube._compAtual; });
+    /* v9.8: registra nas selecoes, limpa pseudo-clubes/comp e
+       restaura tecnico.clubeId (vale p/ IA e p/ partida ao vivo). */
+    if (comp.tipo === 'selecao') registrarResultadoSelecao(estado, comp, jogo, detalhe, lados);
     return detalhe;
   }
   // Cartões/lesões sorteados p/ jogo rápido (marcação pesa).
@@ -10127,6 +10179,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     if (!meuId) return null;
     var melhor = null;
     estado.competicoes.forEach(function (comp) {
+      if (comp.tipo === 'selecao') return; /* v9.8: proximoJogoSelecao */
       comp.rodadas.forEach(function (rodada, ri) {
         rodada.forEach(function (jogo, ji) {
           if (jogo.jogado || (jogo.casa !== meuId && jogo.fora !== meuId)) return;
@@ -10469,6 +10522,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
    * acontecem ao vivo junto).
    */
   function avancarAte(estado, dataISO) {
+    garantirSelecoes(estado); /* v9.8: save antigo ganha selecoes */
     var alvo = dataISO || estado.dataISO;
     // Nunca regride: alvo no passado = fica onde está (sem reprocessar).
     if (alvo < estado.dataISO) alvo = estado.dataISO;
@@ -10476,6 +10530,15 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     var limite = alvo;
     var parouNoUsuario = false;
     if (prox && prox.dataISO <= alvo) { limite = prox.dataISO; parouNoUsuario = true; }
+    /* v9.8: para tambem no jogo da selecao do usuario (nunca simula
+       por ele nem deixa vencido p/ tras); UI le proximoJogoSelecao. */
+    var proxSel = proximoJogoSelecaoInterno(estado);
+    var parouNaSelecao = false;
+    if (proxSel && proxSel.dataISO <= alvo && proxSel.dataISO < limite) {
+      limite = proxSel.dataISO; parouNoUsuario = true; parouNaSelecao = true;
+    } else if (proxSel && proxSel.dataISO === limite && proxSel.dataISO <= alvo) {
+      parouNaSelecao = true;
+    }
     // Jogos a simular: data < limite, ou mesma data fora da rodada do usuário
     // quando não estamos parando nela. Ordenados por data.
     var fila = [];
@@ -10491,6 +10554,12 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
         });
       });
     });
+    /* v9.8: jogos IA de selecao na mesma fila cronologica dos clubes
+       (energia/moral/lesao na ordem das datas). Jogo da selecao do
+       usuario nunca entra: avancarAte para na data dele. */
+    jogosSelecaoDevidos(estado, limite, parouNoUsuario).forEach(function (ref) {
+      fila.push({ selecao: ref, jogo: { dataISO: ref.dataISO } });
+    });
     fila.sort(function (a, b) { return a.jogo.dataISO < b.jogo.dataISO ? -1 : 1; });
     var ultimoDia = estado.ultimaDataProcessada;
     fila.forEach(function (item) {
@@ -10499,7 +10568,8 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
         processarDias(estado, item.jogo.dataISO);
         ultimoDia = item.jogo.dataISO;
       }
-      simularJogoRapido(estado, item.comp, item.jogo);
+      if (item.selecao) simularJogoSelecao(estado, item.selecao);
+      else simularJogoRapido(estado, item.comp, item.jogo);
     });
     /* v7.1 QA2 obs: mata-mata recem-preenchido joga na data dele,
        com a recuperacao creditada ate aquela data (nao depois). */
@@ -10557,10 +10627,16 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
       filaExtra.forEach(function (item) { simularJogoRapido(estado, item.comp, item.jogo); });
       estado.competicoes.forEach(function (comp) { preencherFasesSeguintes(estado, comp); });
     }
+    /* v9.8: mata-mata da Copa recem-montado (quartas apos grupos)
+       com data devida joga na mesma passada, sem o jogo do usuario. */
+    processarSelecoesAte(estado, limite, parouNoUsuario);
+    verificarConviteSelecao(estado); /* v9.8 merito pode ter surgido */
     propostasIA(estado);
     processarEventosAgencia(estado, limite); /* v6.0, sem travar o avanço */
     var demissao = verificarDemissao(estado);
-    return { dataISO: estado.dataISO, parouNoJogoUsuario: parouNoUsuario, proximoJogo: proximoJogoDoUsuario(estado), demitido: !!(demissao && demissao.demitido) };
+    return { dataISO: estado.dataISO, parouNoJogoUsuario: parouNoUsuario,
+      parouNaSelecao: parouNaSelecao, proximoJogoSelecao: proximoJogoSelecao(estado),
+      proximoJogo: proximoJogoDoUsuario(estado), demitido: !!(demissao && demissao.demitido) };
   }
 
   /* ------------------------------------------------ Partida ao vivo */
@@ -15031,7 +15107,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
   }
   function verificarDemissao(estado) {
     var clube = estado.clubes[estado.tecnico.clubeId];
-    if (!clube) return { demitido: false };
+    if (!clube || clube.selecaoCodigo) return { demitido: false }; /* v9.8 pseudo */
     var risco = clube.confiancaDir <= 12 ||
       (clube.confiancaDir <= 22 && (clube.sequenciaSemVencer || 0) >= 6);
     if (!risco) return { demitido: false, confiancaDir: clube.confiancaDir };
@@ -15907,6 +15983,13 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
         });
         if (ctx && iCompSim % 8 === 7) yield ctx.avancar(0);
       }
+      /* v9.8: selecoes do ano entram na mesma fila (jogo do usuario
+         nao disputado e simulado pela IA no fechamento da temporada). */
+      garantirSelecoes(estado);
+      jogosSelecaoDevidos(estado, iso(estado.ano, 12, 31), false, true)
+        .forEach(function (ref) {
+          pendentes.push({ selecao: ref, jogo: { dataISO: ref.dataISO } });
+        });
       if (!pendentes.length) break;
       pendentes.sort(function (a, b) { return a.jogo.dataISO < b.jogo.dataISO ? -1 : 1; });
       var jogosDesdeYield = 0;
@@ -15921,7 +16004,8 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
           }
           yield* processarDiasGen(estado, item.jogo.dataISO, ctx, ctx ? 30 : 0);
         }
-        simularJogoRapido(estado, item.comp, item.jogo);
+        if (item.selecao) simularJogoSelecao(estado, item.selecao);
+        else simularJogoRapido(estado, item.comp, item.jogo);
         if (ctx) {
           ctx.jogosFeitos++;
           jogosDesdeYield++;
@@ -16710,6 +16794,7 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     ctx.rotulo = 'Montando o calendário de ' + estado.ano + '…';
     yield ctx.avancar(0);
     yield* montarCalendarioGen(estado, ctx, 130);
+    garantirSelecoes(estado); /* v9.8: virada de ciclo/convite pos-Copa */
     // Janela de virada: reavalia todas as listagens (idade/valor/contrato
     // mudaram) e roda a maior rodada IA×IA do ano.
     ctx.fase = 'janela';
@@ -17172,6 +17257,18 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
   }
   function estadoParaZ2(estado) {
     var copia = clone(estado);
+    /* v9.8: pseudo-clubes/comp de selecao sao injecao transiente e
+       NUNCA vao no save (jogadores nao duplicam); partidaViva guarda
+       a referencia p/ re-injetar na carga e o clube real volta. */
+    if (copia.selecoes && copia.selecoes.partidaViva) {
+      Object.keys(copia.clubes || {}).forEach(function (id) {
+        if (copia.clubes[id] && copia.clubes[id].selecaoCodigo) delete copia.clubes[id];
+      });
+      copia.competicoes = (copia.competicoes || []).filter(function (c) {
+        return c.tipo !== 'selecao';
+      });
+      if (copia.tecnico) copia.tecnico.clubeId = copia.selecoes.partidaViva.clubeIdReal;
+    }
     var meuId = copia.tecnico && copia.tecnico.clubeId;
     var ordemClubes = Object.keys(copia.clubes || {});
     var idxClube = {};
@@ -18023,6 +18120,8 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
        (mantem um por clube/dia) e o modo Dono nasce zerado. */
     deduplicarAmistosos(estado);
     garantirDono(estado);
+    garantirSelecoes(estado); /* v9.8: save v9.7 ganha selecoes; partida
+      viva de selecao e re-injetada (pseudo-clubes/comp/clubeId) */
     return estado;
   }
 
@@ -20229,6 +20328,1386 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
   }
 
   /* ---------------------------------------------------------- Exports */
+  /* ================================================================
+   * v9.8 FASE 3 — SELEÇÕES E COPA DO MUNDO
+   * Desenho (declarado):
+   * - Seleções: países do mundo (PAISES + BRA, sempre) + países reais
+   *   presentes na base de jogadores (j.nac) com elenco mínimo viável
+   *   (>=18 elegíveis idade<=40 e >=1 goleiro) e nome/confederação
+   *   conhecidos. Na base atual: 35 seleções (19 do mundo + 16 extras:
+   *   DIN BEL MAR SUE SEN NOR CRO SUI JAP NIG SER POL GRE TUR ESC CAN).
+   *   Força = média de força dos 23
+   *   melhores por nota de convocação (força/moral/energia/idade/lesão).
+   * - Copa de 16 seleções (4 grupos de 4, quartas/semi/final) em ano
+   *   múltiplo de 4 (primeira: 2028 p/ carreira que começa em 2026 —
+   *   ciclo do jogo defasado p/ as eliminatórias caberem antes).
+   *   Vagas: América do Sul 5, Europa 6, América do Norte 2, África 2,
+   *   Ásia 1 (redistribuídas se alguma confederação não tiver times).
+   * - Eliminatórias por confederação: grupos de 4-5 (serpentina por
+   *   força), turno único, classificados = melhores por posição no
+   *   grupo (depois pontos/jogo). Janelas próprias (datas FIFA do
+   *   jogo): set/nov do ano C-2, jun/set/nov de C-1; Copa em jun-jul
+   *   de C. Nenhuma data cai em dia de jogo do clube do usuário
+   *   (desloca +-7 dias); jogos IA de clubes no mesmo dia podem
+   *   coexistir (janela própria declarada, desgaste é o custo).
+   * - Motor: pseudo-clubes transitórios (SEL-XXX) com elenco =
+   *   referências aos jogadores reais convocados, injetados só durante
+   *   o jogo (IA via simularJogoRapido, usuário via criarPartidaAoVivo
+   *   com o mesmo 3D/tela). aplicarResultado registra e limpa a
+   *   injeção, restaura tecnico.clubeId e devolve as stats de
+   *   temporada do clube (gol de seleção não infla artilharia do
+   *   clube; fica em golsCarreira). Energia (desgaste do motor +4
+   *   viagem quem jogou, +2 banco), moral (motor + convocação/
+   *   resultado) e lesão (taxa do motor, rara por jogador) voltam
+   *   com o convocado. Seleção não tem caixa/folha/mercado: a renda
+   *   do pseudo-clube é descartada com ele.
+   * - Save: estado.selecoes enxuto (convocados por id, jogos só com
+   *   placar/autores). Pseudo-clubes/comp nunca vão no save; partida
+   *   viva de seleção guarda referência e é re-injetada na carga.
+   * - Scouting: NÃO feito (adiado, declarado). */
+
+  var NAC_ALIAS_SELECAO = { BR: 'BRA', ING: 'ENG', ALE: 'DEU', HOL: 'NLD',
+    EUA: 'USA', URU: 'URY', CHI: 'CHL' };
+  var CONFED_SELECAO_PAIS = { BRA: 'América do Sul', ARG: 'América do Sul',
+    URY: 'América do Sul', PAR: 'América do Sul', CHL: 'América do Sul',
+    COL: 'América do Sul', PER: 'América do Sul', ECU: 'América do Sul',
+    BOL: 'América do Sul', VEN: 'América do Sul', MEX: 'América do Norte',
+    USA: 'América do Norte', ENG: 'Europa', ESP: 'Europa', ITA: 'Europa',
+    DEU: 'Europa', FRA: 'Europa', POR: 'Europa', NLD: 'Europa' };
+  /* Países reais fora das ligas do mundo que podem virar seleção se a
+     base de jogadores sustentar o elenco mínimo viável. */
+  var PAISES_EXTRA_SELECAO = {
+    DIN: ['Dinamarca', '🇩🇰', 'Europa'], BEL: ['Bélgica', '🇧🇪', 'Europa'],
+    MAR: ['Marrocos', '🇲🇦', 'África'], SUE: ['Suécia', '🇸🇪', 'Europa'],
+    SEN: ['Senegal', '🇸🇳', 'África'], NOR: ['Noruega', '🇳🇴', 'Europa'],
+    CRO: ['Croácia', '🇭🇷', 'Europa'], SUI: ['Suíça', '🇨🇭', 'Europa'],
+    JAP: ['Japão', '🇯🇵', 'Ásia'], NIG: ['Nigéria', '🇳🇬', 'África'],
+    SER: ['Sérvia', '🇷🇸', 'Europa'], POL: ['Polônia', '🇵🇱', 'Europa'],
+    GRE: ['Grécia', '🇬🇷', 'Europa'], TUR: ['Turquia', '🇹🇷', 'Europa'],
+    ESC: ['Escócia', '🏴󠁧󠁢󠁳󠁣󠁴󠁿', 'Europa'], CAN: ['Canadá', '🇨🇦', 'América do Norte'],
+    AUT: ['Áustria', '🇦🇹', 'Europa'], CAM: ['Camarões', '🇨🇲', 'África'],
+    ALG: ['Argélia', '🇩🇿', 'África'], GAN: ['Gana', '🇬🇭', 'África'],
+    CDM: ['RD Congo', '🇨🇩', 'África'], UCR: ['Ucrânia', '🇺🇦', 'Europa'],
+    IRL: ['Irlanda', '🇮🇪', 'Europa'], AUS: ['Austrália', '🇦🇺', 'Ásia'],
+    COR: ['Coreia do Sul', '🇰🇷', 'Ásia'], TUN: ['Tunísia', '🇹🇳', 'África'],
+    EGI: ['Egito', '🇪🇬', 'África'], AFS: ['África do Sul', '🇿🇦', 'África'],
+    CRC: ['Costa Rica', '🇨🇷', 'América do Norte'],
+    PAN: ['Panamá', '🇵🇦', 'América do Norte'],
+    JAM: ['Jamaica', '🇯🇲', 'América do Norte'],
+    HON: ['Honduras', '🇭🇳', 'América do Norte'],
+    TCH: ['Tchéquia', '🇨🇿', 'Europa'], ESL: ['Eslováquia', '🇸🇰', 'Europa'],
+    HUN: ['Hungria', '🇭🇺', 'Europa'], ROM: ['Romênia', '🇷🇴', 'Europa'],
+    GAL: ['País de Gales', '🏴󠁧󠁢󠁷󠁬󠁳󠁿', 'Europa'], ISL: ['Islândia', '🇮🇸', 'Europa'],
+    FIN: ['Finlândia', '🇫🇮', 'Europa'], RUS: ['Rússia', '🇷🇺', 'Europa'],
+    NZL: ['Nova Zelândia', '🇳🇿', 'Ásia'], IRN: ['Irã', '🇮🇷', 'Ásia'],
+    ARA: ['Arábia Saudita', '🇸🇦', 'Ásia'], CAT: ['Catar', '🇶🇦', 'Ásia']
+  };
+  var VAGAS_COPA_BASE = { 'América do Sul': 5, 'Europa': 6,
+    'América do Norte': 2, 'África': 2, 'Ásia': 1 };
+  var ORDEM_POS_SELECAO = ['G', 'LD', 'LE', 'ZD', 'ZE', 'VOL', 'MD', 'ME', 'AD', 'AE', 'CA'];
+  var COTAS_CONVOCACAO = { G: 3, LD: 2, LE: 2, ZD: 2, ZE: 2, VOL: 3,
+    MD: 2, ME: 2, AD: 1, AE: 1, CA: 3 }; /* soma 23 */
+
+  function nacSelecaoDe(jogador) {
+    var nac = (jogador && jogador.nac) || 'BRA';
+    return NAC_ALIAS_SELECAO[nac] || nac;
+  }
+  function indiceJogadoresSelecao(estado) {
+    var porId = {}, porNac = {};
+    Object.values(estado.clubes || {}).forEach(function (clube) {
+      if (!clube || clube.selecaoCodigo) return; /* pseudo nao duplica */
+      (clube.elenco || []).forEach(function (j) {
+        if (!j || !j.id || porId[j.id]) return;
+        var reg = { jogador: j, clube: clube };
+        porId[j.id] = reg;
+        var nac = nacSelecaoDe(j);
+        (porNac[nac] = porNac[nac] || []).push(reg);
+      });
+    });
+    return { porId: porId, porNac: porNac };
+  }
+  function elegivelSelecao(j) { return j && num(j.idade, 99) <= 40; }
+  function notaConvocacao(reg) {
+    var j = reg.jogador;
+    var nota = num(j.forca) +
+      (moralJogador(j, reg.clube) - 55) * 0.03 +
+      (clamp(num(j.energia, 100), 0, 100) - 80) * 0.02 -
+      Math.max(0, num(j.idade) - 32) * 0.7 -
+      Math.max(0, 20 - num(j.idade)) * 0.15;
+    if (num(j.lesionadoDias) > 0) nota -= 6 + num(j.lesionadoDias) * 0.1;
+    return nota;
+  }
+  function poolOrdenadoSelecao(indice, codigo) {
+    return (indice.porNac[codigo] || []).filter(function (r) {
+      return elegivelSelecao(r.jogador);
+    }).slice().sort(function (a, b) {
+      return notaConvocacao(b) - notaConvocacao(a) ||
+        num(b.jogador.forca) - num(a.jogador.forca) ||
+        String(a.jogador.id).localeCompare(String(b.jogador.id));
+    });
+  }
+  function forcaSelecaoPool(pool) {
+    var top = pool.slice(0, 23);
+    if (!top.length) return 10;
+    var soma = top.reduce(function (s, r) { return s + num(r.jogador.forca); }, 0);
+    return Math.round(soma / top.length * 10) / 10;
+  }
+  function convocacaoAutomaticaSelecao(pool) {
+    var escolhidos = [], usados = {};
+    ORDEM_POS_SELECAO.forEach(function (pos) {
+      var cota = COTAS_CONVOCACAO[pos] || 0, n = 0;
+      pool.forEach(function (reg) {
+        if (n >= cota || usados[reg.jogador.id]) return;
+        if (reg.jogador.pos !== pos) return;
+        if (num(reg.jogador.lesionadoDias) > 30) return; /* fora da Copa */
+        escolhidos.push(reg.jogador.id); usados[reg.jogador.id] = 1; n++;
+      });
+    });
+    /* Completa com os melhores restantes (posicao em falta no pool). */
+    pool.forEach(function (reg) {
+      if (escolhidos.length >= 23 || usados[reg.jogador.id]) return;
+      if (num(reg.jogador.lesionadoDias) > 30 && escolhidos.length >= 18) return;
+      escolhidos.push(reg.jogador.id); usados[reg.jogador.id] = 1;
+    });
+    return escolhidos.slice(0, 23);
+  }
+  function tecnicoIASelecao(codigo, anoCopa) {
+    /* v9.8: nome+sobrenome combinados (10x10) p/ 35 selecoes nao
+       repetirem o mesmo tecnico no ranking */
+    var h = hashSeed('selecao-tecnico|' + codigo + '|' + anoCopa);
+    var primeiros = NOMES_TECNICOS.map(function (n) { return n.split(' ')[0]; });
+    var ultimos = NOMES_TECNICOS.map(function (n) { return n.split(' ')[1]; });
+    return primeiros[h % primeiros.length] + ' ' +
+      ultimos[Math.floor(h / primeiros.length) % ultimos.length];
+  }
+  function anoCopaInicialSelecao(estado) {
+    var ano = Math.round(num(estado.ano, 2026));
+    var c = ano + ((4 - (ano % 4)) % 4);
+    if (estado.dataISO && estado.dataISO > iso(c, 7, 15)) c += 4;
+    return c;
+  }
+  function datasJogoClubeUsuario(estado) {
+    var datas = {}, meuId = estado.tecnico && estado.tecnico.clubeId;
+    if (!meuId || String(meuId).indexOf('SEL-') === 0) return datas;
+    (estado.competicoes || []).forEach(function (comp) {
+      if (comp.tipo === 'selecao') return;
+      (comp.rodadas || []).forEach(function (rodada) {
+        (rodada || []).forEach(function (jogo) {
+          if (jogo && (jogo.casa === meuId || jogo.fora === meuId))
+            datas[jogo.dataISO] = 1;
+        });
+      });
+    });
+    return datas;
+  }
+  /* Desloca a data p/ fora de dia de jogo do clube do usuario,
+     mantendo ordem e espacamento minimo entre janelas. */
+  function ajustarDataSelecao(data, ocupadas, anterior) {
+    var offsets = [0, 1, -1, 2, -2, 3, -3, 5, -5, 7, -7, 10, -10];
+    for (var i = 0; i < offsets.length; i++) {
+      var cand = addDias(data, offsets[i]);
+      if (ocupadas[cand]) continue;
+      if (anterior && diffDias(anterior, cand) < 14) continue;
+      return cand;
+    }
+    return data;
+  }
+  function janelasEliminatoriasSelecao(estado, anoCopa, qtdRodadas) {
+    var base = [iso(anoCopa - 2, 9, 8), iso(anoCopa - 2, 11, 17),
+      iso(anoCopa - 1, 6, 9), iso(anoCopa - 1, 9, 8), iso(anoCopa - 1, 11, 17)];
+    var hoje = estado.dataISO || iso(estado.ano, 1, 5);
+    var datas = base.slice(0, qtdRodadas);
+    if (datas.some(function (d) { return d <= addDias(hoje, 14); })) {
+      /* Ciclo comecando tarde (save antigo): comprime as janelas
+         restantes entre hoje+21 e mai do ano da Copa. */
+      var inicio = addDias(hoje, 21), teto = iso(anoCopa, 5, 15);
+      var passo = Math.max(14, Math.floor(diffDias(inicio, teto) /
+        Math.max(1, qtdRodadas)));
+      datas = [];
+      for (var i = 0; i < qtdRodadas; i++) datas.push(addDias(inicio, i * passo));
+    }
+    var ocupadas = datasJogoClubeUsuario(estado), anterior = null;
+    return datas.map(function (d) {
+      var ajustada = ajustarDataSelecao(d, ocupadas, anterior);
+      anterior = ajustada;
+      return ajustada;
+    });
+  }
+  function datasCopaSelecao(estado, anoCopa) {
+    var base = { grupos: [iso(anoCopa, 6, 10), iso(anoCopa, 6, 14), iso(anoCopa, 6, 18)],
+      quartas: iso(anoCopa, 6, 24), semi: iso(anoCopa, 6, 28), final: iso(anoCopa, 7, 2) };
+    var hoje = estado.dataISO || iso(estado.ano, 1, 5);
+    if (hoje > iso(anoCopa, 6, 6)) {
+      var desloc = diffDias(iso(anoCopa, 6, 10), addDias(hoje, 10));
+      if (desloc > 0) {
+        base.grupos = base.grupos.map(function (d) { return addDias(d, desloc); });
+        base.quartas = addDias(base.quartas, desloc);
+        base.semi = addDias(base.semi, desloc);
+        base.final = addDias(base.final, desloc);
+      }
+    }
+    var ocupadas = datasJogoClubeUsuario(estado), anterior = null;
+    base.grupos = base.grupos.map(function (d) {
+      var a = ajustarDataSelecao(d, ocupadas, anterior ? addDias(anterior, -11) : null);
+      anterior = a; return a;
+    });
+    ['quartas', 'semi', 'final'].forEach(function (fase) {
+      base[fase] = ajustarDataSelecao(base[fase], ocupadas,
+        anterior ? addDias(anterior, -11) : null);
+      anterior = base[fase];
+    });
+    return base;
+  }
+  function jogoSelecaoNovo(casa, fora, dataISO, fase, grupo) {
+    return { casa: casa, fora: fora, dataISO: dataISO, fase: fase,
+      grupo: grupo == null ? null : grupo, golsCasa: null, golsFora: null,
+      jogado: false, gols: [], vencedor: null };
+  }
+  function montarEliminatoriasSelecao(estado, sel, indice) {
+    var porConfed = {};
+    Object.values(sel.times).forEach(function (time) {
+      (porConfed[time.confederacao] = porConfed[time.confederacao] || []).push(time);
+    });
+    var total = Object.keys(sel.times).length;
+    sel.tamanhoCopa = total >= 16 ? 16 : total >= 8 ? 8 : total >= 4 ? 4 : total;
+    /* Vagas por confederacao, redistribuidas ate fechar a Copa. */
+    var vagas = {};
+    Object.keys(porConfed).forEach(function (conf) {
+      vagas[conf] = Math.min(porConfed[conf].length,
+        Math.round((VAGAS_COPA_BASE[conf] || 1) * sel.tamanhoCopa / 16));
+    });
+    var somaVagas = Object.values(vagas).reduce(function (s, v) { return s + v; }, 0);
+    var confedsOrdenadas = Object.keys(porConfed).sort(function (a, b) {
+      return porConfed[b].length - porConfed[a].length;
+    });
+    var guardaVagas = 0;
+    while (somaVagas < sel.tamanhoCopa && guardaVagas++ < 100) {
+      var progrediu = false;
+      confedsOrdenadas.forEach(function (conf) {
+        if (somaVagas >= sel.tamanhoCopa) return;
+        if (vagas[conf] < porConfed[conf].length) { vagas[conf]++; somaVagas++; progrediu = true; }
+      });
+      if (!progrediu) break;
+    }
+    guardaVagas = 0;
+    while (somaVagas > sel.tamanhoCopa && guardaVagas++ < 100) {
+      var reduziu = false;
+      confedsOrdenadas.slice().reverse().forEach(function (conf) {
+        if (somaVagas <= sel.tamanhoCopa) return;
+        if (vagas[conf] > 0) { vagas[conf]--; somaVagas--; reduziu = true; }
+      });
+      if (!reduziu) break;
+    }
+    /* Rodadas maximas entre confederacoes define as janelas. */
+    var planos = confedsOrdenadas.map(function (conf) {
+      var times = porConfed[conf].slice().sort(function (a, b) {
+        return forcaSelecaoPool(poolOrdenadoSelecao(indice, b.codigo)) -
+          forcaSelecaoPool(poolOrdenadoSelecao(indice, a.codigo));
+      });
+      var nGrupos = Math.max(1, Math.ceil(times.length / 5));
+      var grupos = [];
+      for (var g = 0; g < nGrupos; g++) grupos.push([]);
+      times.forEach(function (time, i) {
+        var volta = Math.floor(i / nGrupos) % 2 === 1;
+        grupos[volta ? nGrupos - 1 - (i % nGrupos) : i % nGrupos].push(time.codigo);
+      });
+      var rodadasGrupos = grupos.map(function (grupo) {
+        return grupo.length > 1 ? roundRobin(grupo, false) : [];
+      });
+      var maxRodadas = rodadasGrupos.reduce(function (m, r) {
+        return Math.max(m, r.length);
+      }, 0);
+      return { confederacao: conf, vagas: vagas[conf], grupos: grupos,
+        rodadasGrupos: rodadasGrupos, maxRodadas: maxRodadas };
+    });
+    var maxRodadasGeral = planos.reduce(function (m, p) {
+      return Math.max(m, p.maxRodadas);
+    }, 0);
+    var janelas = maxRodadasGeral
+      ? janelasEliminatoriasSelecao(estado, sel.anoCopa, maxRodadasGeral) : [];
+    sel.eliminatorias = { confeds: planos.map(function (plano) {
+      var jogos = [];
+      plano.rodadasGrupos.forEach(function (rodadas, gi) {
+        rodadas.forEach(function (rodada, ri) {
+          rodada.forEach(function (par) {
+            jogos.push(jogoSelecaoNovo(par.casa, par.fora,
+              janelas[Math.min(ri, janelas.length - 1)], 'eliminatorias', gi));
+          });
+        });
+      });
+      jogos.sort(function (a, b) {
+        return a.dataISO < b.dataISO ? -1 : a.dataISO > b.dataISO ? 1 : 0;
+      });
+      var encerrada = jogos.length === 0;
+      return { confederacao: plano.confederacao, vagas: plano.vagas,
+        grupos: plano.grupos, jogos: jogos, encerrada: encerrada,
+        classificados: encerrada
+          ? plano.grupos.reduce(function (acc, g) { return acc.concat(g); }, [])
+              .slice(0, plano.vagas) : [] };
+    }) };
+    sel.copa = null;
+  }
+  function criarTimesSelecao(estado, indice, anoCopa, existentes) {
+    var times = existentes || {};
+    function adicionar(codigo, nome, bandeira, confederacao) {
+      if (times[codigo]) return;
+      times[codigo] = { codigo: codigo, nome: nome, bandeira: bandeira || codigo,
+        confederacao: confederacao, tecnico: tecnicoIASelecao(codigo, anoCopa),
+        formacao: '4-4-2', convocados: [], manual: false, ultimos: [] };
+    }
+    adicionar('BRA', 'Brasil', '🇧🇷', 'América do Sul');
+    var M = getMundo();
+    (M && M.PAISES ? M.PAISES : []).forEach(function (p) {
+      adicionar(p.codigo, p.nome, p.bandeira,
+        CONFED_SELECAO_PAIS[p.codigo] || (p.continente === 'europa' ? 'Europa' : 'América do Sul'));
+    });
+    Object.keys(PAISES_EXTRA_SELECAO).forEach(function (codigo) {
+      if (times[codigo]) return;
+      var pool = poolOrdenadoSelecao(indice, codigo);
+      var goleiros = pool.filter(function (r) { return r.jogador.pos === 'G'; }).length;
+      if (pool.length >= 18 && goleiros >= 1) {
+        var extra = PAISES_EXTRA_SELECAO[codigo];
+        adicionar(codigo, extra[0], extra[1], extra[2]);
+      }
+    });
+    return times;
+  }
+  function refrescarConvocacaoSelecao(estado, sel, codigo, indice) {
+    var time = sel.times[codigo];
+    if (!time) return [];
+    indice = indice || indiceJogadoresSelecao(estado);
+    var pool = poolOrdenadoSelecao(indice, codigo);
+    if (codigo === sel.minha && time.manual) {
+      /* Lista do usuario: so poda quem sumiu/aposentou; completa se
+         ficar inviavel (<18 ou sem goleiro disponivel). */
+      time.convocados = (time.convocados || []).filter(function (id) {
+        var reg = indice.porId[id];
+        return reg && nacSelecaoDe(reg.jogador) === codigo &&
+          elegivelSelecao(reg.jogador);
+      });
+      var temGK = time.convocados.some(function (id) {
+        var reg = indice.porId[id];
+        return reg && reg.jogador.pos === 'G' && num(reg.jogador.lesionadoDias) <= 0;
+      });
+      if (time.convocados.length < 18 || !temGK) {
+        convocacaoAutomaticaSelecao(pool).forEach(function (id) {
+          if (time.convocados.length < 23 && time.convocados.indexOf(id) < 0)
+            time.convocados.push(id);
+        });
+      }
+    } else {
+      time.convocados = convocacaoAutomaticaSelecao(pool);
+    }
+    return time.convocados;
+  }
+  function criarSelecoes(estado) {
+    var indice = indiceJogadoresSelecao(estado);
+    var anoCopa = anoCopaInicialSelecao(estado);
+    var sel = { versao: 1, anoCopa: anoCopa, tamanhoCopa: 16,
+      times: criarTimesSelecao(estado, indice, anoCopa, null),
+      minha: null, convite: null, conviteCooldownAte: null,
+      eliminatorias: { confeds: [] }, copa: null, historico: [],
+      partidaViva: null, stats: { jogos: 0, gols: 0, lesoes: 0 } };
+    estado.selecoes = sel;
+    Object.keys(sel.times).forEach(function (codigo) {
+      refrescarConvocacaoSelecao(estado, sel, codigo, indice);
+    });
+    montarEliminatoriasSelecao(estado, sel, indice);
+    return sel;
+  }
+  function arquivarUltimosSelecao(sel) {
+    Object.values(sel.times).forEach(function (time) {
+      var recentes = resultadosSelecao(sel, time.codigo).slice(0, 8);
+      if (recentes.length) time.ultimos = recentes;
+    });
+  }
+  function virarCicloSelecao(estado, sel) {
+    arquivarUltimosSelecao(sel);
+    sel.anoCopa += 4;
+    sel.copa = null;
+    sel.partidaViva = null;
+    var indice = indiceJogadoresSelecao(estado);
+    /* Novos paises viaveis entram no ciclo novo; nenhum sai. */
+    criarTimesSelecao(estado, indice, sel.anoCopa, sel.times);
+    Object.values(sel.times).forEach(function (time) {
+      if (time.codigo !== sel.minha)
+        time.tecnico = tecnicoIASelecao(time.codigo, sel.anoCopa);
+      refrescarConvocacaoSelecao(estado, sel, time.codigo, indice);
+    });
+    montarEliminatoriasSelecao(estado, sel, indice);
+  }
+  function garantirSelecoes(estado) {
+    if (!estado || typeof estado !== 'object' || !estado.clubes ||
+        !estado.tecnico) return null;
+    var sel = estado.selecoes;
+    if (!sel || typeof sel !== 'object' || !sel.times ||
+        typeof sel.times !== 'object' || !num(sel.anoCopa)) {
+      sel = criarSelecoes(estado);
+    } else {
+      /* Saneamento leve de save (tipos errados nao quebram a tela). */
+      sel.versao = 1;
+      sel.anoCopa = Math.round(num(sel.anoCopa));
+      if (!Array.isArray(sel.historico)) sel.historico = [];
+      if (!sel.stats || typeof sel.stats !== 'object')
+        sel.stats = { jogos: 0, gols: 0, lesoes: 0 };
+      if (!sel.eliminatorias || !Array.isArray(sel.eliminatorias.confeds))
+        sel.eliminatorias = { confeds: [] };
+      sel.eliminatorias.confeds.forEach(function (conf) {
+        if (!Array.isArray(conf.grupos)) conf.grupos = [];
+        if (!Array.isArray(conf.jogos)) conf.jogos = [];
+        if (!Array.isArray(conf.classificados)) conf.classificados = [];
+        conf.vagas = Math.max(0, Math.round(num(conf.vagas)));
+      });
+      if (sel.copa && (!Array.isArray(sel.copa.grupos) ||
+          !Array.isArray(sel.copa.jogos))) sel.copa = null;
+      Object.values(sel.times).forEach(function (time) {
+        if (!Array.isArray(time.convocados)) time.convocados = [];
+        if (!Array.isArray(time.ultimos)) time.ultimos = [];
+        if (!FORMACOES_PADRAO[time.formacao]) time.formacao = '4-4-2';
+        time.manual = !!time.manual;
+      });
+      if (sel.minha && !sel.times[sel.minha]) sel.minha = null;
+      if (sel.convite && (!sel.convite.codigo || !sel.times[sel.convite.codigo]))
+        sel.convite = null;
+      if (!sel.eliminatorias.confeds.length && !sel.copa) {
+        montarEliminatoriasSelecao(estado, sel, indiceJogadoresSelecao(estado));
+      }
+      /* Copa encerrada e ano novo: vira o ciclo (historico fica). */
+      if (sel.copa && sel.copa.campeao && num(estado.ano) > sel.anoCopa)
+        virarCicloSelecao(estado, sel);
+    }
+    /* Convite vencido sem resposta expira com cooldown menor. */
+    if (sel.convite && sel.convite.expiraISO &&
+        estado.dataISO > sel.convite.expiraISO) {
+      sel.convite = null;
+      sel.conviteCooldownAte = addDias(estado.dataISO, 180);
+    }
+    verificarConviteSelecao(estado);
+    /* Recarga no meio da partida viva: re-injeta pseudo-clubes/comp. */
+    if (sel.partidaViva) reinjetarPartidaVivaSelecao(estado, sel);
+    return sel;
+  }
+  function tabelaGrupoSelecao(jogos, grupo, fase) {
+    var linhas = {};
+    grupo.forEach(function (codigo) {
+      linhas[codigo] = { codigo: codigo, pontos: 0, vitorias: 0, empates: 0,
+        derrotas: 0, golsPro: 0, golsContra: 0, saldo: 0, jogos: 0 };
+    });
+    jogos.forEach(function (jogo) {
+      if (!jogo.jogado || jogo.fase !== fase) return;
+      var c = linhas[jogo.casa], f = linhas[jogo.fora];
+      if (!c || !f) return;
+      c.jogos++; f.jogos++;
+      c.golsPro += num(jogo.golsCasa); c.golsContra += num(jogo.golsFora);
+      f.golsPro += num(jogo.golsFora); f.golsContra += num(jogo.golsCasa);
+      if (jogo.golsCasa > jogo.golsFora) { c.vitorias++; f.derrotas++; c.pontos += 3; }
+      else if (jogo.golsCasa < jogo.golsFora) { f.vitorias++; c.derrotas++; f.pontos += 3; }
+      else { c.empates++; f.empates++; c.pontos++; f.pontos++; }
+    });
+    var arr = Object.values(linhas);
+    arr.forEach(function (l) { l.saldo = l.golsPro - l.golsContra; });
+    arr.sort(function (a, b) {
+      return b.pontos - a.pontos || b.vitorias - a.vitorias ||
+        b.saldo - a.saldo || b.golsPro - a.golsPro ||
+        String(a.codigo).localeCompare(String(b.codigo));
+    });
+    arr.forEach(function (l, i) { l.posicao = i + 1; });
+    return arr;
+  }
+  function classificadosConfedSelecao(conf) {
+    var candidatos = [];
+    conf.grupos.forEach(function (grupo) {
+      tabelaGrupoSelecao(conf.jogos, grupo, 'eliminatorias')
+        .forEach(function (linha) { candidatos.push(linha); });
+    });
+    candidatos.sort(function (a, b) {
+      var pa = a.jogos ? a.pontos / a.jogos : 0;
+      var pb = b.jogos ? b.pontos / b.jogos : 0;
+      var sa = a.jogos ? a.saldo / a.jogos : 0;
+      var sb = b.jogos ? b.saldo / b.jogos : 0;
+      return a.posicao - b.posicao || pb - pa || sb - sa ||
+        b.golsPro - a.golsPro || String(a.codigo).localeCompare(String(b.codigo));
+    });
+    return candidatos.slice(0, conf.vagas).map(function (l) { return l.codigo; });
+  }
+  function nomeCompeticaoSelecao(jogo) {
+    if (!jogo) return 'Seleções';
+    if (jogo.fase === 'eliminatorias') return 'Eliminatórias da Copa';
+    if (jogo.fase === 'grupos') return 'Copa do Mundo — fase de grupos';
+    if (jogo.fase === 'quartas') return 'Copa do Mundo — quartas de final';
+    if (jogo.fase === 'semi') return 'Copa do Mundo — semifinal';
+    if (jogo.fase === 'final') return 'Copa do Mundo — final';
+    return 'Copa do Mundo';
+  }
+  function refsJogosSelecao(sel) {
+    var refs = [];
+    (sel.eliminatorias.confeds || []).forEach(function (conf) {
+      conf.jogos.forEach(function (jogo, idx) {
+        refs.push({ origem: 'elim', confederacao: conf.confederacao,
+          jogoIdx: idx, jogo: jogo, dataISO: jogo.dataISO });
+      });
+    });
+    if (sel.copa) sel.copa.jogos.forEach(function (jogo, idx) {
+      refs.push({ origem: 'copa', confederacao: null, jogoIdx: idx,
+        jogo: jogo, dataISO: jogo.dataISO });
+    });
+    refs.sort(function (a, b) {
+      return a.dataISO < b.dataISO ? -1 : a.dataISO > b.dataISO ? 1 : 0;
+    });
+    return refs;
+  }
+  function resultadosSelecao(sel, codigo) {
+    return refsJogosSelecao(sel).filter(function (ref) {
+      return ref.jogo.jogado &&
+        (ref.jogo.casa === codigo || ref.jogo.fora === codigo);
+    }).map(function (ref) {
+      var jogo = ref.jogo, casa = jogo.casa === codigo;
+      var adv = sel.times[casa ? jogo.fora : jogo.casa];
+      return { dataISO: jogo.dataISO,
+        adversarioNome: adv ? adv.nome : (casa ? jogo.fora : jogo.casa),
+        golsPro: casa ? num(jogo.golsCasa) : num(jogo.golsFora),
+        golsContra: casa ? num(jogo.golsFora) : num(jogo.golsCasa),
+        competicao: nomeCompeticaoSelecao(jogo) };
+    }).sort(function (a, b) {
+      return a.dataISO < b.dataISO ? 1 : a.dataISO > b.dataISO ? -1 : 0;
+    });
+  }
+  function proximoJogoSelecaoInterno(estado) {
+    var sel = estado && estado.selecoes;
+    if (!sel || !sel.minha) return null;
+    var refs = refsJogosSelecao(sel).filter(function (ref) {
+      return !ref.jogo.jogado && ref.jogo.casa && ref.jogo.fora &&
+        (ref.jogo.casa === sel.minha || ref.jogo.fora === sel.minha);
+    });
+    return refs.length ? refs[0] : null;
+  }
+  function proximoJogoSelecao(estado) {
+    var sel = garantirSelecoes(estado);
+    if (!sel || !sel.minha) return null;
+    var ref = proximoJogoSelecaoInterno(estado);
+    if (!ref) return null;
+    /* So anuncia vencido ou dentro de 7 dias (contrato com a UI). */
+    if (diffDias(estado.dataISO, ref.dataISO) > 7) return null;
+    var casa = ref.jogo.casa === sel.minha;
+    var adv = sel.times[casa ? ref.jogo.fora : ref.jogo.casa];
+    return { dataISO: ref.dataISO,
+      adversarioNome: adv ? adv.nome : (casa ? ref.jogo.fora : ref.jogo.casa),
+      competicao: nomeCompeticaoSelecao(ref.jogo), casa: casa };
+  }
+  function jogosSelecaoDevidos(estado, limiteISO, exclusivo, incluirUsuario) {
+    var sel = estado.selecoes;
+    if (!sel) return [];
+    return refsJogosSelecao(sel).filter(function (ref) {
+      if (ref.jogo.jogado || !ref.jogo.casa || !ref.jogo.fora) return false;
+      if (!incluirUsuario && sel.minha &&
+          (ref.jogo.casa === sel.minha || ref.jogo.fora === sel.minha))
+        return false;
+      return exclusivo ? ref.dataISO < limiteISO : ref.dataISO <= limiteISO;
+    });
+  }
+  function processarSelecoesAte(estado, limiteISO, exclusivo) {
+    var processados = 0, guarda = 0;
+    while (guarda++ < 12) {
+      var devidos = jogosSelecaoDevidos(estado, limiteISO, exclusivo, false);
+      if (!devidos.length) break;
+      devidos.forEach(function (ref) {
+        if (!ref.jogo.jogado) { simularJogoSelecao(estado, ref); processados++; }
+      });
+    }
+    return processados;
+  }
+  /* ---------- Pseudo-clube transitório + injeção ---------- */
+  var CORES_SELECAO = { BRA: ['#009739', '#ffdf00'], ARG: ['#75aadb', '#ffffff'],
+    ENG: ['#ffffff', '#cf081f'], ESP: ['#aa151b', '#f1bf00'],
+    DEU: ['#ffffff', '#000000'], FRA: ['#002654', '#ffffff'],
+    ITA: ['#0064aa', '#ffffff'], POR: ['#046a38', '#da291c'],
+    NLD: ['#ff6600', '#ffffff'], URY: ['#5caddb', '#ffffff'],
+    MEX: ['#006847', '#ffffff'], USA: ['#3c3b6e', '#ffffff'] };
+  function pseudoClubeSelecao(estado, sel, codigo, indice, compId, convocadosIds) {
+    var time = sel.times[codigo];
+    var elenco = (convocadosIds || time.convocados || []).map(function (id) {
+      var reg = indice.porId[id];
+      return reg ? reg.jogador : null;
+    }).filter(Boolean);
+    var cores = CORES_SELECAO[codigo] || ['#2255aa', '#ffffff'];
+    var tatica = taticaPadrao();
+    tatica.formacao = time.formacao || '4-4-2';
+    if (codigo === sel.minha) {
+      var meuClube = estado.clubes[estado.tecnico.clubeId] ||
+        (sel.partidaViva && estado.clubes[sel.partidaViva.clubeIdReal]);
+      if (meuClube && meuClube.tatica) {
+        tatica.estilo = meuClube.tatica.estilo || 'equilibrado';
+        tatica.marcacao = meuClube.tatica.marcacao || 'normal';
+        tatica.concentrar = meuClube.tatica.concentrar || 'meio';
+      }
+    }
+    var clube = {
+      id: 'SEL-' + codigo, selecaoCodigo: codigo, nome: time.nome,
+      uf: null, pais: codigo, liga: 'SEL', continente: time.confederacao,
+      divisao: 1, forca: forcaSelecaoPool(poolOrdenadoSelecao(indice, codigo)),
+      cor1: cores[0], cor2: cores[1], cor3: null, padrao: null, forma: null,
+      estadio: 'Estádio Nacional', cidade: time.nome,
+      tecnico: codigo === sel.minha ? estado.tecnico.nome : time.tecnico,
+      caixa: 0, confiancaDir: 80, confiancaTor: 75, moral: 60,
+      estadioSetores: setoresDeCapacidade(60000), capacidade: 60000,
+      elenco: elenco, juniores: [], funcionarios: [], tatica: tatica,
+      financas: financasVazias(), emprestimo: { saldo: 0, jurosMensal: 0.02 },
+      emprestimoSaldo: 0, salariosEmprestadosFora: 0,
+      patrocinio: { nome: 'Patrocinador', mensal: 0 }, patrocinioMensal: 0,
+      sequenciaSemVencer: 0, rankingPontos: 0, treinoFoco: 'equilibrado',
+      _compAtual: compId
+    };
+    var xi = escolherXI(clube, tatica);
+    clube.tatica.titulares = xi.titulares;
+    clube.tatica.reservas = xi.reservas;
+    garantirEscalacao(clube);
+    clube._compAtual = compId;
+    return clube;
+  }
+  var CAMPOS_SNAPSHOT_SELECAO = ['golsTemporada', 'assistenciasTemporada',
+    'jogosTemporada', 'somaNotas', 'notaMedia', 'jogosBase',
+    'cartoesAmarelos', 'jogosSemEntrar'];
+  function snapshotStatsSelecao(indice, ids) {
+    var snap = {};
+    ids.forEach(function (id) {
+      var reg = indice.porId[id];
+      if (!reg) return;
+      snap[id] = CAMPOS_SNAPSHOT_SELECAO.map(function (campo) {
+        return num(reg.jogador[campo]);
+      });
+    });
+    return snap;
+  }
+  function restaurarStatsSelecao(estado, snap) {
+    if (!snap) return;
+    var indice = indiceJogadoresSelecao(estado);
+    Object.keys(snap).forEach(function (id) {
+      var reg = indice.porId[id];
+      if (!reg) return;
+      CAMPOS_SNAPSHOT_SELECAO.forEach(function (campo, i) {
+        reg.jogador[campo] = snap[id][i];
+      });
+    });
+  }
+  function compIdSelecao(sel, ref) {
+    return ref.origem === 'copa' ? 'selecao-copa-' + sel.anoCopa
+      : 'selecao-elim-' + sel.anoCopa + '-' + normKey(ref.confederacao);
+  }
+  function injetarJogoSelecao(estado, ref, opcoes) {
+    opcoes = opcoes || {};
+    var sel = estado.selecoes;
+    var indice = indiceJogadoresSelecao(estado);
+    var compId = compIdSelecao(sel, ref);
+    var convocadosCasa, convocadosFora;
+    if (opcoes.convocados) {
+      convocadosCasa = opcoes.convocados.casa.slice();
+      convocadosFora = opcoes.convocados.fora.slice();
+    } else {
+      convocadosCasa = refrescarConvocacaoSelecao(estado, sel, ref.jogo.casa, indice).slice();
+      convocadosFora = refrescarConvocacaoSelecao(estado, sel, ref.jogo.fora, indice).slice();
+    }
+    var clubeCasa = pseudoClubeSelecao(estado, sel, ref.jogo.casa, indice, compId, convocadosCasa);
+    var clubeFora = pseudoClubeSelecao(estado, sel, ref.jogo.fora, indice, compId, convocadosFora);
+    estado.clubes[clubeCasa.id] = clubeCasa;
+    estado.clubes[clubeFora.id] = clubeFora;
+    var fasePseudo = ref.jogo.fase === 'eliminatorias' ? 'liga' : ref.jogo.fase;
+    var jogoPseudo = { casa: clubeCasa.id, fora: clubeFora.id,
+      golsCasa: null, golsFora: null, jogado: false,
+      dataISO: ref.jogo.dataISO, fase: fasePseudo,
+      grupo: ref.jogo.grupo, detalhe: null };
+    var comp = { id: compId, tipo: 'selecao',
+      nome: nomeCompeticaoSelecao(ref.jogo), fase: 'liga',
+      rodadas: [[jogoPseudo]],
+      participantes: [clubeCasa.id, clubeFora.id], campeaoId: null,
+      selRef: { origem: ref.origem, confederacao: ref.confederacao,
+        jogoIdx: ref.jogoIdx },
+      _snapshotStats: snapshotStatsSelecao(indice,
+        convocadosCasa.concat(convocadosFora)) };
+    estado.competicoes = (estado.competicoes || []).filter(function (c) {
+      return c.tipo !== 'selecao';
+    });
+    estado.competicoes.push(comp);
+    return { comp: comp, jogoPseudo: jogoPseudo,
+      convocados: { casa: convocadosCasa, fora: convocadosFora } };
+  }
+  function limparInjecaoSelecao(estado) {
+    Object.keys(estado.clubes || {}).forEach(function (id) {
+      if (estado.clubes[id] && estado.clubes[id].selecaoCodigo)
+        delete estado.clubes[id];
+    });
+    estado.competicoes = (estado.competicoes || []).filter(function (c) {
+      return c.tipo !== 'selecao';
+    });
+  }
+  function simularJogoSelecao(estado, ref) {
+    var sel = estado.selecoes;
+    if (!sel || ref.jogo.jogado) return null;
+    var injecao = injetarJogoSelecao(estado, ref);
+    return simularJogoRapido(estado, injecao.comp, injecao.jogoPseudo);
+  }
+  function reinjetarPartidaVivaSelecao(estado, sel) {
+    var viva = sel.partidaViva;
+    if (!viva) return null;
+    var jaInjetado = (estado.competicoes || []).some(function (c) {
+      return c.tipo === 'selecao';
+    });
+    if (jaInjetado && estado.tecnico.clubeId === 'SEL-' + sel.minha)
+      return viva;
+    var ref = refsJogosSelecao(sel).find(function (r) {
+      return r.origem === viva.origem &&
+        r.confederacao === viva.confederacao && r.jogoIdx === viva.jogoIdx;
+    });
+    if (!ref || ref.jogo.jogado) { sel.partidaViva = null; return null; }
+    var injecao = injetarJogoSelecao(estado, ref,
+      { convocados: viva.convocados });
+    injecao.comp._snapshotStats = viva.snapshot || injecao.comp._snapshotStats;
+    estado.tecnico.clubeId = 'SEL-' + sel.minha;
+    return viva;
+  }
+  function prepararPartidaSelecao(estado) {
+    var sel = garantirSelecoes(estado);
+    if (!sel || !sel.minha) return null;
+    if (sel.partidaViva) {
+      reinjetarPartidaVivaSelecao(estado, sel);
+      var compViva = (estado.competicoes || []).find(function (c) {
+        return c.tipo === 'selecao';
+      });
+      return compViva ? { competicaoId: compViva.id, rodadaIdx: 0, jogoIdx: 0 } : null;
+    }
+    var ref = proximoJogoSelecaoInterno(estado);
+    if (!ref) return null;
+    if (diffDias(estado.dataISO, ref.jogo.dataISO) > 7) return null;
+    var injecao = injetarJogoSelecao(estado, ref);
+    sel.partidaViva = { origem: ref.origem, confederacao: ref.confederacao,
+      jogoIdx: ref.jogoIdx, dataISO: ref.jogo.dataISO,
+      casa: ref.jogo.casa, fora: ref.jogo.fora,
+      clubeIdReal: estado.tecnico.clubeId,
+      convocados: injecao.convocados,
+      snapshot: injecao.comp._snapshotStats };
+    estado.tecnico.clubeId = 'SEL-' + sel.minha;
+    return { competicaoId: injecao.comp.id, rodadaIdx: 0, jogoIdx: 0 };
+  }
+  /* Registro pos-jogo (chamado por aplicarResultado): transfere o
+     placar/autores p/ estado.selecoes, devolve stats de clube,
+     aplica desgaste/moral extra, noticias importantes, avanca as
+     fases (classificados/Copa/mata-mata/campeao) e limpa a injecao. */
+  function registrarResultadoSelecao(estado, comp, jogoPseudo, detalhe, lados) {
+    var sel = estado.selecoes;
+    var clubeIdReal = sel && sel.partidaViva
+      ? sel.partidaViva.clubeIdReal : estado.tecnico.clubeId;
+    try {
+      if (!sel || !comp.selRef) return;
+      var ref = refsJogosSelecao(sel).find(function (r) {
+        return r.origem === comp.selRef.origem &&
+          r.confederacao === comp.selRef.confederacao &&
+          r.jogoIdx === comp.selRef.jogoIdx;
+      });
+      if (!ref || ref.jogo.jogado) return;
+      var jogo = ref.jogo;
+      jogo.golsCasa = num(jogoPseudo.golsCasa);
+      jogo.golsFora = num(jogoPseudo.golsFora);
+      jogo.jogado = true;
+      jogo.gols = (detalhe.gols || []).map(function (g) {
+        return { jogadorId: g.jogadorId, nome: g.nome, lado: g.lado };
+      });
+      jogo.vencedor = detalhe.vencedorId
+        ? String(detalhe.vencedorId).replace(/^SEL-/, '')
+        : (jogo.golsCasa > jogo.golsFora ? jogo.casa
+          : jogo.golsFora > jogo.golsCasa ? jogo.fora : null);
+      restaurarStatsSelecao(estado, comp._snapshotStats);
+      sel.stats = sel.stats || { jogos: 0, gols: 0, lesoes: 0 };
+      sel.stats.jogos++;
+      sel.stats.gols += jogo.golsCasa + jogo.golsFora;
+      sel.stats.lesoes += (detalhe.lesoes || []).length;
+      var indice = indiceJogadoresSelecao(estado);
+      /* Desgaste/moral medidos alem do motor. */
+      lados.forEach(function (lado, li) {
+        var codigo = lado.clube.selecaoCodigo;
+        var time = sel.times[codigo];
+        if (time && codigo !== sel.minha && lado.tatica &&
+            FORMACOES_PADRAO[lado.tatica.formacao])
+          time.formacao = lado.tatica.formacao;
+        var resultado = lado.gols > lados[1 - li].gols ? 1
+          : lado.gols === lados[1 - li].gols ? 0 : -1;
+        (lado.clube.elenco || []).forEach(function (j) {
+          var minutos = lado.minutos && lado.minutos[j.id] != null
+            ? lado.minutos[j.id] : 0;
+          j.energia = clamp(num(j.energia, 100) - (minutos > 0 ? 4 : 2), 5, 100);
+          var reg = indice.porId[j.id];
+          var clubeReal = reg ? reg.clube : lado.clube;
+          ajustarMoral(j, clubeReal, 1, 'selecao'); /* convocacao */
+          if (minutos > 0)
+            ajustarMoral(j, clubeReal,
+              resultado > 0 ? 2 : resultado === 0 ? 0.5 : -1.5, 'resultado');
+        });
+      });
+      /* Lesao em selecao de jogador do clube do usuario: importante. */
+      (detalhe.lesoes || []).forEach(function (les) {
+        var reg = indice.porId[les.jogadorId];
+        if (!reg || reg.clube.id !== clubeIdReal) return;
+        adicionarNoticia(estado, {
+          tipo: 'selecao_lesao', dataISO: jogo.dataISO,
+          titulo: les.nome + ' se lesionou na seleção',
+          texto: les.nome + ' (' + reg.clube.nome + ') se machucou defendendo ' +
+            (sel.times[les.lado === 0 ? jogo.casa : jogo.fora] || {}).nome +
+            ' e deve ficar cerca de ' + Math.ceil(num(les.dias)) + ' dias fora.',
+          chave: 'selecao-lesao|' + jogo.dataISO + '|' + les.jogadorId,
+          acao: { tela: 'selecoes', clubeId: clubeIdReal, jogadorId: les.jogadorId }
+        });
+      });
+      /* Resultado da selecao do usuario: importante. */
+      if (sel.minha && (jogo.casa === sel.minha || jogo.fora === sel.minha)) {
+        var minhaCasa = jogo.casa === sel.minha;
+        var golsPro = minhaCasa ? jogo.golsCasa : jogo.golsFora;
+        var golsContra = minhaCasa ? jogo.golsFora : jogo.golsCasa;
+        var veredito = golsPro > golsContra ? 'Vitória'
+          : golsPro === golsContra ? 'Empate' : 'Derrota';
+        adicionarNoticia(estado, {
+          tipo: 'selecao_resultado', dataISO: jogo.dataISO,
+          titulo: veredito + ' da seleção: ' + sel.times[jogo.casa].nome + ' ' +
+            jogo.golsCasa + ' x ' + jogo.golsFora + ' ' + sel.times[jogo.fora].nome,
+          texto: nomeCompeticaoSelecao(jogo) + ': sua seleção ' +
+            (veredito === 'Vitória' ? 'venceu' : veredito === 'Empate'
+              ? 'empatou' : 'perdeu') + ' por ' + golsPro + ' a ' + golsContra + '.',
+          chave: 'selecao-resultado|' + sel.anoCopa + '|' + jogo.dataISO + '|' +
+            jogo.casa + '|' + jogo.fora,
+          acao: { tela: 'selecoes', clubeId: clubeIdReal }
+        });
+      }
+      verificarFasesSelecoes(estado, sel);
+    } finally {
+      limparInjecaoSelecao(estado);
+      if (sel && sel.partidaViva) {
+        estado.tecnico.clubeId = sel.partidaViva.clubeIdReal;
+        sel.partidaViva = null;
+      }
+    }
+  }
+  function demitirUsuarioSelecao(estado, sel, motivo) {
+    if (!sel.minha) return;
+    var time = sel.times[sel.minha];
+    adicionarNoticia(estado, {
+      tipo: 'selecao_demissao', dataISO: estado.dataISO,
+      titulo: 'Você foi demitido da seleção ' + (time ? time.nome : sel.minha),
+      texto: motivo + ' A federação decidiu trocar o comando da seleção. ' +
+        'Seu trabalho no clube continua normalmente.',
+      chave: 'selecao-demissao|' + sel.anoCopa + '|' + sel.minha + '|' + estado.dataISO,
+      acao: { tela: 'selecoes', clubeId: estado.tecnico.clubeId }
+    });
+    if (time) { time.tecnico = tecnicoIASelecao(sel.minha, sel.anoCopa + 4); time.manual = false; }
+    sel.minha = null;
+    sel.conviteCooldownAte = iso(sel.anoCopa + 1, 1, 5);
+    estado.tecnico.reputacaoAjuste = clamp(
+      num(estado.tecnico.reputacaoAjuste) - 4, -25, 15);
+  }
+  function forcaRankingSelecao(estado, sel, codigo, indice) {
+    return forcaSelecaoPool(poolOrdenadoSelecao(
+      indice || indiceJogadoresSelecao(estado), codigo));
+  }
+  function selecaoForteSelecao(estado, sel, codigo) {
+    var indice = indiceJogadoresSelecao(estado);
+    var forcas = Object.keys(sel.times).map(function (cod) {
+      return forcaRankingSelecao(estado, sel, cod, indice);
+    }).sort(function (a, b) { return b - a; });
+    var mediana = forcas[Math.floor(forcas.length / 2)] || 0;
+    return forcaRankingSelecao(estado, sel, codigo, indice) >= mediana;
+  }
+  function montarCopaSelecao(estado, sel) {
+    var classificados = [];
+    sel.eliminatorias.confeds.forEach(function (conf) {
+      classificados = classificados.concat(conf.classificados);
+    });
+    var indice = indiceJogadoresSelecao(estado);
+    classificados = classificados.slice(0, sel.tamanhoCopa).sort(function (a, b) {
+      return forcaRankingSelecao(estado, sel, b, indice) -
+        forcaRankingSelecao(estado, sel, a, indice);
+    });
+    var nGrupos = Math.max(1, classificados.length / 4);
+    var grupos = [];
+    for (var g = 0; g < nGrupos; g++) grupos.push([]);
+    classificados.forEach(function (codigo, i) {
+      var volta = Math.floor(i / nGrupos) % 2 === 1;
+      grupos[volta ? nGrupos - 1 - (i % nGrupos) : i % nGrupos].push(codigo);
+    });
+    var datas = datasCopaSelecao(estado, sel.anoCopa);
+    var jogos = [];
+    grupos.forEach(function (grupo, gi) {
+      roundRobin(grupo, false).forEach(function (rodada, ri) {
+        rodada.forEach(function (par) {
+          jogos.push(jogoSelecaoNovo(par.casa, par.fora,
+            datas.grupos[Math.min(ri, datas.grupos.length - 1)], 'grupos', gi));
+        });
+      });
+    });
+    jogos.sort(function (a, b) {
+      return a.dataISO < b.dataISO ? -1 : a.dataISO > b.dataISO ? 1 : 0;
+    });
+    sel.copa = { ano: sel.anoCopa, grupos: grupos, jogos: jogos,
+      datas: datas, campeao: null, vice: null, artilheiro: null,
+      quartasMontadas: false, semiMontada: false, finalMontada: false };
+    if (sel.minha && classificados.indexOf(sel.minha) >= 0) {
+      estado.tecnico.rankingPontos = num(estado.tecnico.rankingPontos) + 100;
+    }
+  }
+  function atualizarArtilheiroCopaSelecao(sel) {
+    if (!sel.copa) return;
+    var porJogador = {};
+    sel.copa.jogos.forEach(function (jogo) {
+      (jogo.gols || []).forEach(function (g) {
+        if (!g.jogadorId) return;
+        var reg = porJogador[g.jogadorId] ||
+          (porJogador[g.jogadorId] = { jogadorId: g.jogadorId, nome: g.nome, gols: 0 });
+        reg.gols++;
+      });
+    });
+    var lista = Object.values(porJogador).sort(function (a, b) {
+      return b.gols - a.gols || String(a.nome).localeCompare(String(b.nome));
+    });
+    sel.copa.artilheiro = lista.length && lista[0].gols > 0 ? lista[0] : null;
+  }
+  function verificarFasesSelecoes(estado, sel) {
+    /* Eliminatorias: confederacao encerrada define classificados. */
+    var todasEncerradas = true;
+    sel.eliminatorias.confeds.forEach(function (conf) {
+      if (conf.encerrada) return;
+      if (conf.jogos.some(function (j) { return !j.jogado; })) {
+        todasEncerradas = false; return;
+      }
+      conf.encerrada = true;
+      conf.classificados = classificadosConfedSelecao(conf);
+      if (sel.minha && conf.grupos.some(function (g) {
+        return g.indexOf(sel.minha) >= 0;
+      })) {
+        var classificou = conf.classificados.indexOf(sel.minha) >= 0;
+        adicionarNoticia(estado, {
+          tipo: 'selecao_classificacao', dataISO: estado.dataISO,
+          titulo: classificou
+            ? 'Sua seleção está na Copa do Mundo ' + sel.anoCopa + '!'
+            : 'Sua seleção ficou fora da Copa do Mundo ' + sel.anoCopa,
+          texto: classificou
+            ? 'A classificação veio nas eliminatórias da ' + conf.confederacao +
+              '. A Copa acontece em junho/julho de ' + sel.anoCopa + '.'
+            : 'A campanha nas eliminatórias da ' + conf.confederacao +
+              ' não foi suficiente para garantir vaga na Copa.',
+          chave: 'selecao-classificacao|' + sel.anoCopa + '|' + sel.minha,
+          acao: { tela: 'selecoes', clubeId: estado.tecnico.clubeId }
+        });
+        if (!classificou && selecaoForteSelecao(estado, sel, sel.minha)) {
+          demitirUsuarioSelecao(estado, sel,
+            'Ficar fora da Copa com uma seleção forte pesou.');
+        }
+      }
+    });
+    if (sel.eliminatorias.confeds.some(function (c) { return !c.encerrada; }))
+      todasEncerradas = false;
+    if (todasEncerradas && !sel.copa && sel.tamanhoCopa >= 4)
+      montarCopaSelecao(estado, sel);
+    if (!sel.copa) return;
+    atualizarArtilheiroCopaSelecao(sel);
+    var copa = sel.copa;
+    var gruposEncerrados = copa.jogos.filter(function (j) {
+      return j.fase === 'grupos';
+    }).every(function (j) { return j.jogado; });
+    if (gruposEncerrados && !copa.quartasMontadas && copa.grupos.length >= 2) {
+      copa.quartasMontadas = true;
+      var tabelas = copa.grupos.map(function (grupo) {
+        return tabelaGrupoSelecao(copa.jogos, grupo, 'grupos');
+      });
+      var pares = [];
+      for (var g = 0; g < tabelas.length; g += 2) {
+        var a = tabelas[g], b = tabelas[g + 1] || tabelas[0];
+        if (a[0] && b[1]) pares.push([a[0].codigo, b[1].codigo]);
+        if (b[0] && a[1]) pares.push([b[0].codigo, a[1].codigo]);
+      }
+      var faseMata = pares.length === 4 ? 'quartas'
+        : pares.length === 2 ? 'semi' : 'final';
+      pares.forEach(function (par) {
+        copa.jogos.push(jogoSelecaoNovo(par[0], par[1],
+          copa.datas[faseMata] || copa.datas.quartas, faseMata, null));
+      });
+      if (faseMata === 'semi') copa.semiMontada = true;
+      if (faseMata === 'final') copa.finalMontada = true;
+      if (sel.minha) {
+        var naMata = pares.some(function (par) {
+          return par[0] === sel.minha || par[1] === sel.minha;
+        });
+        var minhaLinha = null;
+        tabelas.forEach(function (tab) {
+          tab.forEach(function (l) { if (l.codigo === sel.minha) minhaLinha = l; });
+        });
+        if (minhaLinha) {
+          adicionarNoticia(estado, {
+            tipo: 'selecao_classificacao', dataISO: estado.dataISO,
+            titulo: naMata ? 'Sua seleção avançou na Copa!'
+              : 'Sua seleção caiu na fase de grupos da Copa',
+            texto: naMata
+              ? 'Classificação para o mata-mata da Copa do Mundo ' + sel.anoCopa + '.'
+              : 'A campanha terminou na fase de grupos, com ' +
+                minhaLinha.pontos + ' pontos.',
+            chave: 'selecao-copa-grupos|' + sel.anoCopa + '|' + sel.minha,
+            acao: { tela: 'selecoes', clubeId: estado.tecnico.clubeId }
+          });
+          if (!naMata && minhaLinha.pontos <= 1 &&
+              selecaoForteSelecao(estado, sel, sel.minha)) {
+            demitirUsuarioSelecao(estado, sel,
+              'A campanha péssima na Copa pesou.');
+          }
+        }
+      }
+    }
+    [['quartas', 'semi'], ['semi', 'final']].forEach(function (passo) {
+      var de = passo[0], para = passo[1];
+      var flag = para === 'semi' ? 'semiMontada' : 'finalMontada';
+      if (copa[flag]) return;
+      var jogosDe = copa.jogos.filter(function (j) { return j.fase === de; });
+      if (!jogosDe.length || jogosDe.some(function (j) { return !j.jogado; }))
+        return;
+      copa[flag] = true;
+      var vencedores = jogosDe.map(function (j) { return j.vencedor; });
+      for (var i = 0; i + 1 < vencedores.length; i += 2) {
+        copa.jogos.push(jogoSelecaoNovo(vencedores[i], vencedores[i + 1],
+          copa.datas[para], para, null));
+      }
+    });
+    var finalJogo = copa.jogos.find(function (j) { return j.fase === 'final'; });
+    if (finalJogo && finalJogo.jogado && !copa.campeao) {
+      copa.campeao = finalJogo.vencedor;
+      copa.vice = finalJogo.casa === copa.campeao ? finalJogo.fora : finalJogo.casa;
+      atualizarArtilheiroCopaSelecao(sel);
+      var jaHistorico = sel.historico.some(function (h) {
+        return h.ano === sel.anoCopa;
+      });
+      if (!jaHistorico) {
+        sel.historico.push({ ano: sel.anoCopa,
+          campeao: sel.times[copa.campeao] ? sel.times[copa.campeao].nome : copa.campeao,
+          vice: sel.times[copa.vice] ? sel.times[copa.vice].nome : copa.vice,
+          artilheiro: copa.artilheiro ? copa.artilheiro.nome : null,
+          artilheiroGols: copa.artilheiro ? copa.artilheiro.gols : 0 });
+      }
+      var souCampeao = sel.minha && copa.campeao === sel.minha;
+      if (souCampeao) {
+        estado.tecnico.titulos = estado.tecnico.titulos || [];
+        estado.tecnico.titulos.push({
+          competicao: 'Copa do Mundo ' + sel.anoCopa, ano: sel.anoCopa });
+        estado.tecnico.rankingPontos = num(estado.tecnico.rankingPontos) + 600;
+        estado.tecnico.reputacaoAjuste = clamp(
+          num(estado.tecnico.reputacaoAjuste) + 6, -25, 15);
+      } else if (sel.minha && copa.vice === sel.minha) {
+        estado.tecnico.rankingPontos = num(estado.tecnico.rankingPontos) + 200;
+      }
+      adicionarNoticia(estado, {
+        tipo: 'selecao_copa', dataISO: finalJogo.dataISO,
+        titulo: (sel.times[copa.campeao] || {}).nome +
+          ' campeão da Copa do Mundo ' + sel.anoCopa + '!',
+        texto: souCampeao
+          ? 'Você levantou a taça com a sua seleção, vencendo ' +
+            (sel.times[copa.vice] || {}).nome + ' na final por ' +
+            finalJogo.golsCasa + ' a ' + finalJogo.golsFora + '.'
+          : 'A final terminou ' + (sel.times[finalJogo.casa] || {}).nome + ' ' +
+            finalJogo.golsCasa + ' x ' + finalJogo.golsFora + ' ' +
+            (sel.times[finalJogo.fora] || {}).nome + '.' +
+            (copa.artilheiro ? ' Artilheiro: ' + copa.artilheiro.nome +
+              ', com ' + copa.artilheiro.gols + ' gols.' : ''),
+        chave: 'selecao-copa-campeao|' + sel.anoCopa,
+        acao: { tela: 'selecoes', clubeId: estado.tecnico.clubeId }
+      });
+    }
+  }
+  /* ---------- Convite / aceitar / recusar / renunciar ---------- */
+  function verificarConviteSelecao(estado) {
+    var sel = estado && estado.selecoes;
+    if (!sel || sel.minha || sel.convite) return null;
+    if (sel.conviteCooldownAte && estado.dataISO < sel.conviteCooldownAte)
+      return null;
+    var codigo = NAC_ALIAS_SELECAO[estado.tecnico.nac] || estado.tecnico.nac || 'BRA';
+    var time = sel.times[codigo];
+    if (!time) return null;
+    var forca = forcaRankingSelecao(estado, sel, codigo);
+    var necessaria = clamp(Math.round(30 + (forca - 40) * 1.2), 35, 75);
+    var reputacao = reputacaoTecnico(estado).valor;
+    if (reputacao < necessaria) return null;
+    sel.convite = { codigo: codigo, dataISO: estado.dataISO,
+      expiraISO: addDias(estado.dataISO, 60) };
+    adicionarNoticia(estado, {
+      tipo: 'selecao_convite', dataISO: estado.dataISO,
+      titulo: 'Convite para comandar a seleção ' + time.nome + '!',
+      texto: 'Sua reputação (' + reputacao + '/100) chamou a atenção da ' +
+        'federação: você foi convidado para ser o técnico da seleção ' +
+        time.nome + ' sem largar seu clube. Aceite ou recuse na tela de Seleções.',
+      chave: 'selecao-convite|' + codigo + '|' + estado.dataISO,
+      acao: { tela: 'selecoes', clubeId: estado.tecnico.clubeId }
+    });
+    return sel.convite;
+  }
+  function aceitarConviteSelecao(estado) {
+    var sel = garantirSelecoes(estado);
+    if (!sel || !sel.convite) return { ok: false, erro: 'Sem convite pendente.' };
+    if (sel.minha) return { ok: false, erro: 'Você já comanda uma seleção.' };
+    var codigo = sel.convite.codigo;
+    sel.minha = codigo;
+    sel.convite = null;
+    sel.times[codigo].tecnico = estado.tecnico.nome;
+    sel.times[codigo].manual = false;
+    refrescarConvocacaoSelecao(estado, sel, codigo);
+    adicionarNoticia(estado, {
+      tipo: 'selecao_tecnico', dataISO: estado.dataISO,
+      titulo: estado.tecnico.nome + ' assume a seleção ' + sel.times[codigo].nome,
+      texto: 'Você é o novo técnico da seleção ' + sel.times[codigo].nome +
+        ', acumulando o cargo com o seu clube. Monte a convocação na tela de Seleções.',
+      chave: 'selecao-assume|' + codigo + '|' + estado.dataISO,
+      acao: { tela: 'selecoes', clubeId: estado.tecnico.clubeId }
+    });
+    return { ok: true, codigo: codigo };
+  }
+  function recusarConviteSelecao(estado) {
+    var sel = garantirSelecoes(estado);
+    if (!sel || !sel.convite) return { ok: false, erro: 'Sem convite pendente.' };
+    sel.convite = null;
+    /* Sem punicao: novo convite so apos 1 ano. */
+    sel.conviteCooldownAte = addDias(estado.dataISO, 365);
+    return { ok: true };
+  }
+  function renunciarSelecao(estado) {
+    var sel = garantirSelecoes(estado);
+    if (!sel || !sel.minha) return { ok: false, erro: 'Você não comanda uma seleção.' };
+    if (sel.partidaViva)
+      return { ok: false, erro: 'Termine a partida da seleção antes de renunciar.' };
+    var codigo = sel.minha, time = sel.times[codigo];
+    if (time) { time.tecnico = tecnicoIASelecao(codigo, sel.anoCopa + 4); time.manual = false; }
+    sel.minha = null;
+    sel.conviteCooldownAte = addDias(estado.dataISO, 180);
+    adicionarNoticia(estado, {
+      tipo: 'selecao_renuncia', dataISO: estado.dataISO,
+      titulo: 'Você renunciou ao comando da seleção ' + (time ? time.nome : codigo),
+      texto: 'A federação vai buscar um novo técnico. Seu trabalho no clube continua.',
+      chave: 'selecao-renuncia|' + codigo + '|' + estado.dataISO,
+      acao: { tela: 'selecoes', clubeId: estado.tecnico.clubeId }
+    });
+    return { ok: true };
+  }
+  /* ---------- API de leitura/edição p/ a UI ---------- */
+  function linhaTabelaResumoSelecao(sel, linha, classificado) {
+    var time = sel.times[linha.codigo];
+    return { codigo: linha.codigo, nome: time ? time.nome : linha.codigo,
+      pontos: linha.pontos, vitorias: linha.vitorias, empates: linha.empates,
+      derrotas: linha.derrotas, golsPro: linha.golsPro,
+      golsContra: linha.golsContra, saldo: linha.saldo, jogos: linha.jogos,
+      classificado: !!classificado };
+  }
+  function faseAtualSelecoes(estado, sel) {
+    if (sel.copa && sel.copa.campeao)
+      return 'Copa do Mundo ' + sel.anoCopa + ' encerrada — campeão: ' +
+        ((sel.times[sel.copa.campeao] || {}).nome || sel.copa.campeao);
+    if (sel.copa) {
+      var pendente = sel.copa.jogos.find(function (j) { return !j.jogado; });
+      var fase = pendente ? pendente.fase : 'final';
+      return 'Copa do Mundo ' + sel.anoCopa + ' — ' +
+        (fase === 'grupos' ? 'fase de grupos' : fase === 'quartas'
+          ? 'quartas de final' : fase === 'semi' ? 'semifinais' : 'final');
+    }
+    var algumJogado = sel.eliminatorias.confeds.some(function (conf) {
+      return conf.jogos.some(function (j) { return j.jogado; });
+    });
+    var primeiroJogo = refsJogosSelecao(sel).find(function (r) {
+      return !r.jogo.jogado;
+    });
+    if (!algumJogado && primeiroJogo &&
+        diffDias(estado.dataISO, primeiroJogo.dataISO) > 120)
+      return 'Eliminatórias para a Copa de ' + sel.anoCopa +
+        ' começam em ' + fmtDataBR(primeiroJogo.dataISO);
+    return 'Eliminatórias para a Copa do Mundo ' + sel.anoCopa;
+  }
+  function resumoSelecoes(estado) {
+    var sel = garantirSelecoes(estado);
+    if (!sel) return null;
+    var indice = indiceJogadoresSelecao(estado);
+    var ranking = Object.values(sel.times).map(function (time) {
+      return { codigo: time.codigo, nome: time.nome, bandeira: time.bandeira,
+        forca: forcaSelecaoPool(poolOrdenadoSelecao(indice, time.codigo)),
+        tecnico: time.codigo === sel.minha ? estado.tecnico.nome : time.tecnico,
+        confederacao: time.confederacao, minha: time.codigo === sel.minha };
+    }).sort(function (a, b) {
+      return b.forca - a.forca || String(a.nome).localeCompare(String(b.nome));
+    });
+    var eliminatorias = sel.eliminatorias.confeds.map(function (conf) {
+      return { confederacao: conf.confederacao, vagas: conf.vagas,
+        grupos: conf.grupos.map(function (grupo, gi) {
+          return { nome: 'Grupo ' + String.fromCharCode(65 + gi),
+            tabela: tabelaGrupoSelecao(conf.jogos, grupo, 'eliminatorias')
+              .map(function (linha) {
+                return linhaTabelaResumoSelecao(sel, linha,
+                  conf.encerrada &&
+                  conf.classificados.indexOf(linha.codigo) >= 0);
+              }) };
+        }) };
+    });
+    var copa = null;
+    if (sel.copa) {
+      var fasesMata = ['quartas', 'semi', 'final'];
+      copa = { ano: sel.copa.ano,
+        grupos: sel.copa.grupos.map(function (grupo, gi) {
+          return { nome: 'Grupo ' + String.fromCharCode(65 + gi),
+            tabela: tabelaGrupoSelecao(sel.copa.jogos, grupo, 'grupos')
+              .map(function (linha) {
+                return linhaTabelaResumoSelecao(sel, linha,
+                  linha.posicao <= 2 &&
+                  sel.copa.jogos.filter(function (j) {
+                    return j.fase === 'grupos';
+                  }).every(function (j) { return j.jogado; }));
+              }) };
+        }),
+        mataMata: fasesMata.filter(function (fase) {
+          return sel.copa.jogos.some(function (j) { return j.fase === fase; });
+        }).map(function (fase) {
+          return { fase: fase,
+            jogos: sel.copa.jogos.filter(function (j) {
+              return j.fase === fase;
+            }).map(function (j) {
+              return { casaNome: (sel.times[j.casa] || {}).nome || j.casa,
+                foraNome: (sel.times[j.fora] || {}).nome || j.fora,
+                golsCasa: j.jogado ? num(j.golsCasa) : null,
+                golsFora: j.jogado ? num(j.golsFora) : null,
+                jogado: !!j.jogado, dataISO: j.dataISO };
+            }) };
+        }),
+        campeao: sel.copa.campeao
+          ? ((sel.times[sel.copa.campeao] || {}).nome || sel.copa.campeao) : null,
+        artilheiro: sel.copa.artilheiro
+          ? { nome: sel.copa.artilheiro.nome, gols: sel.copa.artilheiro.gols }
+          : null };
+    }
+    var convite = null;
+    if (sel.convite && sel.times[sel.convite.codigo]) {
+      var timeConvite = sel.times[sel.convite.codigo];
+      convite = { codigo: timeConvite.codigo, nome: timeConvite.nome,
+        forca: forcaSelecaoPool(poolOrdenadoSelecao(indice, timeConvite.codigo)) };
+    }
+    return { anoCopa: sel.anoCopa, faseAtual: faseAtualSelecoes(estado, sel),
+      minhaSelecao: sel.minha || null, convite: convite, ranking: ranking,
+      eliminatorias: eliminatorias, copa: copa,
+      historico: clone(sel.historico) };
+  }
+  function infoJogadorSelecao(reg, clube) {
+    var j = reg.jogador;
+    return { id: j.id, nome: j.nome, pos: j.pos,
+      forca: Math.round(num(j.forca)),
+      moral: Math.round(moralJogador(j, clube || reg.clube)),
+      energia: Math.round(clamp(num(j.energia, 100), 0, 100)),
+      idade: Math.round(num(j.idade)), clubeNome: reg.clube.nome };
+  }
+  function selecaoDetalhe(estado, codigo) {
+    var sel = garantirSelecoes(estado);
+    if (!sel || !sel.times[codigo]) return null;
+    var time = sel.times[codigo];
+    var indice = indiceJogadoresSelecao(estado);
+    if (!time.convocados.length)
+      refrescarConvocacaoSelecao(estado, sel, codigo, indice);
+    var convocados = time.convocados.map(function (id) {
+      return indice.porId[id];
+    }).filter(Boolean).sort(function (a, b) {
+      return ORDEM_POS_SELECAO.indexOf(a.jogador.pos) -
+        ORDEM_POS_SELECAO.indexOf(b.jogador.pos) ||
+        num(b.jogador.forca) - num(a.jogador.forca);
+    }).map(function (reg) { return infoJogadorSelecao(reg); });
+    var proximos = refsJogosSelecao(sel).filter(function (ref) {
+      return !ref.jogo.jogado &&
+        (ref.jogo.casa === codigo || ref.jogo.fora === codigo);
+    }).slice(0, 6).map(function (ref) {
+      var advCodigo = ref.jogo.casa === codigo ? ref.jogo.fora : ref.jogo.casa;
+      return { dataISO: ref.dataISO,
+        adversarioNome: (sel.times[advCodigo] || {}).nome || advCodigo,
+        competicao: nomeCompeticaoSelecao(ref.jogo) };
+    });
+    var ultimos = resultadosSelecao(sel, codigo);
+    (time.ultimos || []).forEach(function (r) {
+      if (!ultimos.some(function (u) {
+        return u.dataISO === r.dataISO && u.adversarioNome === r.adversarioNome;
+      })) ultimos.push(r);
+    });
+    ultimos.sort(function (a, b) {
+      return a.dataISO < b.dataISO ? 1 : a.dataISO > b.dataISO ? -1 : 0;
+    });
+    return { codigo: codigo, nome: time.nome, bandeira: time.bandeira,
+      forca: forcaSelecaoPool(poolOrdenadoSelecao(indice, codigo)),
+      tecnico: codigo === sel.minha ? estado.tecnico.nome : time.tecnico,
+      confederacao: time.confederacao, minha: codigo === sel.minha,
+      formacao: time.formacao, convocados: convocados,
+      proximosJogos: proximos, ultimosResultados: ultimos.slice(0, 8) };
+  }
+  function candidatosSelecao(estado, codigo) {
+    var sel = garantirSelecoes(estado);
+    if (!sel || !sel.times[codigo]) return [];
+    var time = sel.times[codigo];
+    var indice = indiceJogadoresSelecao(estado);
+    var pool = poolOrdenadoSelecao(indice, codigo);
+    /* Top 12 por posicao (base do Brasil tem milhares) + convocados. */
+    var selecionados = {}, lista = [];
+    ORDEM_POS_SELECAO.forEach(function (pos) {
+      pool.filter(function (r) { return r.jogador.pos === pos; })
+        .slice(0, 12).forEach(function (reg) {
+          if (!selecionados[reg.jogador.id]) {
+            selecionados[reg.jogador.id] = 1; lista.push(reg);
+          }
+        });
+    });
+    (time.convocados || []).forEach(function (id) {
+      var reg = indice.porId[id];
+      if (reg && !selecionados[id]) { selecionados[id] = 1; lista.push(reg); }
+    });
+    lista.sort(function (a, b) {
+      return ORDEM_POS_SELECAO.indexOf(a.jogador.pos) -
+        ORDEM_POS_SELECAO.indexOf(b.jogador.pos) ||
+        notaConvocacao(b) - notaConvocacao(a);
+    });
+    return lista.map(function (reg) {
+      var info = infoJogadorSelecao(reg);
+      info.convocado = (time.convocados || []).indexOf(reg.jogador.id) >= 0;
+      info.lesionado = num(reg.jogador.lesionadoDias) > 0;
+      return info;
+    });
+  }
+  function definirConvocado(estado, codigo, jogadorId, convocar) {
+    var sel = garantirSelecoes(estado);
+    if (!sel || !sel.times[codigo])
+      return { ok: false, erro: 'Seleção não encontrada.' };
+    if (codigo !== sel.minha)
+      return { ok: false, erro: 'Só a sua seleção pode ser editada.' };
+    var time = sel.times[codigo];
+    var indice = indiceJogadoresSelecao(estado);
+    var reg = indice.porId[jogadorId];
+    if (!reg) return { ok: false, erro: 'Jogador não encontrado.' };
+    if (nacSelecaoDe(reg.jogador) !== codigo)
+      return { ok: false, erro: reg.jogador.nome + ' não é elegível para esta seleção.' };
+    if (!elegivelSelecao(reg.jogador))
+      return { ok: false, erro: reg.jogador.nome + ' está fora da idade de seleção (até 40 anos).' };
+    var idx = time.convocados.indexOf(jogadorId);
+    if (convocar) {
+      if (idx >= 0) return { ok: true };
+      if (time.convocados.length >= 23)
+        return { ok: false, erro: 'Convocação cheia: limite de 23 jogadores. Desconvoque alguém antes.' };
+      time.convocados.push(jogadorId);
+      ajustarMoral(reg.jogador, reg.clube, 1.5, 'selecao');
+    } else {
+      if (idx < 0) return { ok: true };
+      time.convocados.splice(idx, 1);
+    }
+    time.manual = true;
+    return { ok: true };
+  }
+  function definirFormacaoSelecao(estado, codigo, formacao) {
+    var sel = garantirSelecoes(estado);
+    if (!sel || !sel.times[codigo])
+      return { ok: false, erro: 'Seleção não encontrada.' };
+    if (codigo !== sel.minha)
+      return { ok: false, erro: 'Só a sua seleção pode ser editada.' };
+    var D = getDados();
+    if (!FORMACOES_PADRAO[formacao] &&
+        !(D && D.FORMACOES && D.FORMACOES[formacao]))
+      return { ok: false, erro: 'Formação inválida: ' + formacao };
+    sel.times[codigo].formacao = formacao;
+    return { ok: true, formacao: formacao };
+  }
+
   var Nucleo = {
     novaCarreira: novaCarreira,
     proximoJogoDoUsuario: proximoJogoDoUsuario,
@@ -20400,6 +21879,18 @@ table.fin.relatorio-setores td:nth-child(2){width:42%}
     ESCRITORIOS_AGENCIA: ESCRITORIOS_AGENCIA,
     _gerarJuniorRevelado: gerarJuniorRevelado,
     LIMITE_JUNIORES_CLUBE: LIMITE_JUNIORES_CLUBE,
+    // Selecoes/Copa (v9.8 Fase 3) — contrato com a UI
+    garantirSelecoes: garantirSelecoes,
+    resumoSelecoes: resumoSelecoes,
+    selecaoDetalhe: selecaoDetalhe,
+    candidatosSelecao: candidatosSelecao,
+    definirConvocado: definirConvocado,
+    definirFormacaoSelecao: definirFormacaoSelecao,
+    aceitarConviteSelecao: aceitarConviteSelecao,
+    recusarConviteSelecao: recusarConviteSelecao,
+    renunciarSelecao: renunciarSelecao,
+    proximoJogoSelecao: proximoJogoSelecao,
+    prepararPartidaSelecao: prepararPartidaSelecao,
     // Save
     serializar: serializar,
     desserializar: desserializar,
@@ -20504,6 +21995,7 @@ var UI = {
   ordemElenco: 'posicao', ordemElencoDir: null, selEscalado: null, selDisponivel: null, abaIntervalo: 'meu',
   visaoEscalacao: 'campo', selCampo: null, formacaoAberta: false,
   compSel: null, rodadaSel: null, posCompSel: null, classAba: null,
+  selecoesAba: 'ranking', selecaoAba: 'convocados', /* v9.8 selecoes/Copa */
   timesPais: 'BRA', timesDivisao: 1, timesClubeId: null,
   procura: null, procuraAba: 'filtros', procuraLimite: 100,
   amistosoClubeId: null, amistosoDivisao: 1, amistosoPais: null, semClubePais: 'BRA',
@@ -20758,7 +22250,7 @@ function toast(msg) {
    Tela em Opcoes -> Diagnostico (Copiar/Limpar), sem envio automatico.
    Regra p/ catch novo: vazio so p/ cosmetico/audio/feature-detect;
    quem muda estado, persiste, sincroniza ou degrada regra registra. */
-var VERSAO_DIAG = '9.7'; /* acompanhar a versao do Sobre */
+var VERSAO_DIAG = '9.8'; /* acompanhar a versao do Sobre */
 var DIAG_KEY = 'tb3-diagnostico-v1', DIAG_MAX = 50, DIAG_MAX_CHARS = 30000;
 var _diag = { lista: null, timer: null };
 function diagLimparTexto(txt) {
@@ -21416,6 +22908,31 @@ function clube(id) {
 }
 function meuClubeId() { return UI.estado && UI.estado.tecnico ? UI.estado.tecnico.clubeId : null; }
 function meuClube() { var id = meuClubeId(); return id ? clube(id) : null; }
+/* v9.8: time do usuario NA partida em andamento. Jogo de clube: o
+   proprio clube (identico a meuClube). Jogo de selecao: o lado do
+   usuario no ctx (selecao registrada como clube pelo nucleo, ou
+   fallback clube(codigo) sem elenco — quem usa trata elenco vazio).
+   Intervencao/instrucoes/formacao leem daqui, nunca do clube quando
+   a partida e da selecao. */
+function clubeUsuarioPartida() {
+  var ctx = UI.partidaCtx;
+  if (ctx && ctx.jogo) {
+    var id = ctx.ladoUsuario === 0 ? ctx.jogo.casa : ctx.jogo.fora;
+    if (id) return clube(id);
+  }
+  return meuClube();
+}
+function porIdComBusca(elenco, ids) {
+  var porId = {};
+  (elenco || []).forEach(function (j) { porId[j.id] = j; });
+  (ids || []).forEach(function (id) {
+    if (id && !porId[id]) {
+      var achado = acharJogador(id);
+      if (achado) porId[id] = achado.jogador;
+    }
+  });
+  return porId;
+}
 function acharJogador(jogadorId) {
   if (!UI.estado || !UI.estado.clubes) return null;
   for (var cid in UI.estado.clubes) {
@@ -25689,7 +27206,8 @@ function chaveRola() {
   return UI.tela + '|' + ((UI.params && UI.params.aba) || '') + '|' +
     UI.abaIntervalo + '|' + UI.procuraAba + '|' + UI.funcAba + '|' +
     (UI.noticiasFiltro || '') + '|' + (UI.agenciaAba || '') + '|' +
-    (UI.rankingAba || '') + '|' + (UI.classAba || '');
+    (UI.rankingAba || '') + '|' + (UI.classAba || '') + '|' +
+    (UI.selecoesAba || '') + '|' + (UI.selecaoAba || '');
 }
 /* v6.4: tela de espera ANTES do cálculo síncrono pesado (criar
    carreira, avançar até o jogo). O cálculo segue síncrono depois —
@@ -25999,7 +27517,7 @@ var MENUS = {
   calendario: { icone: '📅', rotulo: 'Jogos', itens: [['classificacao', 'Classificação e jogos'], ['meus-jogos', 'Jogos do seu time'], ['amistosos', 'Marcar amistosos']] },
   tecnico: { icone: '👔', rotulo: 'Clube', itens: [['times', 'Times'], ['estadio', 'Estádio'], ['juniores', 'Juniores'], ['funcionarios', 'Funcionários'], ['procura', 'Procura (buscar jogadores)'], ['financas', 'Finanças']] },
   agencia: { icone: '🤝', rotulo: 'Agência', itens: [['agencia', 'Minha agência'], ['dono', 'Modo Dono / SAF'], ['procura', 'Procurar jogadores p/ assinar'], ['noticias', 'Notícias da agência']] },
-  trofeu: { icone: '🏆', rotulo: 'Prêmios', itens: [['mundo-futebol', 'Mundo do Futebol'], ['ranking-times', 'Ranking Times'], ['ranking-tecnicos', 'Ranking Técnicos'], ['campeoes', 'Campeões'], ['artilheiros', 'Artilheiros'], ['time-rodada', 'Time da Rodada'], ['time-ano', 'Time do Ano'], ['bola-ouro', 'Bola de Ouro']] },
+  trofeu: { icone: '🏆', rotulo: 'Prêmios', itens: [['mundo-futebol', 'Mundo do Futebol'], ['selecoes', 'Seleções e Copa'], ['ranking-times', 'Ranking Times'], ['ranking-tecnicos', 'Ranking Técnicos'], ['campeoes', 'Campeões'], ['artilheiros', 'Artilheiros'], ['time-rodada', 'Time da Rodada'], ['time-ano', 'Time do Ano'], ['bola-ouro', 'Bola de Ouro']] },
   engrenagens: { icone: '⚙️', rotulo: 'Opções', itens: [['noticias', 'Notícias'], ['propostas', 'Propostas recebidas'], ['salvar-jogo', 'Arquivos de save'], ['preferencias', 'Preferências'], ['pedir-demissao', 'Pedir demissão'], ['conta', 'Conta e nuvem'], ['diagnostico', 'Diagnóstico'], ['ir-menu', 'Voltar ao Menu Principal'], ['sobre', 'Sobre']] }
 };
 function semNav() {
@@ -26026,6 +27544,7 @@ function secaoAtualMenu() {
     'ficha-funcionario': 'tecnico', procura: 'tecnico', financas: 'tecnico',
     agencia: 'agencia', 'agencia-cliente': 'agencia', dono: 'agencia',
     'mundo-futebol': 'trofeu', 'historico-clube': 'trofeu',
+    selecoes: 'trofeu', selecao: 'trofeu',
     'ranking-times': 'trofeu', 'ranking-tecnicos': 'trofeu',
     campeoes: 'trofeu', artilheiros: 'trofeu', 'time-rodada': 'trofeu',
     'time-ano': 'trofeu', 'bola-ouro': 'trofeu', noticias: 'engrenagens',
@@ -27351,7 +28870,7 @@ TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   var clubesBrasil = clubesBrasilDados().length; /* v7.6 UX5-5 contagem calculada */
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.7</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.8</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     (ehWeb()
       ? 'Na web, você joga logado com seu e-mail e a carreira fica ' +
@@ -27360,6 +28879,15 @@ TELAS.sobre = function () {
         'na nuvem e a mesma carreira continua no navegador e no APK. ') +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v9.8 — seleções e Copa do Mundo:</b> ' +
+    'nova tela Seleções e Copa (em Prêmios): ranking das seleções, ' +
+    'eliminatórias por confederação com grupos e vagas, Copa do Mundo ' +
+    'com grupos, mata-mata, campeão e artilheiro, e o histórico das ' +
+    'Copas da sua carreira. Você pode receber o convite para treinar ' +
+    'uma seleção (aceitar ou recusar, sem largar seu clube), convocar ' +
+    'os 23 na mão a partir dos candidatos do país, escolher a formação ' +
+    'e jogar as partidas da seleção na mesma transmissão 3D — ou ' +
+    'renunciar quando quiser. Sua carreira antiga carrega normalmente.</p>' +
     '<p class="muted"><b>v9.7 — vestiário e moral:</b> ' +
     'cada jogador tem moral própria (péssima a ótima), visível na ficha e ' +
     'no elenco: minutos, titularidade, resultados, salário, proposta ' +
@@ -28734,7 +30262,8 @@ function formacaoSelectHtml(t) {
 }
 function formacaoModalHtml() {
   if (!UI.formacaoAberta) return '';
-  var c = meuClube(); if (!c) return '';
+  var c = partidaViva() ? clubeUsuarioPartida() : meuClube();
+  if (!c) return '';
   var t = taticaIntervOuClube(c);
   var atual = t.livre ? 'Livre (personalizada)' : t.formacao;
   var temDesenho = !!(t.posicoesLivres && Object.keys(t.posicoesLivres).length);
@@ -28860,7 +30389,8 @@ function ativarLivre(t, elenco, emCampo) {
    pronta pede confirmação e o desenho fica GUARDADO (volte em
    Formação → Livre). Sempre exatamente 11 em campo. */
 function aplicarFormacao(nome, confirmado) {
-  var c = meuClube(); if (!c) return false;
+  var c = (UI.partida && UI.partidaCtx) ? clubeUsuarioPartida() : meuClube();
+  if (!c) return false;
   var rasc = (UI.partida && UI.partidaCtx) ? rascunhoInterv() : null;
   var t = rasc ? rasc.tatica : taticaDoClube(c);
   var emCampo = rasc ? t.titulares.slice()
@@ -28868,7 +30398,8 @@ function aplicarFormacao(nome, confirmado) {
     ? idsEscalacaoPartida(UI.partidaCtx.ladoUsuario) : t.titulares;
   if (nome === 'livre') {
     limparSelecoesEscalacao();
-    ativarLivre(t, c.elenco || [], emCampo);
+    ativarLivre(t, (c.elenco && c.elenco.length) ? c.elenco
+      : emCampo.map(function (id) { var a = acharJogador(id); return a && a.jogador; }).filter(Boolean), emCampo);
     if (rasc) { /* só rascunho: aplica ao voltar ao jogo */
       UI.formacaoAberta = false; render();
       toast('Formação livre: arraste cada jogador para onde quiser.');
@@ -28891,11 +30422,14 @@ function aplicarFormacao(nome, confirmado) {
     return false;
   }
   limparSelecoesEscalacao();
-  t.titulares = reencaixarFormacao(c.elenco || [], emCampo, nome);
+  t.titulares = reencaixarFormacao(
+    (c.elenco && c.elenco.length) ? c.elenco
+      : emCampo.map(function (id) { var a = acharJogador(id); return a && a.jogador; }).filter(Boolean),
+    emCampo, nome);
   /* v7.6 QA2 A1: formacao nova nao desfaz reposicao do GK — GK ativo
      no slot 0 do rascunho (expulso/lesionado vai p/ o slot que sobra). */
   if (rasc) {
-    var porIdForm = {}; (c.elenco || []).forEach(function (j) { porIdForm[j.id] = j; });
+    var porIdForm = porIdComBusca(c.elenco, t.titulares);
     var foraForm = foraDeCombatePartida();
     var idxGkForm = t.titulares.findIndex(function (id) {
       return porIdForm[id] && porIdForm[id].pos === 'G' &&
@@ -29857,9 +31391,10 @@ function grupoOpcoes(rotulo, campo, opcoes, atual) {
   }).join('') + '</div>';
 }
 TELAS.instrucoes = function () {
-  var c = meuClube(); if (!c) return TELAS['sem-clube']();
+  var c = UI.partida ? clubeUsuarioPartida() : meuClube();
+  if (!c) return TELAS['sem-clube']();
   var t = taticaIntervOuClube(c);
-  var porId = {}; (c.elenco || []).forEach(function (j) { porId[j.id] = j; });
+  var porId = porIdComBusca(c.elenco, t.titulares);
   function selectPapel(rotulo, campo, atual, semGoleiro, desabilitado) {
     return '<label class="campo">' + rotulo + '<select id="papel-' + campo +
       '" data-muda="papel-' + campo + '"' + (desabilitado ? ' disabled' : '') + '>' +
@@ -29918,7 +31453,10 @@ TELAS.instrucoes = function () {
 };
 function aplicarTaticaNaPartida() {
   if (!UI.partida || !UI.partidaCtx) return;
-  var c = meuClube(); if (!c) return;
+  var c = clubeUsuarioPartida(); if (!c) return;
+  /* selecao sem elenco registrado: nao manda tatica vazia ao motor
+     (subs ja foram aplicadas uma a uma no rascunho). */
+  if (!(c.elenco && c.elenco.length)) return;
   try {
     if (UI.partida.aplicarTatica)
       UI.partida.aplicarTatica(UI.partidaCtx.ladoUsuario, taticaDoClube(c));
@@ -30548,8 +32086,8 @@ function avisoCampoPartidaTexto() {
     if (!p || !ctx || !p.lados) return '';
     var lado = p.lados[ctx.ladoUsuario];
     if (!lado || !Array.isArray(lado.titulares)) return '';
-    var c = meuClube(), porId = {};
-    ((c && c.elenco) || []).forEach(function (j) { porId[j.id] = j; });
+    var c = clubeUsuarioPartida();
+    var porId = porIdComBusca(c && c.elenco, lado.titulares);
     var expulsos = lado.expulsos || [], lesionados = lado.lesionadosEmCampo || [];
     var vivos = lado.titulares.filter(function (id) {
       return expulsos.indexOf(id) < 0;
@@ -35107,7 +36645,8 @@ function finalizarPartidaAgora() {
     UI.partida = null; UI.partidaRefs = null; UI.rascunhoInterv = null;
     try {
       var rd = Nucleo.verificarDemissao ? Nucleo.verificarDemissao(UI.estado) : false;
-      demitido = rd === true || !!(rd && rd.demitido) || !meuClubeId();
+      demitido = !ctx.selecao &&
+        (rd === true || !!(rd && rd.demitido) || !meuClubeId());
     } catch (e3) {}
     if (demitido) { try { salvarAuto(); } catch (e4) {} }
   } finally {
@@ -35136,7 +36675,9 @@ function reservasPartida(lado) {
   var p = UI.partida;
   var ladoObj = p && p.lados && p.lados[lado];
   if (ladoObj && Array.isArray(ladoObj.reservas)) return ladoObj.reservas.slice();
-  var t = taticaDoClube(meuClube());
+  var cRes = clubeUsuarioPartida();
+  if (!cRes || !(cRes.elenco && cRes.elenco.length)) return [];
+  var t = taticaDoClube(cRes);
   var titulares = idsEscalacaoPartida(lado);
   return t.reservas.filter(function (id) { return titulares.indexOf(id) < 0; });
 }
@@ -35169,7 +36710,15 @@ function rascunhoInterv() {
   if (!UI.partida || !UI.partidaCtx) return null;
   if (UI.rascunhoInterv) return UI.rascunhoInterv;
   var lado = UI.partidaCtx.ladoUsuario;
-  var t = JSON.parse(JSON.stringify(taticaDoClube(meuClube())));
+  var cInterv = clubeUsuarioPartida();
+  /* v9.8 selecao: base e a tatica do lado do usuario (nunca a do
+     clube); sem elenco registrado, base minima com a formacao da
+     selecao e titulares/reservas vindos do motor logo abaixo. */
+  var t = (cInterv && cInterv.elenco && cInterv.elenco.length)
+    ? JSON.parse(JSON.stringify(taticaDoClube(cInterv)))
+    : { formacao: UI.partidaCtx.formacaoSelecao || '4-4-2', titulares: [],
+        reservas: [], estilo: 'equilibrado', marcacao: 'normal',
+        concentrar: 'meio', livre: false, posicoesLivres: null, roles: {} };
   t.titulares = idsEscalacaoPartida(lado).slice();
   t.reservas = reservasPartida(lado).slice();
   var restantes = 5;
@@ -35202,8 +36751,10 @@ function aplicarRascunhoInterv() {
   var r = UI.rascunhoInterv;
   UI.rascunhoInterv = null;
   if (!r || !UI.partida || !UI.partidaCtx) return;
-  var lado = UI.partidaCtx.ladoUsuario, c = meuClube();
-  var porId = {}; (c.elenco || []).forEach(function (j) { porId[j.id] = j; });
+  var lado = UI.partidaCtx.ladoUsuario, c = clubeUsuarioPartida();
+  if (!c) return;
+  var porId = porIdComBusca(c.elenco,
+    r.titularesOrig.concat(r.tatica.titulares));
   var saem = r.titularesOrig.filter(function (id) {
     return r.tatica.titulares.indexOf(id) < 0;
   });
@@ -35337,8 +36888,9 @@ TELAS.intervalo = function () {
   var adv = clube(advLado === 0 ? ctx.jogo.casa : ctx.jogo.fora);
   var rasc = rascunhoInterv();
   var t = rasc ? rasc.tatica : taticaDoClube(meu);
-  var porId = {}; (meu.elenco || []).forEach(function (j) { porId[j.id] = j; });
   var titulares = rasc ? t.titulares.slice() : idsEscalacaoPartida(meuLado);
+  var porId = porIdComBusca(meu.elenco, titulares.concat(
+    rasc ? t.reservas : reservasPartida(meuLado)));
   var banco = rasc ? t.reservas.slice() : reservasPartida(meuLado);
   var expulsos = expulsosPartida(meuLado);
   var restantes = 5;
@@ -35828,13 +37380,15 @@ TELAS['pos-jogo'] = function (params) {
     return 'Pênaltis: ' + num(pen[0]) + ' - ' + num(pen[1]) +
       (vencId ? ' · ' + siglaClube(clube(vencId)).sigla + ' avança' : '');
   })();
-  var topoPos = '<h1 class="pos-titulo" title="' + esc(clube(ctx.jogo.casa).nome) +
-    ' x ' + esc(clube(ctx.jogo.fora).nome) + '">Fim de jogo · <b>' +
-    esc(siglaClube(clube(ctx.jogo.casa)).sigla) + ' ' +
+  var nomeCasaPos = ctx.jogo.casaNome || clube(ctx.jogo.casa).nome;
+  var nomeForaPos = ctx.jogo.foraNome || clube(ctx.jogo.fora).nome;
+  var topoPos = '<h1 class="pos-titulo" title="' + esc(nomeCasaPos) +
+    ' x ' + esc(nomeForaPos) + '">Fim de jogo · <b>' +
+    esc(siglaClube({ nome: nomeCasaPos }).sigla) + ' ' +
     num(ctx.jogo.golsCasa) + ' - ' + num(ctx.jogo.golsFora) + ' ' +
-    esc(siglaClube(clube(ctx.jogo.fora)).sigla) + '</b>' +
-    '<span class="sr-only">' + esc(clube(ctx.jogo.casa).nome) + ' x ' +
-    esc(clube(ctx.jogo.fora).nome) + '</span></h1>' +
+    esc(siglaClube({ nome: nomeForaPos }).sigla) + '</b>' +
+    '<span class="sr-only">' + esc(nomeCasaPos) + ' x ' +
+    esc(nomeForaPos) + '</span></h1>' +
     (pensPos ? '<p class="pens-topo">' + esc(pensPos) + '</p>' : '') +
     (params.demitido
       ? '<p class="aviso-goleiro chip-aviso" role="alert" title="' +
@@ -35847,8 +37401,8 @@ TELAS['pos-jogo'] = function (params) {
     abaPos('linha-tempo', 'Tempo', 'Linha do tempo da partida') + /* v7.1 UX3 A7 */
     abaPos('info', 'Info', 'Info da partida') + '</div>';
   var corpoPos = aba === 'escalacoes'
-    ? '<div class="duas-colunas">' + colunaNotas(ctx.jogo.casa, clube(ctx.jogo.casa).nome) +
-      colunaNotas(ctx.jogo.fora, clube(ctx.jogo.fora).nome) + '</div>'
+    ? '<div class="duas-colunas">' + colunaNotas(ctx.jogo.casa, nomeCasaPos) +
+      colunaNotas(ctx.jogo.fora, nomeForaPos) + '</div>'
     : aba === 'linha-tempo'
       ? linhaTempoHtml(detalhe, params.partida, gols, ctx)
       : '<div class="card"><p>🏟 ' + esc(detalhe.estadio || clube(ctx.jogo.casa).estadio || 'Estádio') +
@@ -35862,7 +37416,15 @@ TELAS['pos-jogo'] = function (params) {
      no fechamento — nenhum caminho perde nada. */
   return telaHtml(topoPos, corpoPos,
     '<div class="pos-acoes">' +
-    (params.demitido
+    (ctx.selecao
+      ? '<button class="btn primario grande pos-cta" data-action="principal">' +
+        '🏠 Tela inicial</button>' +
+        '<button class="btn" data-action="menu-ir" data-id="selecoes">🌍 Seleções</button>' +
+        (meuClubeId()
+          ? '<button class="btn" data-action="continuar-calendario">Próximo jogo ▶</button>'
+          : '<button class="btn" data-action="selecao-abrir" data-id="' +
+            esc(ctx.selecaoCodigo || '') + '">Minha seleção</button>')
+      : params.demitido
       ? '<button class="btn primario grande pos-cta" data-action="menu-ir" ' +
         'data-id="sem-clube">Ver propostas e escolher clube ▶</button>' +
         '<button class="btn" data-action="pos-tabela">📅 Tabela</button>' +
@@ -38359,6 +39921,552 @@ TELAS['historico-clube'] = function (params) {
       'voltar-historico'),
     cardClube(c) + historicoClubeHtml(clubeId), '');
 };
+/* ---------------- seleções e Copa (v9.8, Fase 3) ----------------
+   Contrato do núcleo (programado com guardas: API ausente/vazia
+   mostra estado vazio honesto, nunca quebra a tela):
+   garantirSelecoes/resumoSelecoes/selecaoDetalhe/candidatosSelecao/
+   definirConvocado/definirFormacaoSelecao/aceitarConviteSelecao/
+   recusarConviteSelecao/renunciarSelecao/proximoJogoSelecao/
+   prepararPartidaSelecao. Entrada em Prêmios (sem banner na
+   principal); convite e minha seleção vêm primeiro, como as
+   notícias importantes. */
+function selArr(v) { return Array.isArray(v) ? v : []; }
+function selResumo() {
+  if (!UI.estado || !Nucleo.resumoSelecoes) return null;
+  try {
+    if (Nucleo.garantirSelecoes) Nucleo.garantirSelecoes(UI.estado);
+    return Nucleo.resumoSelecoes(UI.estado) || null;
+  } catch (e) { return null; }
+}
+function selMinhaCodigo(r) {
+  var m = r && r.minhaSelecao;
+  if (typeof m === 'string' && m) return m;
+  if (m && m.codigo) return m.codigo;
+  var minha = selArr(r && r.ranking).filter(function (x) {
+    return x && x.minha;
+  })[0];
+  return minha ? minha.codigo : null;
+}
+function selBandeira(item) {
+  return (item && item.bandeira) ||
+    bandeiraPais(item && item.codigo) || '🌍';
+}
+function selFaseTexto(fase) {
+  var mapa = { eliminatorias: 'Eliminatórias', copa: 'Copa do Mundo',
+    grupos: 'Fase de grupos da Copa', 'mata-mata': 'Mata-mata da Copa',
+    mata_mata: 'Mata-mata da Copa', encerrada: 'Copa encerrada',
+    aguardando: 'Aguardando o ciclo da Copa' };
+  return mapa[fase] || (fase ? humanizarCodigo(fase) : '');
+}
+function selProximoJogo() {
+  if (!UI.estado || !Nucleo.proximoJogoSelecao) return null;
+  try {
+    if (Nucleo.garantirSelecoes) Nucleo.garantirSelecoes(UI.estado);
+    return Nucleo.proximoJogoSelecao(UI.estado) || null;
+  } catch (e) { return null; }
+}
+function selDetalhe(codigo) {
+  if (!UI.estado || !codigo || !Nucleo.selecaoDetalhe) return null;
+  try {
+    if (Nucleo.garantirSelecoes) Nucleo.garantirSelecoes(UI.estado);
+    return Nucleo.selecaoDetalhe(UI.estado, codigo) || null;
+  } catch (e) { return null; }
+}
+function selProximoTexto(prox) {
+  if (!prox) return '';
+  return (fmtData(prox.dataISO) ? fmtData(prox.dataISO) + ' · ' : '') +
+    (prox.casa ? 'em casa' : 'fora') + ' contra ' +
+    (prox.adversarioNome || 'adversário a definir') +
+    (prox.competicao ? ' · ' + prox.competicao : '');
+}
+function selCardConviteHtml(r) {
+  var convite = r && r.convite;
+  if (!convite) return '';
+  return '<div class="card destaque"><h3>📩 Convite para treinar uma seleção</h3>' +
+    '<p><b>' + esc(selBandeira(convite)) + ' ' +
+    esc(convite.nome || convite.codigo || 'Seleção') + '</b>' +
+    (convite.forca != null ? ' · força ' + fmtForca(convite.forca) : '') +
+    '<br><span class="small">Você comanda a seleção nas eliminatórias e ' +
+    'na Copa sem largar seu clube. Aceitar ou recusar é sua decisão.</span></p>' +
+    '<div class="grid-2">' +
+    '<button class="btn primario" data-action="selecao-convite-aceitar" ' +
+    'data-id="' + esc(convite.codigo || '') + '">Aceitar convite</button>' +
+    '<button class="btn fantasma" data-action="selecao-convite-recusar">Recusar</button>' +
+    '</div></div>';
+}
+function selCardMinhaHtml(r) {
+  var codigo = selMinhaCodigo(r);
+  if (!codigo) return '';
+  var item = selArr(r.ranking).filter(function (x) {
+    return x && x.codigo === codigo;
+  })[0] || { codigo: codigo, nome: codigo };
+  var prox = selProximoJogo();
+  return '<div class="card destaque sel-minha-card"><h3>' +
+    esc(selBandeira(item)) + ' Minha seleção: ' + esc(item.nome || codigo) +
+    (item.forca != null ? ' · força ' + fmtForca(item.forca) : '') + '</h3>' +
+    (prox
+      ? '<p class="muted">Próximo jogo: <b>' + esc(selProximoTexto(prox)) +
+        '</b></p>' +
+        '<button class="btn primario bloco grande" data-action="selecao-jogar">' +
+        '⚽ Jogar partida da seleção ▶</button>'
+      : '<p class="muted">Nenhum jogo da sua seleção marcado agora. ' +
+        'Acompanhe as eliminatórias e a Copa nas abas abaixo.</p>') +
+    '<button class="btn bloco" data-action="selecao-abrir" data-id="' +
+    esc(codigo) + '">Abrir minha seleção (convocação e formação)</button></div>';
+}
+function selRankingHtml(r) {
+  var ranking = selArr(r.ranking);
+  if (!ranking.length)
+    return '<div class="card">Ranking das seleções ainda não disponível ' +
+      'nesta carreira.</div>';
+  return '<ul class="lista-plana" aria-label="Ranking das seleções">' +
+    ranking.map(function (x, i) {
+      if (!x) return '';
+      return '<li><button type="button" class="jogo-linha mundo-linha sel-linha' +
+        (x.minha ? ' destaque-meu' : '') + '" data-action="selecao-abrir" ' +
+        'data-id="' + esc(x.codigo || '') + '" aria-label="Abrir seleção ' +
+        esc(x.nome || x.codigo || '') + '">' +
+        '<span class="placar">' + (i + 1) + 'º</span>' +
+        '<span class="sel-bandeira" aria-hidden="true">' +
+        esc(selBandeira(x)) + '</span>' +
+        '<span class="lado"><b>' + esc(x.nome || x.codigo || 'Seleção') + '</b>' +
+        (x.minha ? ' <span class="selo-pais">minha seleção</span>' : '') +
+        '<br><span class="small">' +
+        esc([x.tecnico ? 'Técnico: ' + x.tecnico : '',
+          x.confederacao || ''].filter(Boolean).join(' · ') || '—') +
+        '</span></span>' +
+        '<b class="sel-forca">' + fmtForca(x.forca) + '</b></button></li>';
+    }).join('') + '</ul>';
+}
+function selTabelaGrupoHtml(grupo, minhaCodigo) {
+  var tabela = selArr(grupo && grupo.tabela);
+  if (!tabela.length)
+    return '<div class="card">Grupo ainda sem tabela.</div>';
+  return '<div class="card tabela-card"><table class="tabela tabela-sel">' +
+    '<thead><tr><th>#</th><th style="text-align:left">Seleção</th>' +
+    '<th>PG</th><th>J</th><th>V</th><th>E</th><th>D</th><th>SG</th></tr></thead>' +
+    '<tbody>' + tabela.map(function (l, i) {
+      if (!l) return '';
+      var minha = minhaCodigo && l.codigo === minhaCodigo;
+      return '<tr class="' + (l.classificado ? 'zona-verde' : 'zona-cinza') +
+        (minha ? ' meu-time' : '') + '"' +
+        (l.classificado ? ' title="Classificado"' : '') + '>' +
+        '<td>' + (i + 1) + '</td>' +
+        '<td class="time"><button type="button" class="sel-nome-btn" ' +
+        'data-action="selecao-abrir" data-id="' + esc(l.codigo || '') + '">' +
+        esc(bandeiraPais(l.codigo) || '') + ' ' +
+        esc(l.nome || l.codigo || 'Seleção') +
+        (l.classificado ? ' ✓' : '') +
+        (minha ? ' <span class="selo-pais">minha</span>' : '') +
+        '</button></td>' +
+        '<td><b>' + Math.round(num(l.pontos)) + '</b></td>' +
+        '<td>' + Math.round(num(l.jogos)) + '</td>' +
+        '<td>' + Math.round(num(l.vitorias)) + '</td>' +
+        '<td>' + Math.round(num(l.empates)) + '</td>' +
+        '<td>' + Math.round(num(l.derrotas)) + '</td>' +
+        '<td>' + (num(l.saldo) > 0 ? '+' : '') +
+        Math.round(num(l.saldo)) + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+function selEliminatoriasHtml(r) {
+  var lista = selArr(r.eliminatorias);
+  if (!lista.length)
+    return '<div class="card">Eliminatórias ainda não começaram neste ' +
+      'ciclo. Quando começarem, os grupos de cada confederação aparecem aqui.</div>';
+  var minhaCodigo = selMinhaCodigo(r);
+  return lista.map(function (conf) {
+    if (!conf) return '';
+    return '<h2 class="mundo-titulo">' +
+      esc(conf.confederacao || 'Confederação') +
+      (conf.vagas != null ? ' <span class="small">· ' +
+        plural(num(conf.vagas), 'vaga', 'vagas') + ' na Copa</span>' : '') +
+      '</h2>' +
+      selArr(conf.grupos).map(function (grupo) {
+        return '<h3 class="sel-grupo-titulo">' +
+          esc((grupo && grupo.nome) || 'Grupo') + '</h3>' +
+          selTabelaGrupoHtml(grupo, minhaCodigo);
+      }).join('');
+  }).join('') +
+    '<p class="small">🟩 classificado para a Copa (✓ ao lado do nome). ' +
+    'PG pontos · J jogos · V/E/D vitórias, empates e derrotas · SG saldo de gols.</p>';
+}
+function selCopaHtml(r) {
+  var copa = r.copa;
+  if (!copa) {
+    return '<div class="card">🏆 A Copa do Mundo' +
+      (r.anoCopa ? ' de <b>' + esc(r.anoCopa) + '</b>' : '') +
+      ' ainda não começou. ' +
+      (selFaseTexto(r.faseAtual)
+        ? 'Agora estamos em: <b>' + esc(selFaseTexto(r.faseAtual)) + '</b>. '
+        : '') +
+      'Quando a Copa começar, grupos, mata-mata, campeão e artilheiro ' +
+      'aparecem aqui. Veja as eliminatórias na aba ao lado.</div>';
+  }
+  var minhaCodigo = selMinhaCodigo(r);
+  var corpo = '';
+  if (copa.campeao)
+    corpo += '<div class="card destaque center"><div class="small">🏆 Campeão da Copa' +
+      (copa.ano ? ' ' + esc(copa.ano) : '') + '</div><b class="sel-campeao">' +
+      esc(copa.campeao) + '</b></div>';
+  if (copa.artilheiro && copa.artilheiro.nome)
+    corpo += '<div class="card"><p>⚽ Artilheiro da Copa: <b>' +
+      esc(copa.artilheiro.nome) + '</b> · ' +
+      plural(num(copa.artilheiro.gols), 'gol', 'gols') + '</p></div>';
+  var grupos = selArr(copa.grupos);
+  corpo += grupos.length
+    ? '<h2 class="mundo-titulo">Fase de grupos</h2>' + grupos.map(function (grupo) {
+        return '<h3 class="sel-grupo-titulo">' +
+          esc((grupo && grupo.nome) || 'Grupo') + '</h3>' +
+          selTabelaGrupoHtml(grupo, minhaCodigo);
+      }).join('')
+    : '<div class="card">Grupos da Copa ainda não definidos.</div>';
+  var mataMata = selArr(copa.mataMata);
+  if (mataMata.length) {
+    corpo += '<h2 class="mundo-titulo">Mata-mata</h2>' +
+      mataMata.map(function (fase) {
+        if (!fase) return '';
+        return '<h3 class="sel-grupo-titulo">' +
+          esc(fase.fase || 'Fase') + '</h3>' +
+          selArr(fase.jogos).map(function (j) {
+            if (!j) return '';
+            return '<div class="jogo-linha sel-jogo">' +
+              '<span class="lado dir">' + esc(j.casaNome || 'A definir') + '</span>' +
+              '<span class="placar">' +
+              (j.jogado ? Math.round(num(j.golsCasa)) + ' - ' +
+                Math.round(num(j.golsFora)) : 'x') + '</span>' +
+              '<span class="lado">' + esc(j.foraNome || 'A definir') +
+              (fmtData(j.dataISO)
+                ? '<br><span class="small">' + fmtData(j.dataISO) + '</span>'
+                : '') + '</span></div>';
+          }).join('');
+      }).join('');
+  }
+  return corpo;
+}
+function selHistoricoHtml(r) {
+  var lista = selArr(r.historico).slice().sort(function (a, b) {
+    return num(b && b.ano) - num(a && a.ano);
+  });
+  if (!lista.length)
+    return '<div class="card">Nenhuma Copa terminou ainda nesta carreira. ' +
+      'Campeão, vice e artilheiro de cada edição ficam registrados aqui.</div>';
+  return '<ul class="lista-plana" aria-label="Histórico de Copas">' +
+    lista.map(function (h) {
+      if (!h) return '';
+      return '<li class="jogo-linha mundo-linha sel-linha">' +
+        '<span class="placar">' + esc(h.ano || '—') + '</span>' +
+        '<span class="lado"><b>🏆 ' + esc(h.campeao || '—') + '</b>' +
+        (h.vice ? ' <span class="small">vice: ' + esc(h.vice) + '</span>' : '') +
+        (h.artilheiro
+          ? '<br><span class="small">⚽ Artilheiro: ' + esc(h.artilheiro) +
+            (h.artilheiroGols != null
+              ? ' (' + plural(num(h.artilheiroGols), 'gol', 'gols') + ')' : '') +
+            '</span>'
+          : '') + '</span></li>';
+    }).join('') + '</ul>';
+}
+TELAS.selecoes = function () {
+  var r = selResumo();
+  if (!r) {
+    return telaHtml(tituloTela('🌍 Seleções e Copa', 'principal'),
+      '<div class="card">Seleções ainda não disponíveis nesta carreira. ' +
+      'Continue jogando: ranking, eliminatórias e Copa aparecem aqui ' +
+      'quando o ciclo de seleções estiver ativo.</div>',
+      '<button class="btn primario bloco grande" data-action="principal">' +
+      '← Tela principal / elenco</button>');
+  }
+  var aba = UI.selecoesAba || 'ranking';
+  if (['ranking', 'eliminatorias', 'copa', 'historico'].indexOf(aba) < 0)
+    aba = 'ranking';
+  UI.selecoesAba = aba;
+  function abaSel(id, rotulo, rotuloCompleto) {
+    return '<button type="button" aria-pressed="' +
+      (aba === id ? 'true' : 'false') + '" aria-label="' + rotuloCompleto +
+      '" data-action="selecoes-aba" data-id="' + id + '"' +
+      (aba === id ? ' class="sel"' : '') + '>' + rotulo + '</button>';
+  }
+  var topo = tituloTela('🌍 Seleções e Copa', 'principal') +
+    '<p class="muted linha-compacta">' +
+    (r.anoCopa ? 'Copa de <b>' + esc(r.anoCopa) + '</b>' : 'Ciclo da Copa') +
+    (selFaseTexto(r.faseAtual)
+      ? ' · ' + esc(selFaseTexto(r.faseAtual)) : '') + '</p>' +
+    '<div class="abas abas-selecoes" role="group" aria-label="Seleções e Copa">' +
+    abaSel('ranking', 'Ranking', 'Ranking das seleções') +
+    abaSel('eliminatorias', 'Eliminat.', 'Eliminatórias') +
+    abaSel('copa', 'Copa', 'Copa do Mundo') +
+    abaSel('historico', 'Histórico', 'Histórico de Copas') + '</div>';
+  var corpo = selCardConviteHtml(r) + selCardMinhaHtml(r) +
+    (aba === 'eliminatorias' ? selEliminatoriasHtml(r)
+      : aba === 'copa' ? selCopaHtml(r)
+      : aba === 'historico' ? selHistoricoHtml(r)
+      : selRankingHtml(r));
+  return telaHtml(topo, corpo,
+    '<button class="btn primario bloco grande" data-action="principal">' +
+    '← Tela principal / elenco</button>');
+};
+/* Linha de jogador da seleção: nome/clube/moral/energia quebram linha
+   (nada cortado); força fica na coluna reservada da direita. */
+function selJogadorLinha(j, codigo, comToggle) {
+  if (!j) return '';
+  var moral = j.moral != null ? Math.round(num(j.moral)) : null;
+  var det = [
+    j.clubeNome || '',
+    j.idade != null ? Math.round(num(j.idade)) + ' anos' : '',
+    moral != null ? 'Moral <span class="' + classeMoral(moral) + '">' +
+      moral + ' (' + esc(faixaMoralUi(moral)) + ')</span>' : '',
+    j.energia != null ? 'Energia ' + Math.round(num(j.energia)) + '%' : ''
+  ].filter(Boolean).join(' · ');
+  return '<div class="jogador setor-' + (SETOR_POS[j.pos] || 'mei') +
+    ' sel-jogador' + (comToggle ? ' com-acao' : '') + '">' +
+    '<span class="pos">' + esc(j.pos || '—') + '</span>' +
+    '<span class="grow"><span class="nome">' + esc(j.nome || 'Jogador') +
+    (j.lesionado ? ' <span class="selo-pais">🏥 lesionado</span>' : '') +
+    '</span><span class="det">' + det + '</span></span>' +
+    '<span class="forca">' + fmtForca(j.forca) + '</span>' +
+    (comToggle
+      ? '<button type="button" class="btn sel-toggle' +
+        (j.convocado ? ' primario' : '') +
+        '" data-action="selecao-convocado" data-id="' + esc(j.id) +
+        '" data-codigo="' + esc(codigo || '') + '" data-opcao="' +
+        (j.convocado ? 'dispensar' : 'convocar') + '" aria-pressed="' +
+        (j.convocado ? 'true' : 'false') + '" aria-label="' +
+        (j.convocado ? 'Dispensar ' : 'Convocar ') +
+        esc(j.nome || 'jogador') + '">' +
+        (j.convocado ? '✓ Convocado' : 'Convocar') + '</button>'
+      : '') + '</div>';
+}
+var SEL_SETORES = [['G', 'Goleiros'], ['def', 'Defesa'],
+  ['mei', 'Meio-campo'], ['ata', 'Ataque']];
+function selJogadoresPorSetorHtml(lista, codigo, comToggle, vazio) {
+  lista = selArr(lista);
+  if (!lista.length) return '<div class="card">' + esc(vazio) + '</div>';
+  return SEL_SETORES.map(function (setor) {
+    var doSetor = lista.filter(function (j) {
+      return j && (setor[0] === 'G' ? j.pos === 'G'
+        : (SETOR_POS[j.pos] || 'mei') === setor[0] && j.pos !== 'G');
+    }).sort(function (a, b) {
+      return (comToggle && !!b.convocado !== !!a.convocado
+        ? (b.convocado ? 1 : -1) : 0) || num(b.forca) - num(a.forca);
+    });
+    if (!doSetor.length) return '';
+    return '<h3 class="sel-grupo-titulo">' + setor[1] + ' (' +
+      doSetor.length + ')</h3>' + doSetor.map(function (j) {
+        return selJogadorLinha(j, codigo, comToggle);
+      }).join('');
+  }).join('');
+}
+function selJogosHtml(d) {
+  var proximos = selArr(d.proximosJogos), ultimos = selArr(d.ultimosResultados);
+  var corpo = '<h2 class="mundo-titulo">📅 Próximos jogos</h2>' +
+    (proximos.length ? proximos.map(function (j) {
+      if (!j) return '';
+      return '<div class="jogo-linha sel-jogo"><span class="lado">' +
+        '<b>' + esc(j.adversarioNome || 'Adversário a definir') + '</b>' +
+        '<br><span class="small">' +
+        esc([fmtData(j.dataISO), j.competicao || ''].filter(Boolean)
+          .join(' · ') || 'data a definir') + '</span></span></div>';
+    }).join('')
+      : '<div class="card">Nenhum jogo marcado para esta seleção agora.</div>');
+  corpo += '<h2 class="mundo-titulo">Últimos resultados</h2>' +
+    (ultimos.length ? ultimos.map(function (j) {
+      if (!j) return '';
+      return '<div class="jogo-linha sel-jogo"><span class="lado">' +
+        '<b>' + esc(j.adversarioNome || 'Adversário') + '</b>' +
+        '<br><span class="small">' +
+        esc([fmtData(j.dataISO), j.competicao || ''].filter(Boolean)
+          .join(' · ')) + '</span></span>' +
+        '<span class="placar">' + Math.round(num(j.golsPro)) + ' - ' +
+        Math.round(num(j.golsContra)) + '</span></div>';
+    }).join('')
+      : '<div class="card">Nenhum resultado registrado ainda para esta seleção.</div>');
+  return corpo;
+}
+TELAS.selecao = function (params) {
+  var codigo = (params && (params.codigo || params.id)) || '';
+  var d = selDetalhe(codigo);
+  if (!d) {
+    return telaHtml(tituloTela('Seleção', 'selecoes'),
+      '<div class="card">Seleção não encontrada agora. Volte para a ' +
+      'lista de seleções e tente de novo.</div>',
+      '<button class="btn primario bloco grande" data-action="menu-ir" ' +
+      'data-id="selecoes">← Seleções e Copa</button>');
+  }
+  codigo = d.codigo || codigo;
+  var convocados = selArr(d.convocados);
+  var aba = UI.selecaoAba || 'convocados';
+  if (!d.minha || ['convocados', 'convocar'].indexOf(aba) < 0)
+    aba = 'convocados';
+  UI.selecaoAba = aba;
+  var prox = d.minha ? selProximoJogo() : null;
+  var topo = tituloTela(selBandeira(d) + ' ' + (d.nome || codigo), 'selecoes') +
+    '<p class="muted linha-compacta">Força <b>' + fmtForca(d.forca) + '</b>' +
+    (d.tecnico ? ' · Técnico: ' + esc(d.tecnico) : '') +
+    (d.confederacao ? ' · ' + esc(d.confederacao) : '') +
+    (d.formacao ? ' · Formação ' + esc(d.formacao) : '') +
+    (d.minha ? '<br><b>Convocados ' + convocados.length + '/23</b>' +
+      ' · você comanda esta seleção' : '') + '</p>' +
+    (d.minha
+      ? '<div class="abas abas-selecao" role="group" aria-label="Minha seleção">' +
+        '<button type="button" aria-pressed="' +
+        (aba === 'convocados' ? 'true' : 'false') +
+        '" data-action="selecao-aba" data-id="convocados"' +
+        (aba === 'convocados' ? ' class="sel"' : '') + '>Convocados (' +
+        convocados.length + '/23)</button>' +
+        '<button type="button" aria-pressed="' +
+        (aba === 'convocar' ? 'true' : 'false') +
+        '" data-action="selecao-aba" data-id="convocar"' +
+        (aba === 'convocar' ? ' class="sel"' : '') +
+        '>Convocar jogadores</button></div>'
+      : '');
+  var corpo = '';
+  if (d.minha && prox) {
+    corpo += '<div class="card destaque"><p class="muted">Próximo jogo: <b>' +
+      esc(selProximoTexto(prox)) + '</b></p>' +
+      '<button class="btn primario bloco grande" data-action="selecao-jogar">' +
+      '⚽ Jogar partida da seleção ▶</button></div>';
+  }
+  if (d.minha && aba === 'convocar') {
+    var candidatos = [];
+    try {
+      if (Nucleo.candidatosSelecao)
+        candidatos = selArr(Nucleo.candidatosSelecao(UI.estado, codigo));
+    } catch (e) { candidatos = []; }
+    corpo += '<div class="card card-compacto"><p class="muted">' +
+      '<b>Convocados ' + convocados.length + '/23.</b> Toque em Convocar ' +
+      'para chamar e em ✓ Convocado para dispensar. Lesionado não entra ' +
+      'na lista de jogo.</p></div>' +
+      selJogadoresPorSetorHtml(candidatos, codigo, true,
+        'Nenhum candidato disponível para esta seleção agora.');
+  } else {
+    if (d.minha) {
+      corpo += '<div class="card"><h3>Formação da seleção</h3>' +
+        '<div class="radio-grupo">' +
+        Object.keys(formacoes()).map(function (f) {
+          return '<button type="button" class="chip' +
+            (f === d.formacao ? ' sel' : '') +
+            '" data-action="selecao-formacao" data-id="' + esc(f) +
+            '" data-codigo="' + esc(codigo) + '" aria-pressed="' +
+            (f === d.formacao ? 'true' : 'false') + '">' + esc(f) +
+            '</button>';
+        }).join('') + '</div>' +
+        '<p class="small">A formação vale para os próximos jogos da seleção.</p></div>';
+    }
+    corpo += '<h2 class="mundo-titulo">Convocados (' + convocados.length +
+      (d.minha ? '/23' : '') + ')</h2>' +
+      selJogadoresPorSetorHtml(convocados, codigo, false,
+        'Nenhum jogador convocado ainda para esta seleção.') +
+      selJogosHtml(d);
+    if (d.minha) {
+      corpo += '<button class="btn perigo bloco sel-renunciar" ' +
+        'data-action="selecao-renunciar" data-id="' + esc(codigo) +
+        '">Renunciar ao comando da seleção</button>';
+    }
+  }
+  return telaHtml(topo, corpo,
+    '<button class="btn primario bloco grande" data-action="menu-ir" ' +
+    'data-id="selecoes">← Seleções e Copa</button>');
+};
+/* Jogo de seleção reaproveitando partida/3D/pós-jogo existentes:
+   mesmo ctx do jogo de clube (prox/comp/jogo/ladoUsuario), com
+   ctx.selecao marcando a origem p/ o pós-jogo voltar certo. */
+function jogoDeExato(prep) {
+  if (!prep) return null;
+  var comp = competicoes().filter(function (c) {
+    return c.id === prep.competicaoId;
+  })[0];
+  if (!comp) return null;
+  var rodada = (comp.rodadas || [])[prep.rodadaIdx] || [];
+  return { comp: comp, rodada: rodada, jogo: rodada[prep.jogoIdx] || null };
+}
+function iniciarPartidaSelecao() {
+  if (partidaViva()) { ir('partida'); comecarTimerPartida(); return; }
+  var est = UI.estado;
+  if (!est) return;
+  var proxSel = selProximoJogo();
+  if (!proxSel) {
+    toast('Nenhum jogo da sua seleção para jogar agora.');
+    ir('selecoes');
+    return;
+  }
+  if (proxSel.dataISO && est.dataISO && proxSel.dataISO > est.dataISO &&
+      !UI._iniciandoSelecaoComEspera) {
+    UI._iniciandoSelecaoComEspera = true;
+    if (!comEspera('Preparando o jogo da seleção…',
+      'Simulando os jogos até ' + fmtData(proxSel.dataISO) + '.',
+      function () { iniciarPartidaSelecao(); }))
+      UI._iniciandoSelecaoComEspera = false;
+    return;
+  }
+  UI._iniciandoSelecaoComEspera = false;
+  var tinhaClube = !!meuClubeId();
+  if (proxSel.dataISO && est.dataISO && proxSel.dataISO > est.dataISO) {
+    try { if (Nucleo.avancarAte) Nucleo.avancarAte(est, proxSel.dataISO); }
+    catch (e) { diag('selecao-avancar', e); }
+    if (tinhaClube && !meuClubeId()) {
+      salvarAuto();
+      ir('sem-clube', { demitido: true });
+      return;
+    }
+    proxSel = selProximoJogo() || proxSel;
+  }
+  var prep = null;
+  try {
+    if (Nucleo.prepararPartidaSelecao)
+      prep = Nucleo.prepararPartidaSelecao(est);
+  } catch (ePrep) { diag('selecao-preparar', ePrep); }
+  if (!prep) {
+    toast('Nenhum jogo da sua seleção para jogar agora.');
+    ir('selecoes');
+    return;
+  }
+  var minhaCodigo = selMinhaCodigo(selResumo());
+  var detalheMinha = minhaCodigo ? selDetalhe(minhaCodigo) : null;
+  var info = jogoDeExato(prep);
+  var partida;
+  try {
+    partida = Nucleo.criarPartidaAoVivo(est, prep.competicaoId,
+      prep.rodadaIdx, prep.jogoIdx);
+  } catch (e) {
+    diag('selecao-partida-iniciar', e);
+    toast('Erro ao iniciar a partida da seleção: ' + e.message);
+    return;
+  }
+  var nomeMinha = (detalheMinha && detalheMinha.nome) || minhaCodigo ||
+    'Minha seleção';
+  var nomeAdv = proxSel.adversarioNome || 'Adversário';
+  var jogo = (info && info.jogo) || {
+    casa: proxSel.casa ? (minhaCodigo || nomeMinha) : nomeAdv,
+    fora: proxSel.casa ? nomeAdv : (minhaCodigo || nomeMinha),
+    casaNome: proxSel.casa ? nomeMinha : nomeAdv,
+    foraNome: proxSel.casa ? nomeAdv : nomeMinha,
+    golsCasa: 0, golsFora: 0, jogado: false, dataISO: proxSel.dataISO
+  };
+  var comp = (info && info.comp) || {
+    id: prep.competicaoId, nome: proxSel.competicao || 'Seleções',
+    rodadas: []
+  };
+  var ladoUsuario = typeof proxSel.casa === 'boolean'
+    ? (proxSel.casa ? 0 : 1)
+    : (jogo.casa === minhaCodigo ? 0 : 1);
+  limparSelecoesEscalacao();
+  UI.partida = partida;
+  UI.partidaCtx = {
+    prox: { competicaoId: prep.competicaoId, rodadaIdx: prep.rodadaIdx,
+      jogoIdx: prep.jogoIdx, dataISO: proxSel.dataISO },
+    comp: comp, jogo: jogo, ladoUsuario: ladoUsuario, finalizada: false,
+    selecao: true, selecaoCodigo: minhaCodigo,
+    formacaoSelecao: detalheMinha && detalheMinha.formacao,
+    somEventosVistos: {}, somBaselineFeita: true
+  };
+  UI.intervaloMostrado = false; UI.partidaPausada = false;
+  UI.pausaAntesInterv = false;
+  UI.abaIntervalo = 'meu';
+  UI.rascunhoInterv = null;
+  UI.cena2D = null; pararAnimacao2D();
+  UI.abaPartida = prefsPartida2D().modo === '3d' ? '3d' : 'acontecimentos';
+  ir('partida');
+  comecarTimerPartida();
+}
 TELAS.noticias = function () {
   var filtro = noticiasFiltroAtual();
   var lista = noticiasDoFiltro(filtro);
@@ -40877,6 +42985,98 @@ var ACOES = {
     if (r.ok) salvarAuto();
     render();
   },
+  /* v9.8 selecoes e Copa */
+  'selecoes': function () { ir('selecoes'); },
+  'selecoes-aba': function (el) {
+    if (UI.selecoesAba === el.getAttribute('data-id')) return;
+    UI.selecoesAba = el.getAttribute('data-id');
+    UI._rolaZerar = true; render();
+  },
+  'selecao-aba': function (el) {
+    if (UI.selecaoAba === el.getAttribute('data-id')) return;
+    UI.selecaoAba = el.getAttribute('data-id');
+    UI._rolaZerar = true; render();
+  },
+  'selecao-abrir': function (el) {
+    var codigo = el.getAttribute('data-id');
+    if (!codigo) { ir('selecoes'); return; }
+    UI.selecaoAba = 'convocados';
+    ir('selecao', { codigo: codigo });
+  },
+  'selecao-convite-aceitar': function (el) {
+    var codigo = el.getAttribute('data-id');
+    var r = Nucleo.aceitarConviteSelecao
+      ? Nucleo.aceitarConviteSelecao(UI.estado)
+      : { ok: false, erro: 'Convite indisponível agora.' };
+    if (!r || r.ok === false) {
+      toast('⚠️ ' + erroTexto(r && r.erro, 'Não foi possível aceitar o convite.'));
+      render(); return;
+    }
+    salvarAuto();
+    toast('🌍 Você assumiu a seleção! Monte a convocação de 23.');
+    UI.selecaoAba = 'convocados';
+    ir('selecao', { codigo: codigo || selMinhaCodigo(selResumo()) });
+  },
+  'selecao-convite-recusar': function () {
+    var r = Nucleo.recusarConviteSelecao
+      ? Nucleo.recusarConviteSelecao(UI.estado)
+      : { ok: false, erro: 'Convite indisponível agora.' };
+    if (!r || r.ok === false) {
+      toast('⚠️ ' + erroTexto(r && r.erro, 'Não foi possível recusar o convite.'));
+    } else {
+      salvarAuto();
+      toast('Convite recusado. Seu foco segue no clube.');
+    }
+    render();
+  },
+  'selecao-convocado': function (el) {
+    var convocar = el.getAttribute('data-opcao') === 'convocar';
+    var r = Nucleo.definirConvocado
+      ? Nucleo.definirConvocado(UI.estado, el.getAttribute('data-codigo'),
+          el.getAttribute('data-id'), convocar)
+      : { ok: false, erro: 'Convocação indisponível agora.' };
+    if (!r || r.ok === false)
+      toast('⚠️ ' + erroTexto(r && r.erro,
+        convocar ? 'Não foi possível convocar.' : 'Não foi possível dispensar.'));
+    else salvarAuto();
+    UI._focoAcao = { action: 'selecao-convocado',
+      id: el.getAttribute('data-id') };
+    render();
+  },
+  'selecao-formacao': function (el) {
+    var r = Nucleo.definirFormacaoSelecao
+      ? Nucleo.definirFormacaoSelecao(UI.estado,
+          el.getAttribute('data-codigo'), el.getAttribute('data-id'))
+      : { ok: false, erro: 'Formação indisponível agora.' };
+    if (!r || r.ok === false)
+      toast('⚠️ ' + erroTexto(r && r.erro, 'Não foi possível trocar a formação.'));
+    else {
+      salvarAuto();
+      toast('Formação da seleção: ' + el.getAttribute('data-id') + '.');
+    }
+    render();
+  },
+  'selecao-renunciar': function (el) {
+    var codigo = el.getAttribute('data-id');
+    var d = selDetalhe(codigo);
+    pedirConfirmacao('Renunciar à seleção?',
+      'Você deixa o comando d' +
+      (d && d.nome ? 'a seleção ' + d.nome : 'a sua seleção') +
+      '. Seu clube não é afetado, e um novo convite pode aparecer depois.',
+      function () {
+        var r = Nucleo.renunciarSelecao
+          ? Nucleo.renunciarSelecao(UI.estado)
+          : { ok: false, erro: 'Renúncia indisponível agora.' };
+        if (!r || r.ok === false) {
+          toast('⚠️ ' + erroTexto(r && r.erro, 'Não foi possível renunciar.'));
+          render(); return;
+        }
+        salvarAuto();
+        toast('Você renunciou ao comando da seleção.');
+        ir('selecoes');
+      }, 'Renunciar', null, { perigo: true });
+  },
+  'selecao-jogar': function () { iniciarPartidaSelecao(); },
   'compartilhar': function () { compartilharJogo(); },
   'ir-menu': function () { pedirSairParaMenu(); },
   'arquivos-save': function () { if (exigirContaWeb()) return; abrirArquivosSave('menu'); },
@@ -44481,6 +46681,7 @@ var api = { UI: UI, TELAS: TELAS, ACOES: ACOES, dinheiro: dinheiro, render: rend
   aguardandoVagasMundial: aguardandoVagasMundial, /* v7.5 teste */
   aoPointerCancelCampo: aoPointerCancelCampo, ACOES: ACOES,
   partidaViva: partidaViva, rotuloVoltarAoJogo: rotuloVoltarAoJogo,
+  iniciarPartidaSelecao: iniciarPartidaSelecao, /* v9.8 teste */
   clubeTemChanceMundial: clubeTemChanceMundial, feedPertoDoFim: feedPertoDoFim, /* v7.7 teste */
   valorColunaHtml: valorColunaHtml, jogadorLinha: jogadorLinha,
   campoHtml: campoHtml, salvarArquivo: salvarArquivo,
