@@ -2099,6 +2099,9 @@ table.tabela-sel td.time{max-width:none;white-space:normal}
   .sel-forca{min-width:32px;font-size:16px}
 }
 
+/* v9.8.1 toast nunca bloqueia toque, em nenhuma tela */
+.toast,.toast-faixa{pointer-events:none!important}
+
 </style>
 </head>
 <body>
@@ -22250,7 +22253,7 @@ function toast(msg) {
    Tela em Opcoes -> Diagnostico (Copiar/Limpar), sem envio automatico.
    Regra p/ catch novo: vazio so p/ cosmetico/audio/feature-detect;
    quem muda estado, persiste, sincroniza ou degrada regra registra. */
-var VERSAO_DIAG = '9.8'; /* acompanhar a versao do Sobre */
+var VERSAO_DIAG = '9.8.1'; /* acompanhar a versao do Sobre */
 var DIAG_KEY = 'tb3-diagnostico-v1', DIAG_MAX = 50, DIAG_MAX_CHARS = 30000;
 var _diag = { lista: null, timer: null };
 function diagLimparTexto(txt) {
@@ -27028,12 +27031,24 @@ var TELAS = {};
 /* Seta ← dentro do jogo: volta para a tela de onde o jogador veio
    (pilha do ir), igual ao voltar do Android. Sem pilha, principal/menu.
    v5.3: ficha aberta da Procura volta para a Procura, não p/ o elenco. */
+
+/* v9.8.1 (bug do toque comido): a supressao pos-navegacao existe p/
+   matar o clique FANTASMA do mesmo toque que trocou de tela — mas a
+   janela cega de 300ms comia tambem o toque novo e legitimo de quem
+   toca rapido no menu logo ao abrir a principal (toast de boas-vindas
+   na tela, era ele o suspeito; o toast tem pointer-events:none).
+   Agora a supressao so vale se NAO houve pointerdown novo depois da
+   navegacao: dedo novo = toque de verdade, passa na hora. */
+function suprimirCliqueFantasma() {
+  UI._suprimirCliqueAte = Date.now() + 300;
+  UI._suprimirCliqueDesde = UI._ultimoPointerDown || 0;
+}
 function voltarHistorico() {
   if (partidaViva()) { ir('intervalo'); return true; } /* v7.7 QA3-1 */
   if (webSemConta()) { UI.historico = []; ir('menu'); return true; }
   if (UI.historico.length) {
     var destino = UI.historico.pop();
-    UI._suprimirCliqueAte = Date.now() + 300; UI._suprimirArrastoAte = Date.now() + 300; /* v7.8 UX3 H4 */
+    suprimirCliqueFantasma(); UI._suprimirArrastoAte = Date.now() + 300; /* v7.8 UX3 H4 */
     pararTimerPartida();
     UI.tela = destino.tela; UI.params = destino.params || {}; UI.menuAberto = null;
     if (UI.tela !== 'leilao') UI.leilaoRefs = null;
@@ -27092,7 +27107,7 @@ function ir(tela, params) {
   var telaAnterior = UI.tela;
   UI.tela = tela; UI.params = params || {}; UI.menuAberto = null;
   if (telaAnterior && telaAnterior !== tela) {
-    UI._suprimirCliqueAte = Date.now() + 300; /* v7.7 UX3 G3 */
+    suprimirCliqueFantasma(); /* v7.7 UX3 G3 + v9.8.1 dedo novo passa */
     UI._suprimirArrastoAte = Date.now() + 300; /* v7.9 UX3-I4 rajada com deslize nao arrasta */
   }
   if (tela !== 'leilao') UI.leilaoRefs = null;
@@ -27174,7 +27189,7 @@ function voltarAndroid() {
   }
   var anterior = UI.historico.pop();
   if (anterior) {
-    UI._suprimirCliqueAte = Date.now() + 300; UI._suprimirArrastoAte = Date.now() + 300; /* v7.8 UX3 H4 */
+    suprimirCliqueFantasma(); UI._suprimirArrastoAte = Date.now() + 300; /* v7.8 UX3 H4 */
     pararTimerPartida();
     UI.tela = anterior.tela; UI.params = anterior.params || {}; UI.menuAberto = null;
     render();
@@ -28870,7 +28885,7 @@ TELAS.sobre = function () {
   var totalClubes = clubesDados().length, totalPaises = paisesCatalogo().length;
   var clubesBrasil = clubesBrasilDados().length; /* v7.6 UX5-5 contagem calculada */
   return telaHtml(tituloTela('Sobre', 'voltar-historico'),
-    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.8</b></p>' +
+    '<div class="card"><p><b>Técnico Brasil Mobile · Versão 9.8.1</b></p>' +
     '<p>Jogo de técnico de futebol estilo clássico, feito para celular. ' +
     (ehWeb()
       ? 'Na web, você joga logado com seu e-mail e a carreira fica ' +
@@ -28879,6 +28894,11 @@ TELAS.sobre = function () {
         'na nuvem e a mesma carreira continua no navegador e no APK. ') +
     'Comece pelo estadual em janeiro, suba de divisão, cuide das finanças, do estádio ' +
     'e da base, e construa sua carreira.</p>' +
+    '<p class="muted"><b>v9.8.1 — toque que não some:</b> ' +
+    'o primeiro toque no menu inferior logo ao começar a carreira ' +
+    'não é mais engolido: tocar em Clube, Elenco ou qualquer seção ' +
+    'abre a folha de primeira, mesmo com o aviso de boas-vindas na ' +
+    'tela. Sua carreira antiga carrega normalmente.</p>' +
     '<p class="muted"><b>v9.8 — seleções e Copa do Mundo:</b> ' +
     'nova tela Seleções e Copa (em Prêmios): ranking das seleções, ' +
     'eliminatórias por confederação com grupos e vagas, Copa do Mundo ' +
@@ -43773,7 +43793,7 @@ var ACOES = {
     pararTimerPartida(); UI.abaIntervalo = 'meu'; ir('intervalo');
   },
   'descartar-rascunho': function () {
-    UI._suprimirCliqueAte = Date.now() + 300; UI._suprimirArrastoAte = Date.now() + 300; /* v7.8 UX3 H4 */
+    suprimirCliqueFantasma(); UI._suprimirArrastoAte = Date.now() + 300; /* v7.8 UX3 H4 */
     UI.rascunhoInterv = null;
     limparSelecoesEscalacao();
     render();
@@ -43838,7 +43858,7 @@ var ACOES = {
   },
   'voltar-intervalo': function () { ir('intervalo'); },
   'voltar-ao-jogo': function () {
-    UI._suprimirCliqueAte = Date.now() + 300; UI._suprimirArrastoAte = Date.now() + 300; /* v7.8 UX3 H4 */
+    suprimirCliqueFantasma(); UI._suprimirArrastoAte = Date.now() + 300; /* v7.8 UX3 H4 */
     limparSelecoesEscalacao();
     aplicarRascunhoInterv(); /* v6.1: processa tudo de uma vez aqui */
     UI.partidaPausada = !!UI.pausaAntesInterv;
@@ -46256,9 +46276,14 @@ if (typeof document !== 'undefined' && document.addEventListener) {
     else { retomarContextoSom(); atualizarMusicaSistema(); } /* v7.7 QA5-7 */
   });
   /* Som só nasce no primeiro toque/tecla (autoplay); leve, sem render. */
-  document.addEventListener('pointerdown', function () { desbloquearSom(); },
-    { passive: true });
-  document.addEventListener('keydown', function () { desbloquearSom(); });
+  document.addEventListener('pointerdown', function () {
+    UI._ultimoPointerDown = Date.now(); /* v9.8.1 dedo novo x clique fantasma */
+    desbloquearSom();
+  }, { passive: true, capture: true });
+  document.addEventListener('keydown', function () {
+    UI._ultimoPointerDown = Date.now(); /* v9.8.1 tecla nova tambem e gesto novo */
+    desbloquearSom();
+  });
   if (typeof window !== 'undefined' && window.addEventListener) {
     window.addEventListener('pagehide', function () { flushSalvarAuto(); pararMusicaSistema(); });
     window.addEventListener('beforeunload', flushSalvarAuto);
@@ -46268,8 +46293,15 @@ if (typeof document !== 'undefined' && document.addEventListener) {
   document.addEventListener('pointerup', aoPointerUpCampo);
   document.addEventListener('pointercancel', aoPointerCancelCampo);
   document.addEventListener('click', function (ev) {
-    if (UI._suprimirClique && Date.now() - UI._suprimirClique < 400) return;
-    if (UI._suprimirCliqueAte && Date.now() < UI._suprimirCliqueAte) return; /* v7.7 UX3 G3 */
+    /* v9.8.1: clique fantasma = sem pointerdown novo desde a
+       navegacao/fim do arrasto. Toque novo (dedo desceu de novo)
+       nunca e comido, mesmo dentro da janela. */
+    var dedoNovo = (UI._ultimoPointerDown || 0) >
+      Math.max(UI._suprimirCliqueDesde || 0, UI._suprimirClique || 0);
+    if (!dedoNovo && UI._suprimirClique &&
+        Date.now() - UI._suprimirClique < 400) return;
+    if (!dedoNovo && UI._suprimirCliqueAte &&
+        Date.now() < UI._suprimirCliqueAte) return; /* v7.7 UX3 G3 */
     var el = elementoAcao(ev, 'data-action');
     if (!el) return;
     var acao = el.getAttribute('data-action');
